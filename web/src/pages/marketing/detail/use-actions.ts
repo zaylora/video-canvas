@@ -3,7 +3,9 @@ import { toast } from "sonner";
 
 import {
   cancelMarketingRound,
+  getMarketingPublishStatus,
   newIdempotencyKey,
+  publishMarketingTake,
   refollowMarketingRound,
   refreshMarketingFacts,
   renderMarketingRound,
@@ -21,6 +23,7 @@ import { isMarketingConflict } from "@/api/marketing/errors";
 import type {
   ProductFacts,
   Project,
+  PublishResult,
   Reverse,
   Round,
   Script,
@@ -29,6 +32,34 @@ import type {
 import { useCreditsStore } from "@/store/credits";
 import { useMarketingStore } from "@/store/marketing";
 import { reloadMarketingProject } from "@/utils/marketing/events";
+import { publishNotice } from "@/utils/marketing/publish";
+
+/** 发布后查状态的间隔与次数：Upload-Post 建议 5–10 秒一查，最多跟约 5 分钟 */
+const PUBLISH_POLL_MS = 10_000;
+const PUBLISH_POLL_MAX = 30;
+
+/**
+ * 跟着一次发布直到有结果：同一个 toast 从「发布中」更新成结果。
+ * 只查状态，从不重发；查询出错时沿用上一次的状态继续等，最后仍没结果就提示去 Upload-Post 看。
+ */
+async function followPublish(first: PublishResult, platformName: string) {
+  const id = `publish:${first.requestId}`;
+  let current = first;
+  for (let i = 0; current.status === "pending" && i < PUBLISH_POLL_MAX; i++) {
+    toast.loading(`正在发布到 ${platformName}`, { id });
+    await new Promise((resolve) => setTimeout(resolve, PUBLISH_POLL_MS));
+    const previous = current;
+    current = await getMarketingPublishStatus(previous.requestId, previous.platform).catch(
+      () => previous,
+    );
+  }
+  const notice = publishNotice(current, platformName);
+  const postUrl = current.postUrl;
+  toast[notice.tone](notice.text, {
+    id,
+    action: postUrl ? { label: "查看", onClick: () => window.open(postUrl, "_blank") } : undefined,
+  });
+}
 
 /**
  * 详情页上的全部操作：每个操作成功后把服务端返回的最新轮次 / 脚本并进本地缓存，
@@ -198,6 +229,23 @@ export function useMarketingActions(project: Project) {
   const toCanvas = (script: Script) =>
     run(`canvas:${script.id}`, () => sendMarketingScriptToCanvas(script.id));
 
+  /**
+   * 把一条成片发布到脚本所在的平台（Upload-Post）；受理后在后台跟状态，成功返回 true。
+   * 幂等键按「脚本 + 成片」记住：请求失败或结果未知时沿用同一个，再点也不会发出第二条；有了明确结果才换新的。
+   */
+  const publish = async (script: Script, taskId: string, caption: string, platformName: string) => {
+    const name = `publish:${script.id}:${taskId}`;
+    const result = await run(`publish:${script.id}`, async () => {
+      const key = (keys.current[name] ??= newIdempotencyKey());
+      const res = await publishMarketingTake(script.id, { idempotencyKey: key, taskId, caption });
+      if (res.status !== "unknown") delete keys.current[name];
+      return res;
+    });
+    if (!result) return false;
+    void followPublish(result, platformName);
+    return true;
+  };
+
   return {
     busy,
     cancelRound,
@@ -213,6 +261,7 @@ export function useMarketingActions(project: Project) {
     saveFacts,
     refreshFacts,
     toCanvas,
+    publish,
   };
 }
 

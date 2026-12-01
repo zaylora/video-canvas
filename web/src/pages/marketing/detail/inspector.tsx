@@ -19,6 +19,7 @@ import {
   RefreshCw,
   RotateCcw,
   ScanSearch,
+  Send,
   ShieldBan,
   Undo2,
   Workflow,
@@ -39,7 +40,8 @@ import {
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore, type WorkbenchTab } from "@/store/marketing-workbench";
 import { useMarketingOptions } from "@/hooks/use-marketing-options";
-import { angleName, PRODUCT_ROLE_NAME } from "@/utils/marketing/options";
+import { angleName, platformName, PRODUCT_ROLE_NAME } from "@/utils/marketing/options";
+import { canPublishTo } from "@/utils/marketing/publish";
 import {
   patchReverseShot,
   refollowState,
@@ -58,9 +60,10 @@ import {
 } from "@/utils/marketing/script";
 import { stepRunOf } from "@/utils/marketing/status";
 import { formatSeconds } from "@/utils/marketing/workbench";
+import { getRole } from "@/utils/storage/token";
 
 import { useCurrentShot, useRefollowCost } from "./hooks";
-import { CanvasDialog, downloadUrl, takeFileName } from "./script-dialogs";
+import { CanvasDialog, downloadUrl, PublishDialog, takeFileName } from "./script-dialogs";
 import { PromptPanel } from "./prompt-panel";
 import type { MarketingActions } from "./use-actions";
 
@@ -445,12 +448,17 @@ export function ScriptInspector({
   available: number | null;
   actions: MarketingActions;
 }) {
-  const { angles } = useMarketingOptions();
+  const { angles, platforms, publishPlatforms } = useMarketingOptions();
   const tab = useWorkbenchStore((state) => state.tab);
   const controls = useWorkbenchStore((state) => state.controls);
   const current = useCurrentShot(script.shots);
   const scrolled = useScrolledAt();
   const [canvasOpen, setCanvasOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [role] = useState(getRole);
+  const platform = round.settings.platform;
+  const canPublish = canPublishTo(publishPlatforms, platform, role);
+  const publishTo = platformName(platform, platforms);
 
   const follow = script.kind === "follow";
   const busy = isScriptBusy(script.status);
@@ -641,6 +649,12 @@ export function ScriptInspector({
               <Workflow />
               发到画布精修
             </DropdownMenuItem>
+            {canPublish && (
+              <DropdownMenuItem disabled={takes.length === 0} onClick={() => setPublishOpen(true)}>
+                <Send />
+                发布到 {publishTo}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               disabled={busy || !script.edited || actions.busy[`script-restore:${script.id}`]}
               onClick={() => void actions.restoreScript(script)}
@@ -677,6 +691,23 @@ export function ScriptInspector({
         onOpenChange={setCanvasOpen}
         onConfirm={() => void sendToCanvas()}
       />
+      {canPublish && (
+        <PublishDialog
+          script={script}
+          platformName={publishTo}
+          takeNo={takes.length}
+          busy={!!actions.busy[`publish:${script.id}`]}
+          open={publishOpen}
+          onOpenChange={setPublishOpen}
+          onConfirm={(caption) => {
+            const take = takes.at(-1);
+            if (!take) return;
+            void actions.publish(script, take.id, caption, publishTo).then((ok) => {
+              if (ok) setPublishOpen(false);
+            });
+          }}
+        />
+      )}
     </aside>
   );
 }

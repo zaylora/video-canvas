@@ -67,6 +67,8 @@ export interface BackendMarketingOptions {
   angles: BackendAngleOption[] | null;
   /** 参考视频时长上限（秒），模型能力里没有这个维度，由后端给出 */
   ref_video_max_seconds?: number | null;
+  /** 成片可以发布的平台（Upload-Post）；没配置时为空 */
+  publish_platforms?: MarketingPlatform[] | null;
 }
 
 /** 投放平台预设 */
@@ -101,6 +103,44 @@ export interface MarketingOptions {
   angles: AngleOption[];
   /** 参考视频时长上限（秒），没有为 null */
   refVideoMaxSeconds: number | null;
+  /** 成片可以发布的平台（Upload-Post，只对管理员开放）；没配置时为空 */
+  publishPlatforms: MarketingPlatform[];
+}
+
+/** 成片发布状态：pending 发布中，completed 已发布，failed 失败，unknown 结果未知（不要重复发布） */
+export type PublishStatus = "pending" | "completed" | "failed" | "unknown";
+
+/** 后端成片发布视图 */
+export interface BackendPublishResult {
+  request_id: string;
+  platform: MarketingPlatform;
+  status: PublishStatus;
+  message?: string;
+  post_url?: string;
+}
+
+/** 一次成片发布的状态 */
+export interface PublishResult {
+  /** 发布编号，查状态用 */
+  requestId: string;
+  /** 平台 */
+  platform: MarketingPlatform;
+  /** 状态 */
+  status: PublishStatus;
+  /** 原因或提示 */
+  message: string;
+  /** 发布后的帖子地址，没有为空串 */
+  postUrl: string;
+}
+
+/** 发布一条成片 */
+export interface PublishTakeInput {
+  /** 幂等键：同一次点击的重试沿用同一个 */
+  idempotencyKey: string;
+  /** 成片（出片任务）ID */
+  taskId: string;
+  /** 文案 */
+  caption: string;
 }
 
 /** 后端轮次设置（请求和视图同形） */

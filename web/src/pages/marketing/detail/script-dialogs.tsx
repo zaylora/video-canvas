@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Copy, Film, Image as ImageIcon, Loader2, Video } from "lucide-react";
+import { Bot, Copy, Film, Image as ImageIcon, Loader2, Send, Video } from "lucide-react";
 import { toast } from "sonner";
 
 import { getMarketingPrompt } from "@/api/marketing";
 import type { AngleOption, Project, Round, Script } from "@/api/marketing/type";
+import { DialogSession } from "@/components/dialog-session";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,7 +14,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { angleName } from "@/utils/marketing/options";
+import { CAPTION_MAX, defaultCaption } from "@/utils/marketing/publish";
 
 /** 触发浏览器下载一个地址（跨域地址会在新标签打开，由浏览器决定下载还是播放） */
 export function downloadUrl(url: string, name: string) {
@@ -184,5 +187,104 @@ export function CanvasDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** 发布确认：写清发到哪个平台、发哪一条成片、立即发布且标注 AI 生成；文案默认取脚本钩子，可改 */
+export function PublishDialog({
+  script,
+  platformName,
+  takeNo,
+  busy,
+  open,
+  onOpenChange,
+  onConfirm,
+}: {
+  script: Script;
+  platformName: string;
+  /** 要发布的是第几条成片（从 1 起） */
+  takeNo: number;
+  busy: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: (caption: string) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
+      <DialogContent className="flex max-h-[min(88svh,560px)] flex-col">
+        <DialogSession open={open}>
+          <PublishBody
+            script={script}
+            platformName={platformName}
+            takeNo={takeNo}
+            busy={busy}
+            onCancel={() => onOpenChange(false)}
+            onConfirm={onConfirm}
+          />
+        </DialogSession>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 发布确认的正文：每次打开重新取默认文案 */
+function PublishBody({
+  script,
+  platformName,
+  takeNo,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  script: Script;
+  platformName: string;
+  takeNo: number;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: (caption: string) => void;
+}) {
+  const [caption, setCaption] = useState(() => defaultCaption(script));
+  const empty = caption.trim() === "";
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>发布到 {platformName}</DialogTitle>
+        <DialogDescription>立即发布第 {takeNo} 条成片（Upload-Post）</DialogDescription>
+      </DialogHeader>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+        <div className="flex flex-wrap gap-2 text-[13px]">
+          <span className="bg-chrome-hover ring-chrome-border inline-flex h-7 items-center gap-1.5 rounded-full px-3 ring-1">
+            <Film className="size-3.5" />
+            成片 {takeNo}
+          </span>
+          <span className="bg-chrome-hover ring-chrome-border inline-flex h-7 items-center gap-1.5 rounded-full px-3 ring-1">
+            <Bot className="size-3.5" />
+            标注 AI 生成
+          </span>
+        </div>
+        <Textarea
+          aria-label="文案"
+          value={caption}
+          maxLength={CAPTION_MAX}
+          disabled={busy}
+          onChange={(event) => setCaption(event.target.value)}
+          className="max-h-36 overflow-y-auto"
+        />
+      </div>
+      <DialogFooter>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
+          取消
+        </Button>
+        <Button
+          size="sm"
+          disabled={busy || empty}
+          title={empty ? "文案不能为空" : undefined}
+          onClick={() => onConfirm(caption.trim())}
+        >
+          {busy ? <Loader2 className="animate-spin" /> : <Send />}
+          发布
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

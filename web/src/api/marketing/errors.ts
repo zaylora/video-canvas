@@ -38,6 +38,16 @@ export const MARKETING_ERR = {
   adaptFailed: 68018,
   /** 该环节已有试跑在进行 */
   trialRunning: 68017,
+  /** 没有配置成片发布（Upload-Post） */
+  publishOff: 68019,
+  /** 只有 TikTok 和 Instagram Reels 的成片可以发布 */
+  publishPlatform: 68020,
+  /** 这条成片还没有可发布的视频 */
+  publishTake: 68021,
+  /** Upload-Post 拒绝了这次发布 */
+  publishRejected: 68022,
+  /** 已达到 Upload-Post 套餐的发布上限 */
+  publishLimit: 68023,
 } as const;
 
 /** 积分不足（复用全局错误码） */

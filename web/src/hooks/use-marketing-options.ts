@@ -10,6 +10,7 @@ const FALLBACK: MarketingOptions = {
   platforms: DEFAULT_PLATFORMS,
   angles: DEFAULT_ANGLES,
   refVideoMaxSeconds: 15,
+  publishPlatforms: [],
 };
 
 /** 取回来的预设整个会话只拉一次 */
@@ -25,6 +26,7 @@ const load = (): Promise<MarketingOptions | null> => {
         platforms: options.platforms,
         angles: options.angles.length > 0 ? options.angles : DEFAULT_ANGLES,
         refVideoMaxSeconds: options.refVideoMaxSeconds ?? FALLBACK.refVideoMaxSeconds,
+        publishPlatforms: options.publishPlatforms,
       };
       return cached;
     })

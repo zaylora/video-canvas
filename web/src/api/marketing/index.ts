@@ -9,6 +9,7 @@ import type {
   BackendProductFacts,
   BackendProject,
   BackendProjectSummary,
+  BackendPublishResult,
   BackendReverse,
   BackendReverseShot,
   BackendRound,
@@ -20,11 +21,14 @@ import type {
   CreateProjectInput,
   CreateRoundInput,
   MarketingOptions,
+  MarketingPlatform,
   MethodInfo,
   ProductFacts,
   Project,
   ProjectPage,
   ProjectSummary,
+  PublishResult,
+  PublishTakeInput,
   Quote,
   QuoteInput,
   RenderAllResult,
@@ -304,6 +308,7 @@ export const getMarketingOptions = async (): Promise<MarketingOptions> => {
       typeof raw.ref_video_max_seconds === "number" && raw.ref_video_max_seconds > 0
         ? raw.ref_video_max_seconds
         : null,
+    publishPlatforms: raw.publish_platforms ?? [],
   };
 };
 
@@ -656,3 +661,46 @@ export const renderMarketingRound = async (
  */
 export const sendMarketingScriptToCanvas = async (scriptId: string): Promise<string> =>
   (await service.post<{ canvas_id: string }>(`/marketing-scripts/${scriptId}/to-canvas`)).canvas_id;
+
+/** 后端成片发布视图 -> 前端 */
+const mapPublishResult = (raw: BackendPublishResult): PublishResult => ({
+  requestId: raw.request_id,
+  platform: raw.platform,
+  status: raw.status,
+  message: raw.message ?? "",
+  postUrl: raw.post_url ?? "",
+});
+
+/**
+ * 把一条成片发布到脚本所在的平台（TikTok / Instagram Reels，走 Upload-Post，仅管理员）。
+ * 没配置 68019、平台不支持 68020、成片不可发布 68021、Upload-Post 拒绝 68022、套餐上限 68023。
+ * @returns 发布状态；unknown 表示结果未知，不要重复发布
+ */
+export const publishMarketingTake = async (
+  scriptId: string,
+  input: PublishTakeInput,
+): Promise<PublishResult> =>
+  mapPublishResult(
+    await service.post<BackendPublishResult>(`/marketing-scripts/${scriptId}/publish`, {
+      idempotency_key: input.idempotencyKey,
+      task_id: Number(input.taskId),
+      caption: input.caption,
+    }),
+  );
+
+/**
+ * 查询一次成片发布的状态；查询失败不弹全局提示，由调用方决定怎么说。
+ * @param requestId 发布编号
+ * @param platform 平台
+ */
+export const getMarketingPublishStatus = async (
+  requestId: string,
+  platform: MarketingPlatform,
+): Promise<PublishResult> =>
+  mapPublishResult(
+    await service.get<BackendPublishResult>(
+      "/marketing-publish/status",
+      { request_id: requestId, platform },
+      { silent: true },
+    ),
+  );

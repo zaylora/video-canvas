@@ -7,11 +7,13 @@ import {
   editMarketingPrompt,
   getMarketingOptions,
   getMarketingPrompt,
+  getMarketingPublishStatus,
   listMarketingProjects,
   mapProject,
   mapProjectSummary,
   mapRound,
   mapScript,
+  publishMarketingTake,
   quoteMarketing,
   renderMarketingRound,
   renderMarketingScript,
@@ -323,6 +325,46 @@ describe("api/marketing：请求", () => {
       language: "zh",
     });
     expect(options.angles).toEqual([]);
+    expect(options.publishPlatforms).toEqual([]);
+  });
+
+  test("成片发布：路径、请求体（task_id 是数字）、状态 snake→camel；查状态不弹全局提示", async () => {
+    get.mockResolvedValue({
+      platforms: [],
+      angles: [],
+      publish_platforms: ["tiktok", "reels"],
+    });
+    expect((await getMarketingOptions()).publishPlatforms).toEqual(["tiktok", "reels"]);
+    post.mockResolvedValue({ request_id: "vc-1", platform: "tiktok", status: "pending" });
+    const res = await publishMarketingTake("x1", {
+      idempotencyKey: "k1",
+      taskId: "77",
+      caption: "Dry hands?",
+    });
+    expect(post.mock.calls[0][0]).toBe("/marketing-scripts/x1/publish");
+    expect(post.mock.calls[0][1]).toEqual({
+      idempotency_key: "k1",
+      task_id: 77,
+      caption: "Dry hands?",
+    });
+    expect(res).toEqual({
+      requestId: "vc-1",
+      platform: "tiktok",
+      status: "pending",
+      message: "",
+      postUrl: "",
+    });
+    get.mockResolvedValue({
+      request_id: "vc-1",
+      platform: "reels",
+      status: "completed",
+      post_url: "https://www.instagram.com/reel/abc/",
+    });
+    const status = await getMarketingPublishStatus("vc-1", "reels");
+    expect(get.mock.calls[1][0]).toBe("/marketing-publish/status");
+    expect(get.mock.calls[1][1]).toEqual({ request_id: "vc-1", platform: "reels" });
+    expect(get.mock.calls[1][2]).toEqual({ silent: true });
+    expect(status.postUrl).toBe("https://www.instagram.com/reel/abc/");
   });
 
   test("预估：路径、请求体，失败静默", async () => {
