@@ -17,7 +17,7 @@ import (
 	"video-canvas/internal/stepkit"
 )
 
-// Options 返回平台与角度预设，以及参考视频时长上限。
+// Options 返回平台与角度预设、参考视频时长上限，以及成片可以发布的平台（没配置 Upload-Post 时为空）。
 func (s *MarketingService) Options() *model.MarketingOptions {
 	out := &model.MarketingOptions{Platforms: []model.MarketingPlatformOption{}, Angles: []model.MarketingAngleOption{},
 		RefVideoMaxSecond: MarketingRefMaxSeconds}
@@ -27,6 +27,7 @@ func (s *MarketingService) Options() *model.MarketingOptions {
 	for _, a := range marketing.Angles() {
 		out.Angles = append(out.Angles, model.MarketingAngleOption{Key: a.Key, Name: a.Name, Desc: a.Desc})
 	}
+	out.PublishPlatforms = s.publishPlatforms()
 	return out
 }
 

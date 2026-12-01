@@ -21,7 +21,20 @@ type Config struct {
 	Agent    Agent    `mapstructure:"agent"`
 	Drama    Drama    `mapstructure:"drama"`
 	Update   Update   `mapstructure:"update"`
+	// UploadPost 是可选的成片发布（Upload-Post），没配 api_key 时不启用
+	UploadPost UploadPost `mapstructure:"upload_post"`
 }
+
+// UploadPost 是营销工作室「发布到 TikTok / Instagram Reels」用的 Upload-Post 配置（https://www.upload-post.com）。
+// 整个站点共用一个 Upload-Post 账号，所以发布接口只对管理员开放。api_key 只用环境变量 APP_UPLOAD_POST_API_KEY 提供。
+type UploadPost struct {
+	APIKey  string `mapstructure:"api_key"`  // Upload-Post 的 API Key；为空表示不启用发布
+	User    string `mapstructure:"user"`     // Upload-Post 里的 profile 名（连着 TikTok / Instagram 账号的那个）
+	BaseURL string `mapstructure:"base_url"` // 接口地址，为空用 https://api.upload-post.com
+}
+
+// Enabled 判断是否启用成片发布：Key 和 profile 都配了才算。
+func (u UploadPost) Enabled() bool { return u.APIKey != "" && u.User != "" }
 
 // Drama 配置短剧新功能入口；关闭运营目录不影响已保存的提示词快照。
 type Drama struct {
@@ -283,6 +296,7 @@ func Load(path string) (*Config, error) {
 		"agent.enabled", "agent.url", "agent.bridge_url", "agent.bridge_addr", "agent.service_token", "agent.web_enabled", "agent.searxng_url", "agent.disabled_tools",
 		"storage.s3.endpoint", "storage.s3.region", "storage.s3.bucket", "storage.s3.access_key", "storage.s3.secret_key",
 		"storage.s3.use_ssl", "storage.s3.public_base_url", "storage.s3.path_prefix",
+		"upload_post.api_key", "upload_post.user", "upload_post.base_url",
 	} {
 		_ = v.BindEnv(key)
 	}

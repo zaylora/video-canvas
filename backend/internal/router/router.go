@@ -286,6 +286,9 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		mktScripts.PUT("/:id/adaptation", h.Marketing.EditAdaptation)
 		mktScripts.POST("/:id/render", h.Marketing.Render)
 		mktScripts.POST("/:id/to-canvas", h.Marketing.ToCanvas)
+		// 成片发布（Upload-Post，可选）：站点共用一个 Upload-Post 账号，只有管理员能发布和查状态
+		mktScripts.POST("/:id/publish", middleware.RequireAdmin(h.AdminRole), h.Marketing.Publish)
+		auth.GET("/marketing-publish/status", middleware.RequireAdmin(h.AdminRole), h.Marketing.PublishStatus)
 
 		// 短剧工作室：项目与任务 ID 沿用十六进制编码，分集按从 1 起的集号定位。
 		auth.GET("/drama-styles", h.Drama.Styles)

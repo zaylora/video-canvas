@@ -98,10 +98,12 @@ type MarketingDeps struct {
 	Assets      MarketingAssets      // 素材
 	Tasks       MarketingTaskCreator // 出片任务
 	Canvases    MarketingCanvasCreator
-	Frames      MarketingFrames  // 截帧与镜头切点；可为 nil
-	Credits     StepCreditPolicy // 新账户初始积分
-	Broadcaster ws.Broadcaster   // 为 nil 时不推送
-	Now         func() time.Time // 时钟，默认 time.Now
+	Frames      MarketingFrames    // 截帧与镜头切点；可为 nil
+	Credits     StepCreditPolicy   // 新账户初始积分
+	Broadcaster ws.Broadcaster     // 为 nil 时不推送
+	Now         func() time.Time   // 时钟，默认 time.Now
+	Publisher   MarketingPublisher // 成片发布（Upload-Post）；为 nil 表示没配置，不提供发布
+	PublishUser string             // Upload-Post 里的 profile 名
 }
 
 // MarketingService 是营销工作室业务：项目与轮次、环节编排（River job）、拆解与脚本编辑、出片、发到画布。
@@ -120,12 +122,15 @@ type MarketingService struct {
 	bc       ws.Broadcaster
 	now      func() time.Time
 	adapting sync.Map // 进行中的转写：脚本 id + 格式，同一份同时只转一次
+	publish  MarketingPublisher
+	pubUser  string
 }
 
 // NewMarketingService 创建营销服务；Broadcaster 为 nil 时换成空实现。
 func NewMarketingService(d MarketingDeps) *MarketingService {
 	s := &MarketingService{repo: d.Repo, steps: d.Steps, resolver: d.Resolver, runner: stepkit.NewRunner(d.Caller), caller: d.Caller, models: d.Models,
-		assets: d.Assets, tasks: d.Tasks, canvases: d.Canvases, frames: d.Frames, credits: d.Credits, bc: d.Broadcaster, now: d.Now}
+		assets: d.Assets, tasks: d.Tasks, canvases: d.Canvases, frames: d.Frames, credits: d.Credits, bc: d.Broadcaster, now: d.Now,
+		publish: d.Publisher, pubUser: d.PublishUser}
 	if s.bc == nil {
 		s.bc = ws.NopBroadcaster{}
 	}

@@ -306,7 +306,7 @@ var (
 	ErrDramaTimelineBroken   = New(67048, "时间线里有素材已失效，请换版本或删掉", http.StatusBadRequest) // Msg 写明第几段
 )
 
-// 环节协议层（stepkit）与营销工作室 68xxx。68001–68011、68015、68016、68018 由营销业务使用（见 docs/design/营销工作室/接口契约.md §6），
+// 环节协议层（stepkit）与营销工作室 68xxx。68001–68011、68015、68016、68018–68023 由营销业务使用（见 docs/design/营销工作室/接口契约.md §6），
 // 这里先落地环节协议层用到的四个，营销业务的在下面，积分不足复用 40001。
 var (
 	ErrStepNotFound     = New(68012, "环节不存在", http.StatusNotFound)
@@ -331,6 +331,13 @@ var (
 	ErrMarketingReverseBad   = New(68015, "拆解内容不合法", http.StatusBadRequest)
 	ErrMarketingNoReverse    = New(68016, "没有可用的拆解，不能重写跟拍", http.StatusConflict)
 	ErrMarketingAdaptFailed  = New(68018, "转写提示词失败：两次输出都不合格，请稍后重试", http.StatusBadGateway)
+
+	// 成片发布（Upload-Post，可选）
+	ErrMarketingPublishOff      = New(68019, "没有配置成片发布（Upload-Post）", http.StatusServiceUnavailable)
+	ErrMarketingPublishPlatform = New(68020, "只有 TikTok 和 Instagram Reels 的成片可以发布", http.StatusBadRequest)
+	ErrMarketingPublishTake     = New(68021, "这条成片还没有可发布的视频", http.StatusConflict)
+	ErrMarketingPublishRejected = New(68022, "Upload-Post 拒绝了这次发布", http.StatusBadRequest) // Msg 写 Upload-Post 给的原因
+	ErrMarketingPublishLimit    = New(68023, "已达到 Upload-Post 套餐的发布上限", http.StatusTooManyRequests)
 )
 
 // 真人库（方舟虚拟人像库备案）69xxx。66xxx 曾被旧版角色卡使用，已发布的号段不复用。

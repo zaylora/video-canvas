@@ -254,6 +254,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 	marketingSvc := service.NewMarketingService(service.MarketingDeps{
 		Repo: marketingRepo, Steps: stepRegistry, Resolver: stepSvc.Resolver(), Caller: stepCaller, Models: aiCfgSvc,
 		Assets: assetSvc, Tasks: taskSvc, Canvases: canvasProjectSvc, Frames: newVideoFrames(), Credits: settingsSvc, Broadcaster: hub,
+		Publisher: newMarketingPublisher(cfg.UploadPost), PublishUser: cfg.UploadPost.User,
 	})
 	// 生成任务的关联业务观察者：短剧片段和营销脚本各按节点前缀认领自己的任务；短剧画布上的故事板图片任务由片段服务认领。
 	taskSvc.SetTaskObserver(service.TaskObservers{dramaSegments, marketingSvc})

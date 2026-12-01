@@ -304,3 +304,28 @@ func writeTemp(t *testing.T, body string) string {
 	}
 	return path
 }
+
+// upload_post：默认不启用；Key 和 profile 都能只用环境变量提供（YAML 里只有注释），两者都有才算启用。
+func TestLoad_UploadPostFromEnv(t *testing.T) {
+	cfg, err := Load("../../../configs/config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.UploadPost.Enabled() {
+		t.Error("默认不启用成片发布")
+	}
+	t.Setenv("APP_UPLOAD_POST_API_KEY", "k")
+	if cfg, err = Load("../../../configs/config.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.UploadPost.APIKey != "k" || cfg.UploadPost.Enabled() {
+		t.Errorf("只有 Key 没有 profile 不算启用：%+v", cfg.UploadPost.Enabled())
+	}
+	t.Setenv("APP_UPLOAD_POST_USER", "brand")
+	if cfg, err = Load("../../../configs/config.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.UploadPost.User != "brand" || !cfg.UploadPost.Enabled() {
+		t.Error("APP_UPLOAD_POST_API_KEY + APP_UPLOAD_POST_USER 应启用成片发布")
+	}
+}

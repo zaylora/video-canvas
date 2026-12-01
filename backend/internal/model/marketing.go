@@ -224,6 +224,13 @@ type RenderMarketingScriptReq struct {
 	Params         MarketingParams `json:"params"`
 }
 
+// PublishMarketingTakeReq 把一条成片发布到脚本所在的平台（TikTok / Instagram Reels），走 Upload-Post。
+type PublishMarketingTakeReq struct {
+	IdempotencyKey string `json:"idempotency_key" binding:"required,max=100" label:"幂等键"`
+	TaskID         uint64 `json:"task_id" binding:"required,min=1" label:"成片"`
+	Caption        string `json:"caption" binding:"required,max=2200" label:"文案"`
+}
+
 // RenderMarketingRoundReq 全部出片。
 type RenderMarketingRoundReq struct {
 	IdempotencyKey string `json:"idempotency_key" binding:"required,max=100" label:"幂等键"`
@@ -429,6 +436,16 @@ type MarketingOptions struct {
 	Platforms         []MarketingPlatformOption `json:"platforms"`
 	Angles            []MarketingAngleOption    `json:"angles"`
 	RefVideoMaxSecond int                       `json:"ref_video_max_seconds"`
+	PublishPlatforms  []string                  `json:"publish_platforms"` // 成片可以发布的平台；没配置 Upload-Post 时为空
+}
+
+// MarketingPublishView 是一次成片发布的状态。
+type MarketingPublishView struct {
+	RequestID string `json:"request_id"` // 查询状态用
+	Platform  string `json:"platform"`   // tiktok / reels
+	Status    string `json:"status"`     // pending / completed / failed / unknown（结果未知：不要重复发布）
+	Message   string `json:"message"`
+	PostURL   string `json:"post_url"`
 }
 
 // MarketingPlatformOption 是一个平台预设。

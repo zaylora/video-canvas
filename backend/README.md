@@ -45,6 +45,7 @@ make run
 - 启用 Redis：`redis.enabled` 改为 `true`
 - 环境变量覆盖：`APP_` + 配置路径，如 `APP_SERVER_PORT=9000`
 - 登录记录保留天数固定为 180 天（`service.DefaultLoginLogRetentionDays`，不再可配置）：后台任务在启动后 1~5 分钟内先清理一次，之后每 24 小时一次，每批最多删 1000 行；失败只记日志，不影响服务
+- 可选的成片发布：配置环境变量 `APP_UPLOAD_POST_API_KEY` 和 `APP_UPLOAD_POST_USER`（[Upload-Post](https://www.upload-post.com) 的 API Key 和 profile 名）后，营销工作室里 TikTok / Instagram Reels 的成片多一个「发布」入口（仅管理员，整个站点共用这个账号）；不配置就没有这个入口
 - 并发上限与新用户初始积分不在配置文件里：由后台「注册设置」的库值决定，库里没有值时回落到代码常量 `service.DefaultMaxActiveTasks`（4）与 `service.DefaultInitialCredits`（50）
 
 ## 日志与排查
@@ -175,6 +176,7 @@ docker compose logs agent plugin-runner | grep '<编号>'
 | POST/PUT            | /api/v1/marketing-rounds/:id/{cancel,reverse,reverse/restore,refollow,render} | 取消（排队环节解冻，进行中的被中断）；改拆解（只认 action / dialogue / product_role / key_colors，revision 冲突 68009，不合法 68015，跟拍出片或重写中 68006）；恢复拆解原稿；按拆解重写跟拍版（只重跑 follow，原地更新同一份脚本，无拆解 68016）；全部出片 `{idempotency_key}` → `{round,skipped}` |
 | POST                | /api/v1/marketing-step-runs/:id/retry                 | 重试失败的环节：新建运行记录，连同依赖它且未成功的后续环节一起重跑（重试事实卡等于整轮重试）；方法用当前绑定 |
 | PUT/POST/GET        | /api/v1/marketing-scripts/:id[/restore\|prompt\|render\|to-canvas] | 改旁白 `{narrations,revision}`（服务端重扫 flags，`flags[].shot` 从 0 起）、恢复原稿、提示词预览 `?video_model=`（超长 68008）、出片 `{idempotency_key,video_model?,params?}`（flags 非空 68006；以 `node_id=mkt:{脚本id}` 走生成任务，op=omni、`generate_audio=true`）、发到新画布 `{canvas_id}`（失败 68011）；出片进度走 `task.updated`，脚本与轮次变化推 `marketing.script` / `marketing.round` |
+| POST/GET            | /api/v1/marketing-scripts/:id/publish、/marketing-publish/status | 成片发布（可选，仅管理员，走 Upload-Post）：`{idempotency_key,task_id,caption}` → `{request_id,platform,status,message,post_url}`，只发 TikTok / Instagram Reels 轮次里已成功的成片，标注为 AI 生成；`status` 为 pending / completed / failed / unknown（结果未知，不要重复发布）；查状态 `?request_id=&platform=`。没配置 68019、平台不支持 68020、成片不可发布 68021、Upload-Post 拒绝 68022（Msg 带原因）、套餐上限 68023；`GET /marketing/options` 的 `publish_platforms` 列出可发布的平台（没配置为空） |
 | PUT/DELETE          | /api/v1/agent/runs/:rid/feedback                      | 对一轮运行打 👍/👎 `{rating: 1\|-1, reasons?: misread\|wrong_edit\|slow\|bad_output\|other（≤5，点赞时忽略）, comment?: ≤500 字}` → `{rating, reasons, comment}`，再调用就是改选；DELETE 取消（幂等）。运行还在跑或在等用户 409 / 60014；别人的运行 404 / 60012。会话里追加 `feedback.set` / `feedback.cleared` 事件 |
 | GET                 | /api/v1/admin/agent/runs                              | 【admin 或分析令牌】Agent 运行摘要列表（创建时间倒序，游标分页）：`since`/`until`（RFC3339 或 YYYY-MM-DD）、`status`（逗号分隔）、`feedback=down\|up\|none\|any`、`undone=true`、`harness_key`、`prompt_version`、`model_key`、`user_id`、`limit`（≤500）、分页二选一：`page`（页码，从 1 起，后台页面用，返回 `{items, total, page, page_size}`）或 `cursor`（本地 CLI 用，返回 `{items, next_cursor}`，不额外计总数），两者同时给 400；run/session/canvas id 是编码串 |
 | GET                 | /api/v1/admin/agent/runs/:rid[/export?format=]        | 【admin 或分析令牌】一次运行的结构化详情（含工具参数和结果）/ 导出给 AI 读：`format=md`（默认，`{format, content}`）、`json`（直接返回结构化对象）、`both`（`{format, content, data}`，本地 CLI 一次拿全）。Markdown 每段 ≤2KB，JSON 完整。结构化数据里的 `timeline`（步骤 `{n, kind, label, text, thinking?, partial?, nested?, at?, tool?}`）与 Markdown 时间线由同一份步骤列表生成，后台详情抽屉直接用它；运行不存在 404 / 60012 |
