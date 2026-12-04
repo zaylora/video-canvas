@@ -90,6 +90,8 @@ const settings = (patch: Partial<PromptSettings> = {}): PromptSettings => ({
 
 const library: PromptLibrary = {
   ready: true,
+  language: "zh",
+  setLanguage: () => {},
   presets: {},
   presetStatus: "ready",
   templateStatus: "ready",
@@ -103,6 +105,7 @@ const library: PromptLibrary = {
       {
         id: "1f",
         step: "asset_prompts",
+        language: "zh",
         name: "古风资产",
         bodies: {},
         revision: 1,
@@ -114,6 +117,7 @@ const library: PromptLibrary = {
       {
         id: "2b",
         step: "board",
+        language: "zh",
         name: "水彩分镜",
         bodies: { board: "水彩风\n{{画面}}" },
         revision: 1,
@@ -278,6 +282,70 @@ describe("项目设置：弹窗内容", () => {
     const mounted = await mountBody(drama, []);
     expect(chip(mounted.container, "视频提示词").textContent).toBe("已存视频模板");
     await mounted.unmount();
+  });
+
+  test("换完成片语言：旧语言的预设换成新语言的默认项，保存时一起提交", async () => {
+    const zhPlan = { id: "zh-plan", revision: 1, name: "标准版", description: "" };
+    const enPlan = { id: "en-plan", revision: 1, name: "Standard", description: "" };
+    const patches: Omit<UpdateDramaInput, "revision">[] = [];
+    const drama = dramaOf({
+      language: "zh",
+      promptSettings: settings({
+        plan: { source: "preset", id: zhPlan.id, label: zhPlan.name, version: 1 },
+      }),
+    });
+    /** 成片语言由弹窗自己管，目录跟着它换：项目本身还是中文 */
+    const Example = () => {
+      const [language, setLanguage] = useState<"zh" | "en">("zh");
+      const item = language === "en" ? enPlan : zhPlan;
+      return (
+        <DramaWorkspaceContext.Provider
+          value={
+            {
+              drama,
+              jobs: [],
+              patch: async (fields: Omit<UpdateDramaInput, "revision">) => {
+                patches.push(fields);
+                return 2;
+              },
+            } as never
+          }
+        >
+          <Dialog open>
+            <ProjectSettingsBody
+              library={{
+                ...library,
+                language,
+                setLanguage,
+                presets: {
+                  plan: { step: "plan", language, default_id: item.id, items: [item] },
+                },
+              }}
+              onClose={() => {}}
+            />
+          </Dialog>
+        </DramaWorkspaceContext.Provider>
+      );
+    };
+    const mounted = await dom.mount(<Example />);
+    try {
+      expect(chip(mounted.container, "分集规划").textContent).toBe("标准版 · 默认");
+      await dom.click(byText(mounted.container, "中文"));
+      await dom.flush();
+      await dom.click(byText(dom.win.document.body, "English"));
+      await dom.flush();
+      // 中文那条在新语言的目录里不存在：换成英文默认项，不留「请重新选择」
+      expect(chip(mounted.container, "分集规划").textContent).toBe("Standard · 默认");
+      expect(mounted.container.textContent).not.toContain("请重新选择");
+      await dom.click(byText(dom.win.document.body, "完成"));
+      await dom.flush();
+      expect(patches[0]?.language).toBe("en");
+      expect(patches[0]?.prompts).toEqual({
+        plan: { source: "preset", id: enPlan.id, revision: 1 },
+      });
+    } finally {
+      await mounted.unmount();
+    }
   });
 
   test("项目保存遇到模板版本冲突后阻止重复提交，并且可以保留旧快照", async () => {

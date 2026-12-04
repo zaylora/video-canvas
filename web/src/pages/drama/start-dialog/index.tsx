@@ -11,9 +11,11 @@ import type {
   StartRatio,
 } from "@/api/drama/type";
 import { AgentModelPicker } from "@/components/drama/agent-model-picker";
+import { CustomTextDialog } from "@/components/drama/custom-text-dialog";
 import {
   ChipPopover,
   GenreList,
+  LanguageList,
   OptionRow,
   SecondsList,
   StyleGrid,
@@ -84,6 +86,8 @@ function initialForm(pre: SourcePreflight): StartForm {
     rangeEnd: 0,
     ratio: prefs?.ratio ?? DEFAULT_START_RATIO,
     genre: prefs?.genre ?? "",
+    // 成片语言默认中文：英文原著想直接出英文剧时自己切，不按原文语言猜
+    language: "zh",
     styleKey: prefs?.styleKey ?? "",
     styleCustom: prefs?.styleCustom ?? "",
     seconds: prefs?.seconds ?? DEFAULT_EPISODE_SECONDS,
@@ -94,6 +98,9 @@ function initialForm(pre: SourcePreflight): StartForm {
     prompts: prefs?.prompts ?? builtinPrompts(),
   };
 }
+
+/** 目录还没就绪时的空目录：用常量保持引用稳定，免得每帧都重算提示词选择 */
+const NO_PRESETS: PromptLibrary["presets"] = {};
 
 /** 资产图片的三行：键对应请求里的 image_models / image_params，前缀是模型胶囊上的字样 */
 const IMAGE_MODEL_SLOTS = [
@@ -289,21 +296,26 @@ export function StartBody({
   const [editor, setEditor] = useState<{ step: PromptStep; item: MyPrompt | null } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [openedPresets, setOpenedPresets] = useState<PromptLibrary["presets"] | null>(null);
-  if (!openedPresets && library.ready && library.presetStatus === "ready") {
-    setOpenedPresets(library.presets);
-  }
+  // 自定义题材 / 画风的填写弹窗：null 表示关闭
+  const [customizing, setCustomizing] = useState<"genre" | "style" | null>(null);
+  /** 目录换了语言还没到：这一段的选择一律按内置走，不拿旧语言的正文去估价或建剧 */
+  const switching = library.presetStatus !== "ready" || library.language !== form.language;
   const patch = useCallback((change: Partial<StartForm>) => {
     setForm((prev) => ({ ...prev, ...change }));
   }, []);
 
-  /** 提示词选择：库加载完后，被删的我的提示词 / 停用的技能回落为内置（读取时推导，不回写） */
+  /**
+   * 提示词选择：按**当前显示的那份目录**校正——被删的「我的提示词」、停用的技能、切语言前选的预设
+   * 都回落到本语言的默认项（读取时推导，不回写表单）。
+   *
+   * 必须与下拉列表用同一个来源（library.presets）：列表里看得到、选得上的条目，提交时不能被判成
+   * 「另一种语言」再悄悄换掉——那正是「选英文 Standard 仍报语言不符」的成因。
+   * 换语言后新目录还没到（switching）时一律按内置走，不拿旧语言的正文去估价或建剧。
+   */
+  const presetGroup = switching ? NO_PRESETS : library.presets;
   const prompts = useMemo(
-    () =>
-      openedPresets
-        ? reconcilePrompts(form.prompts, library.mine, library.skills, openedPresets)
-        : form.prompts,
-    [form.prompts, library.mine, library.skills, openedPresets],
+    () => reconcilePrompts(form.prompts, library.mine, library.skills, presetGroup),
+    [form.prompts, library.mine, library.skills, presetGroup],
   );
 
   const word = unitWord(pre.unitKind);
@@ -316,11 +328,14 @@ export function StartBody({
       : "") ||
     (styles.find((item) => item.key === DEFAULT_STYLE_KEY) ?? styles[0])?.key ||
     "";
+  // 题材 / 画风名跟着成片语言走：英文项目显示英文名，自有文本（自定义）原样显示
+  const localized = <T extends { name: string; nameEn?: string }>(item: T | undefined) =>
+    item ? (form.language === "en" && item.nameEn ? item.nameEn : item.name) : "";
   const styleName =
     styleKey === CUSTOM_STYLE_KEY
       ? "自定义画风"
-      : (styles.find((item) => item.key === styleKey)?.name ?? "画风");
-  const genreName = genres.find((item) => item.key === form.genre)?.name ?? form.genre;
+      : localized(styles.find((item) => item.key === styleKey)) || "画风";
+  const genreName = localized(genres.find((item) => item.key === form.genre)) || form.genre;
 
   const videoRemote = useRemoteModels("video");
   const imageRemote = useRemoteModels("image");
@@ -352,6 +367,7 @@ export function StartBody({
           rangeEnd: script ? 0 : form.rangeEnd,
           episodeSeconds: form.seconds,
           textModel: form.textModel,
+          language: form.language,
           ...(!script && prompts.plan.source !== "builtin" ? { planPrompt: prompts.plan } : {}),
         }
       : null,
@@ -361,6 +377,7 @@ export function StartBody({
         rangeEnd: 0,
         episodeSeconds: DEFAULT_EPISODE_SECONDS,
         textModel: "",
+        language: "zh",
       },
       estimate: pre.estimate,
     },
@@ -547,6 +564,29 @@ export function StartBody({
             </div>
           </Field>
 
+          <Field label="成片语言">
+            <div className="flex flex-wrap items-center gap-2">
+              <ChipPopover
+                variant="field"
+                label={form.language === "en" ? "English" : "中文"}
+                set
+                width="w-[210px]"
+              >
+                {(close) => (
+                  <LanguageList
+                    value={form.language}
+                    onPick={(key) => {
+                      patch({ language: key });
+                      // 提示词目录、内置正文和我的提示词都按语言分开，切语言要一起换
+                      library.setLanguage(key);
+                      close();
+                    }}
+                  />
+                )}
+              </ChipPopover>
+            </div>
+          </Field>
+
           <Field label="风格">
             <div className="flex flex-wrap gap-2">
               <ChipPopover
@@ -559,9 +599,14 @@ export function StartBody({
                   <GenreList
                     genres={genres}
                     value={form.genre}
+                    language={form.language}
                     onPick={(key) => {
                       patch({ genre: key });
                       close();
+                    }}
+                    onCustom={() => {
+                      close();
+                      setCustomizing("genre");
                     }}
                   />
                 )}
@@ -571,13 +616,17 @@ export function StartBody({
                 label={styleName}
                 width="w-[46rem] max-w-[92vw] max-h-[min(70vh,560px)] overflow-y-auto"
               >
-                {() => (
+                {(close) => (
                   <StyleGrid
                     styles={styles}
                     value={styleKey}
+                    language={form.language}
                     custom={form.styleCustom}
                     onPick={(key) => patch({ styleKey: key })}
-                    onCustomChange={(text) => patch({ styleCustom: text })}
+                    onCustom={() => {
+                      close();
+                      setCustomizing("style");
+                    }}
                   />
                 )}
               </ChipPopover>
@@ -735,6 +784,38 @@ export function StartBody({
           )}
         </div>
       </div>
+
+      {customizing === "genre" && (
+        <CustomTextDialog
+          title="自定义题材"
+          hint="留空就是不指定。题材只给各环节提示词一个类型参考，不改变已有内容。"
+          placeholder="如：都市玄学、直播带货逆袭"
+          initial={genres.some((item) => item.key === form.genre) ? "" : form.genre}
+          maxLength={32}
+          allowEmpty
+          onConfirm={(text) => {
+            patch({ genre: text });
+            setCustomizing(null);
+          }}
+          onClose={() => setCustomizing(null)}
+        />
+      )}
+      {customizing === "style" && (
+        <CustomTextDialog
+          title="自定义画风"
+          hint="写进各环节提示词的美术基线：媒介、场景质感、光影、服化道，以及不要出现的东西。"
+          placeholder="如：黏土定格，暖色棚灯，微缩景观感，人物圆润"
+          initial={form.styleCustom}
+          maxLength={500}
+          multiline
+          onConfirm={(text) => {
+            if (!text) return;
+            patch({ styleKey: CUSTOM_STYLE_KEY, styleCustom: text });
+            setCustomizing(null);
+          }}
+          onClose={() => setCustomizing(null)}
+        />
+      )}
     </div>
   );
 }

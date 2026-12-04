@@ -113,7 +113,7 @@ describe("时长上限与适配", () => {
 
   test("摘要带提示词格式名放在最前，通用不显示", () => {
     expect(modelSummary(model("a", caps({ prompt_format: "seedance" })))).toBe(
-      "Seedance · 参考图 ≤9 · 参考音频 · ≤15s",
+      "Seedance 2.0 · 参考图 ≤9 · 参考音频 · ≤15s",
     );
     expect(modelSummary(model("a", caps({ prompt_format: "h3" })))).toContain("MiniMax H3 · ");
     expect(modelSummary(model("a", caps({ prompt_format: "" })))).toBe(

@@ -66,8 +66,8 @@ export interface Capabilities {
   prompt_format?: PromptFormat;
 }
 
-/** 视频提示词格式：空 = 通用，seedance = Seedance 格式，h3 = MiniMax H3 格式 */
-export type PromptFormat = "" | "seedance" | "h3";
+/** 视频提示词格式：空 = 通用，seedance = Seedance 2.0（镜头编号），seedance-2.5 = Seedance 2.5（整数秒时间码），h3 = MiniMax H3 格式 */
+export type PromptFormat = "" | "seedance" | "seedance-2.5" | "h3";
 
 /** 计费方式：按次 / 按秒（× 时长参数 duration）/ 按 Token（仅文本） */
 export type Billing = "per_call" | "per_second" | "token";

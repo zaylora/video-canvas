@@ -168,7 +168,7 @@ func (s *DramaService) Create(ctx context.Context, userID uint64, req *model.Cre
 	if err = s.checkDramaImageParams(ctx, req.ImageModels, req.ImageParams); err != nil {
 		return nil, err
 	}
-	settings, err := s.snapshotPrompts(ctx, userID, req.SourceKind, req.Prompts, true)
+	settings, err := s.snapshotPrompts(ctx, userID, req.SourceKind, req.Prompts, true, requestedLanguage(req.Language))
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +194,7 @@ func (s *DramaService) Create(ctx context.Context, userID uint64, req *model.Cre
 	if seconds == 0 {
 		seconds = 60
 	}
-	p := &model.DramaProject{UserID: userID, Title: title, SourceText: parsed.Text, SourceKind: req.SourceKind, SourceChars: draft.Chars, SourceSHA256: draft.SHA256, SourceFilename: draft.Filename, UnitsTotal: len(parsed.Units), UnitKind: parsed.UnitKind, Phase: "running", RangeEnd: end, PromptSettings: raw, Genre: req.Genre, StyleKey: req.StyleKey, StyleCustom: req.StyleCustom, Ratio: req.Ratio, EpisodeSeconds: seconds, TextModel: req.TextModel, VideoModel: req.VideoModel, ImageModels: imageModels, ImageParams: imageParams, Status: "analyzing", Revision: 1, TextModelID: &snap.ModelRevisionID}
+	p := &model.DramaProject{UserID: userID, Title: title, SourceText: parsed.Text, SourceKind: req.SourceKind, SourceChars: draft.Chars, SourceSHA256: draft.SHA256, SourceFilename: draft.Filename, UnitsTotal: len(parsed.Units), UnitKind: parsed.UnitKind, Phase: "running", RangeEnd: end, PromptSettings: raw, Genre: req.Genre, Language: requestedLanguage(req.Language), StyleKey: req.StyleKey, StyleCustom: req.StyleCustom, Ratio: req.Ratio, EpisodeSeconds: seconds, TextModel: req.TextModel, VideoModel: req.VideoModel, ImageModels: imageModels, ImageParams: imageParams, Status: "analyzing", Revision: 1, TextModelID: &snap.ModelRevisionID}
 	if p.SourceChars == 0 {
 		p.SourceChars = utf8.RuneCountInString(parsed.Text)
 	}
@@ -376,6 +376,9 @@ func (s *DramaService) Update(ctx context.Context, userID, id uint64, req *model
 		if p.Revision != req.Revision {
 			return errcode.ErrCanvasConflict
 		}
+		if err := checkLanguageChange(ctx, tx, p, req.Language); err != nil {
+			return err
+		}
 		fields, err := dramaProjectPatch(p, req)
 		if err != nil {
 			return err
@@ -410,7 +413,7 @@ func (s *DramaService) resolveDramaSettingsPatch(ctx context.Context, userID, id
 	if project.Revision != req.Revision {
 		return nil, errcode.ErrCanvasConflict
 	}
-	changed, err := s.snapshotPrompts(ctx, userID, project.SourceKind, req.Prompts, false)
+	changed, err := s.snapshotPrompts(ctx, userID, project.SourceKind, req.Prompts, false, projectLanguage(project))
 	if err != nil {
 		return nil, err
 	}
@@ -433,7 +436,7 @@ func dramaProjectPatch(p *model.DramaProject, req *model.UpdateDramaReq) (map[st
 	fields := map[string]any{}
 	// 换画风要走「存在且启用」，没换则只要原来那条还存在（可能已被运营停用）
 	styleChanged := req.StyleKey != nil && *req.StyleKey != p.StyleKey
-	for key, value := range map[string]*string{"title": req.Title, "genre": req.Genre, "style_key": req.StyleKey, "style_custom": req.StyleCustom, "ratio": req.Ratio, "text_model": req.TextModel, "video_model": req.VideoModel, "outline_md": req.OutlineMD, "characters_md": req.CharactersMD} {
+	for key, value := range map[string]*string{"title": req.Title, "genre": req.Genre, "language": req.Language, "style_key": req.StyleKey, "style_custom": req.StyleCustom, "ratio": req.Ratio, "text_model": req.TextModel, "video_model": req.VideoModel, "outline_md": req.OutlineMD, "characters_md": req.CharactersMD} {
 		if value != nil {
 			fields[key] = *value
 		}
@@ -530,7 +533,7 @@ func checkDramaStyleKept(key, custom string) error {
 
 // episodeView 映射集状态，正文只在单集接口返回。
 func dramaProjectView(p *model.DramaProject) *model.DramaView {
-	return &model.DramaView{SourceChars: p.SourceChars, UnitsTotal: p.UnitsTotal, UnitKind: p.UnitKind, Phase: p.Phase, PlanCursor: p.PlanCursor, RangeEnd: p.RangeEnd, PauseReason: p.PauseReason, PauseCode: p.PauseCode, ID: idcodec.ID(p.ID), Title: p.Title, CanvasID: idcodec.ID(p.CanvasID), Status: p.Status, SourceKind: p.SourceKind, Genre: p.Genre, StyleKey: p.StyleKey, StyleCustom: p.StyleCustom, Ratio: p.Ratio, TargetEpisodes: p.TargetEpisodes, EpisodeSeconds: p.EpisodeSeconds, TextModel: p.TextModel, VideoModel: p.VideoModel, ImageModels: dramaImageModels(p), ImageParams: dramaImageParams(p), OutlineMD: p.OutlineMD, CharactersMD: p.CharactersMD, Revision: p.Revision, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Episodes: []model.DramaEpisodeSummary{}, ActiveJobs: []model.DramaJobView{}}
+	return &model.DramaView{SourceChars: p.SourceChars, UnitsTotal: p.UnitsTotal, UnitKind: p.UnitKind, Phase: p.Phase, PlanCursor: p.PlanCursor, RangeEnd: p.RangeEnd, PauseReason: p.PauseReason, PauseCode: p.PauseCode, ID: idcodec.ID(p.ID), Title: p.Title, CanvasID: idcodec.ID(p.CanvasID), Status: p.Status, SourceKind: p.SourceKind, Genre: p.Genre, Language: projectLanguage(p), StyleKey: p.StyleKey, StyleCustom: p.StyleCustom, Ratio: p.Ratio, TargetEpisodes: p.TargetEpisodes, EpisodeSeconds: p.EpisodeSeconds, TextModel: p.TextModel, VideoModel: p.VideoModel, ImageModels: dramaImageModels(p), ImageParams: dramaImageParams(p), OutlineMD: p.OutlineMD, CharactersMD: p.CharactersMD, Revision: p.Revision, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Episodes: []model.DramaEpisodeSummary{}, ActiveJobs: []model.DramaJobView{}}
 }
 
 func episodeView(e model.DramaEpisode) model.DramaEpisodeView {

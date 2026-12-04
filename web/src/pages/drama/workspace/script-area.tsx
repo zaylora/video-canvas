@@ -26,6 +26,7 @@ import { SceneList } from "./script-editor/scene-list";
 import { SourcePane } from "./script-editor/source-pane";
 import { useSourceSync } from "./script-editor/use-source-sync";
 import { useScriptEditor } from "./script-editor/use-script-editor";
+import { episodeLabel } from "@/utils/drama/episode-label";
 import { ProjectDoc } from "./project-doc";
 import { useEstimate } from "./use-estimate";
 
@@ -216,7 +217,7 @@ export function EpisodeDoc({
       >
         <div className="flex items-center gap-2">
           <h2 className="font-display min-w-0 truncate text-[22px] font-black tracking-wide">
-            第 {no} 集 · {summary.title}
+            {episodeLabel(no, summary.title, drama.language)}
           </h2>
           {summary.locked && (
             <span className="bg-status-warning/15 text-status-warning inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs">
@@ -346,7 +347,13 @@ export function EpisodeDoc({
               )}
             </AnimatePresence>
             {/* 稿纸这一栏自己滚，滚动条从稿纸顶边开始 */}
-            <ScriptEditor editor={editor} no={no} paperRef={paperRef} scroll />
+            <ScriptEditor
+              editor={editor}
+              no={no}
+              paperRef={paperRef}
+              scroll
+              language={drama.language}
+            />
           </div>
         )}
       </div>

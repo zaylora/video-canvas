@@ -5,6 +5,12 @@ import type { DramaStyles } from "@/api/drama/type";
 
 const EMPTY: DramaStyles = { genres: [], styles: [] };
 
+/** 仅测试用：清掉会话级缓存，让下一次挂载重新拉清单 */
+export function resetDramaStylesCache() {
+  cached = null;
+  inflight = null;
+}
+
 /** 题材与画风清单几乎不变，整个会话只拉一次 */
 let cached: DramaStyles | null = null;
 let inflight: Promise<DramaStyles> | null = null;

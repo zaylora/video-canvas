@@ -166,8 +166,17 @@ func TestSeedMatchesBuiltin(t *testing.T) {
 			}
 		case "style":
 			s, ok := styles[row.key]
-			if !ok || s.Name != row.name || s.Prompt != row.prompt || s.PreviewURL != row.previewURL {
+			if !ok || s.Name != row.name || s.Prompt != row.prompt {
 				t.Fatalf("第 %d 行画风与内置不一致：\n种子 %+v\n内置 %+v", i+1, row, s)
+			}
+			// 预览图地址允许「种子里先写了、后续迁移再清空」：0069 给新增画风一并写了地址，
+			// 0070 把其中还没有图的那四十二条清成空串。所以内置为空时，种子只允许是
+			// 「指向自己那张静态图」的形式，不能是别的地址。
+			if s.PreviewURL == "" && row.previewURL != "" && row.previewURL != "/drama-styles/"+row.key+".webp" {
+				t.Fatalf("第 %d 行画风的预览图地址既没有图、也不是会被清空的静态路径：%+v", i+1, row)
+			}
+			if s.PreviewURL != "" && s.PreviewURL != row.previewURL {
+				t.Fatalf("第 %d 行画风的预览图地址与内置不一致：\n种子 %+v\n内置 %+v", i+1, row, s)
 			}
 		}
 	}

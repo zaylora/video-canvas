@@ -26,7 +26,14 @@ const row = {
 
 test("后台保护默认项，并可复制原内置为停用模板", async () => {
   const groups: AdminPresetGroup[] = [
-    { step: "plan", revision: 1, default_id: "a", original_body: "升级前的正文", items: [row] },
+    {
+      step: "plan",
+      language: "zh",
+      revision: 1,
+      default_id: "a",
+      original_body: "升级前的正文",
+      items: [row],
+    },
   ];
   const read = spyOn(service, "get").mockResolvedValue({ items: groups } as never);
   const create = spyOn(service, "post").mockResolvedValue({
@@ -78,12 +85,20 @@ test("分类切换重置状态筛选，停用模板的管理操作在行末菜�
   const groups: AdminPresetGroup[] = [
     {
       step: "plan",
+      language: "zh",
       revision: 1,
       default_id: row.id,
       original_body: row.body,
       items: [row, { ...row, id: "b", name: "备用版", status: "disabled" }],
     },
-    { step: "scripts", revision: 1, default_id: row.id, original_body: row.body, items: [row] },
+    {
+      step: "scripts",
+      language: "zh",
+      revision: 1,
+      default_id: row.id,
+      original_body: row.body,
+      items: [row],
+    },
   ];
   const read = spyOn(service, "get").mockResolvedValue({ items: groups } as never);
   const mounted = await dom.mount(

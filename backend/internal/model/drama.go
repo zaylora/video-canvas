@@ -30,23 +30,25 @@ type DramaProject struct {
 	PauseCode      string         `gorm:"size:16;not null;default:''"`
 	PromptSettings datatypes.JSON `gorm:"type:jsonb;not null;default:'{}'"`
 	// ScriptStructured 为 true 表示整部剧的剧本已转成场次 + 元素结构，script_md 此后只是渲染出的派生列。
-	ScriptStructured bool           `gorm:"not null;default:false"`
-	SourceKind       string         `gorm:"size:16;not null;default:''"`
-	SourceSummary    string         `gorm:"type:text;not null;default:''"`
-	Genre            string         `gorm:"size:32;not null;default:''"`
-	StyleKey         string         `gorm:"size:32;not null"`
-	StyleCustom      string         `gorm:"type:text;not null;default:''"`
-	Ratio            string         `gorm:"size:8;not null;default:''"`
-	TargetEpisodes   int            `gorm:"not null;default:0"`
-	EpisodeSeconds   int            `gorm:"not null;default:60"`
-	TextModel        string         `gorm:"size:128;not null;default:''"`
-	VideoModel       string         `gorm:"size:128;not null;default:''"`
-	ImageModels      datatypes.JSON `gorm:"type:jsonb;not null;default:'{}'"`
-	ImageParams      datatypes.JSON `gorm:"type:jsonb;not null;default:'{}'"`
-	OutlineMD        string         `gorm:"type:text;not null;default:''"`
-	CharactersMD     string         `gorm:"type:text;not null;default:''"`
-	Status           string         `gorm:"size:16;not null;default:analyzing"`
-	Revision         int64          `gorm:"not null;default:1"`
+	ScriptStructured bool   `gorm:"not null;default:false"`
+	SourceKind       string `gorm:"size:16;not null;default:''"`
+	SourceSummary    string `gorm:"type:text;not null;default:''"`
+	Genre            string `gorm:"size:32;not null;default:''"`
+	// Language 是成片语言（zh / en）：提示词正文、语速、音色和剧本格式都按它选。
+	Language       string         `gorm:"size:16;not null;default:zh"`
+	StyleKey       string         `gorm:"size:32;not null"`
+	StyleCustom    string         `gorm:"type:text;not null;default:''"`
+	Ratio          string         `gorm:"size:8;not null;default:''"`
+	TargetEpisodes int            `gorm:"not null;default:0"`
+	EpisodeSeconds int            `gorm:"not null;default:60"`
+	TextModel      string         `gorm:"size:128;not null;default:''"`
+	VideoModel     string         `gorm:"size:128;not null;default:''"`
+	ImageModels    datatypes.JSON `gorm:"type:jsonb;not null;default:'{}'"`
+	ImageParams    datatypes.JSON `gorm:"type:jsonb;not null;default:'{}'"`
+	OutlineMD      string         `gorm:"type:text;not null;default:''"`
+	CharactersMD   string         `gorm:"type:text;not null;default:''"`
+	Status         string         `gorm:"size:16;not null;default:analyzing"`
+	Revision       int64          `gorm:"not null;default:1"`
 	// ScriptBiosImported 为 true 表示当前的 characters_md 已导入人物表（小传以人物表 note 为准）；研读重写传记时置回 false。
 	ScriptBiosImported bool `gorm:"not null;default:false"`
 }
@@ -57,18 +59,20 @@ func (DramaProject) TableName() string { return "drama_projects" }
 // DramaEpisode 集号定位的剧本，拆解后锁定正文和梗概。
 type DramaEpisode struct {
 	BaseModel
-	UserID           uint64 `gorm:"not null;index"`
-	DramaID          uint64 `gorm:"not null;uniqueIndex:uk_drama_episode_no,priority:1"`
-	No               int    `gorm:"not null;uniqueIndex:uk_drama_episode_no,priority:2"`
-	Title            string `gorm:"size:255;not null;default:''"`
-	UnitFrom         int    `gorm:"not null;default:0"`
-	UnitTo           int    `gorm:"not null;default:0"`
-	Hook             string `gorm:"type:text;not null;default:''"`
-	Cliffhanger      string `gorm:"type:text;not null;default:''"`
-	Synopsis         string `gorm:"type:text;not null;default:''"`
-	ScriptMD         string `gorm:"type:text;not null;default:''"`
-	ScriptStatus     string `gorm:"size:16;not null;default:empty"`
-	StoryboardStatus string `gorm:"size:16;not null;default:empty"`
+	UserID      uint64 `gorm:"not null;index"`
+	DramaID     uint64 `gorm:"not null;uniqueIndex:uk_drama_episode_no,priority:1"`
+	No          int    `gorm:"not null;uniqueIndex:uk_drama_episode_no,priority:2"`
+	Title       string `gorm:"size:255;not null;default:''"`
+	UnitFrom    int    `gorm:"not null;default:0"`
+	UnitTo      int    `gorm:"not null;default:0"`
+	Hook        string `gorm:"type:text;not null;default:''"`
+	Cliffhanger string `gorm:"type:text;not null;default:''"`
+	Synopsis    string `gorm:"type:text;not null;default:''"`
+	ScriptMD    string `gorm:"type:text;not null;default:''"`
+	// ScriptMeta 是英文剧本的文头与文末（关键词、爽点类型、前情提要、钩子、下集预告）；中文项目为空对象。
+	ScriptMeta       datatypes.JSON `gorm:"type:jsonb;not null;default:'{}'"`
+	ScriptStatus     string         `gorm:"size:16;not null;default:empty"`
+	StoryboardStatus string         `gorm:"size:16;not null;default:empty"`
 	FinalAssetID     *uint64
 	// FinalSpec 成片导出时用的规格（DramaExportSpec 的 JSON）；旧成片没有记录为 NULL
 	FinalSpec           datatypes.JSON `gorm:"type:jsonb"`
@@ -111,16 +115,18 @@ func (DramaJob) TableName() string { return "drama_jobs" }
 
 // CreateDramaReq 通过有效预检草稿新建短剧，原文不在此重复上传。
 type CreateDramaReq struct {
-	SourceToken    string                       `json:"source_token" binding:"required"`
-	SourceKind     string                       `json:"source_kind" binding:"required,oneof=script novel"`
-	RangeEnd       int                          `json:"range_end" binding:"min=0"`
-	Prompts        map[string]DramaPromptChoice `json:"prompts"`
-	Title          string                       `json:"title" binding:"max=255"`
-	Genre          string                       `json:"genre" binding:"max=32"`
-	StyleKey       string                       `json:"style_key" binding:"required,max=32"`
-	StyleCustom    string                       `json:"style_custom" binding:"max=500"`
-	Ratio          string                       `json:"ratio" binding:"required,oneof=9:16 16:9 4:3"`
-	EpisodeSeconds int                          `json:"episode_seconds" binding:"omitempty,min=30,max=180"`
+	SourceToken string                       `json:"source_token" binding:"required"`
+	SourceKind  string                       `json:"source_kind" binding:"required,oneof=script novel"`
+	RangeEnd    int                          `json:"range_end" binding:"min=0"`
+	Prompts     map[string]DramaPromptChoice `json:"prompts"`
+	Title       string                       `json:"title" binding:"max=255"`
+	Genre       string                       `json:"genre" binding:"max=32"`
+	// Language 是成片语言，空串按 zh；只允许 zh / en
+	Language       string `json:"language" binding:"omitempty,oneof=zh en"`
+	StyleKey       string `json:"style_key" binding:"required,max=32"`
+	StyleCustom    string `json:"style_custom" binding:"max=500"`
+	Ratio          string `json:"ratio" binding:"required,oneof=9:16 16:9 4:3"`
+	EpisodeSeconds int    `json:"episode_seconds" binding:"omitempty,min=30,max=180"`
 	// TextModel 流水线用的 Agent 模型 key；空串跟随后台第一个，选的模型停用时也回落到它
 	TextModel string `json:"text_model" binding:"max=128"`
 	// VideoModel 分镜与片段用的视频模型 key；空串表示不指定
@@ -185,6 +191,7 @@ type UpdateDramaReq struct {
 	Revision     int64                        `json:"revision" binding:"required,min=1"`
 	Title        *string                      `json:"title" binding:"omitempty,min=1,max=255"`
 	Genre        *string                      `json:"genre" binding:"omitempty,max=32"`
+	Language     *string                      `json:"language" binding:"omitempty,oneof=zh en"`
 	StyleKey     *string                      `json:"style_key" binding:"omitempty,min=1,max=32"`
 	StyleCustom  *string                      `json:"style_custom" binding:"omitempty,max=500"`
 	Ratio        *string                      `json:"ratio" binding:"omitempty,oneof=9:16 16:9 21:9 3:4 4:3 1:1"`
@@ -326,6 +333,7 @@ type DramaView struct {
 	Status         string                        `json:"status"`
 	SourceKind     string                        `json:"source_kind"`
 	Genre          string                        `json:"genre"`
+	Language       string                        `json:"language"`
 	StyleKey       string                        `json:"style_key"`
 	StyleCustom    string                        `json:"style_custom"`
 	Ratio          string                        `json:"ratio"`

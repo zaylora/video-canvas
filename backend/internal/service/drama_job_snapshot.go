@@ -21,6 +21,8 @@ type dramaJobConfig struct {
 	Prompt    model.DramaPromptSetting            `json:"prompt"`
 	Extra     map[string]model.DramaPromptSetting `json:"extra_prompts,omitempty"`
 	KnownCast []drama.CastEntry                   `json:"known_cast"`
+	// Language 是成片语言，入队时冻结；旧任务没有这个字段，按中文处理
+	Language string `json:"language,omitempty"`
 }
 
 // jobConfig 解码任务快照，缺少新字段的旧任务使用内置正文。
@@ -53,11 +55,17 @@ func dramaExtraGroups(step string) []string {
 
 // snapshotDramaJob 在项目锁内取画布名单，固定正文与批次完整原文。
 func (s *DramaService) snapshotDramaJob(ctx context.Context, tx repository.DramaTx, p *model.DramaProject, j *model.DramaJob, snap *provider.Snapshot) error {
+	lang := projectLanguage(p)
 	setting, ok := promptSettings(p)[dramaStepGroup(j.Step)]
 	if !ok {
-		setting = model.DramaPromptSetting{Source: "builtin", Label: "内置", Bodies: map[string]string{j.Step: drama.PromptBody(j.Step)}}
+		setting = model.DramaPromptSetting{Source: "builtin", Label: "内置", Language: lang, Bodies: map[string]string{j.Step: drama.PromptBodyLang(j.Step, lang)}}
 	}
-	cfg := dramaJobConfig{Snapshot: *snap, Prompt: setting, KnownCast: []drama.CastEntry{}}
+	// 预设与个人正文都带语言：只能选与成片语言一致的那一份。
+	// 旧快照没有语言字段，按中文处理——改动前它们只可能是中文正文。
+	if setting.Source != "" && setting.Source != "builtin" && drama.NormalizeLanguage(setting.Language) != lang {
+		return errcode.ErrDramaCustomPrompt.WithMsg("所选提示词与成片语言不一致，请在项目设置里改成同一语言的提示词")
+	}
+	cfg := dramaJobConfig{Snapshot: *snap, Prompt: setting, KnownCast: []drama.CastEntry{}, Language: lang}
 	for _, group := range dramaExtraGroups(j.Step) {
 		if extra, ok := promptSettings(p)[group]; ok {
 			if cfg.Extra == nil {
@@ -183,7 +191,7 @@ func (s *DramaService) planBatchVariables(ctx context.Context, tx repository.Dra
 		vars["previous_cliffhanger"] = ep.Cliffhanger
 	}
 	vars["known_cast"], vars["source"] = cfg.KnownCast, ""
-	prompt, err := renderDramaPrompt("plan", vars, cfg.Prompt)
+	prompt, err := renderDramaPrompt("plan", vars, cfg.Prompt, cfg.Language)
 	if err != nil {
 		return err
 	}

@@ -71,16 +71,16 @@ func validateAudioOperation(kind string, caps *Capabilities, add func(path, msg 
 	}
 }
 
-// validatePromptFormat 只允许 seedance / h3（空 = 通用），且只有视频模型有提示词写法。
+// validatePromptFormat 只允许 seedance / seedance-2.5 / h3（空 = 通用），且只有视频模型有提示词写法。
 func validatePromptFormat(kind, format string, add func(path, msg string)) {
 	switch format {
 	case "":
-	case PromptFormatSeedance, PromptFormatH3:
+	case PromptFormatSeedance, PromptFormatSeedance25, PromptFormatH3:
 		if kind != KindVideo {
 			add("prompt_format", "只有视频模型可以声明提示词写法")
 		}
 	default:
-		add("prompt_format", "提示词写法只能是 seedance、h3，或留空表示通用")
+		add("prompt_format", "提示词写法只能是 seedance、seedance-2.5、h3，或留空表示通用")
 	}
 }
 

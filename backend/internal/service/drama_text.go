@@ -65,7 +65,7 @@ func (s *DramaService) dramaAttempt(ctx context.Context, j *model.DramaJob, snap
 	} else {
 		vars["known_cast"] = cfg.KnownCast
 	}
-	prompt, err := renderDramaPrompt(step, vars, cfg.promptFor(j.Step, step))
+	prompt, err := renderDramaPrompt(step, vars, cfg.promptFor(j.Step, step), cfg.Language)
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -93,7 +93,7 @@ func (s *DramaService) dramaAttempt(ctx context.Context, j *model.DramaJob, snap
 			zap.String("error_type", "truncated"), zap.Int("output_chars", utf8.RuneCountInString(result.Text))}, callFields...)...)
 		return nil, 0, nil, errcode.ErrDramaOutputTruncated
 	}
-	decoded, invalid = drama.DecodeOutput(step, []byte(result.Text))
+	decoded, invalid = drama.DecodeOutputLang(step, []byte(result.Text), cfg.Language)
 	if invalid == nil && validate != nil {
 		invalid = validate(decoded)
 	}
@@ -170,7 +170,7 @@ func (s *DramaService) streamDramaOnce(ctx context.Context, j *model.DramaJob, s
 func dramaTemplate(step string, setting model.DramaPromptSetting) (template, body string) {
 	if setting.Source == "" || setting.Source == "builtin" {
 		// 内置来源不读项目快照里的正文副本：那是建项目时复制的，发版更新内置提示词后会过期。
-		// 空正文让 PromptWithBody 直接用当前内置模板。
+		// 空正文让 PromptWithBodyLang 用当前内置模板，英文项目再用这份模板的英文正文。
 		return step, ""
 	}
 	if setting.Source == "preset" && !slices.Contains(DramaPromptPages(dramaStepGroup(step)), step) {
@@ -180,12 +180,18 @@ func dramaTemplate(step string, setting model.DramaPromptSetting) (template, bod
 }
 
 // renderDramaPrompt 拒绝缺损的运营正文快照，而非悄悄换成内置。
-func renderDramaPrompt(step string, vars map[string]any, setting model.DramaPromptSetting) (string, error) {
+func renderDramaPrompt(step string, vars map[string]any, setting model.DramaPromptSetting, lang string) (string, error) {
 	template, body := dramaTemplate(step, setting)
 	if setting.Source == "preset" && slices.Contains(DramaPromptPages(dramaStepGroup(step)), step) && strings.TrimSpace(body) == "" {
 		return "", errcode.ErrDramaCustomPrompt.WithMsg("项目的内置提示词快照已损坏，请在项目设置重新选择")
 	}
-	return drama.PromptWithBody(template, vars, body)
+	// timing 只用来选分镜的时间轴写法（2.0 镜头编号 / 2.5 整数秒），不进模型输入。
+	timing, _ := vars["timing"].(string)
+	delete(vars, "timing")
+	if step == "storyboard" && timing != "" {
+		return drama.PromptWithTimingLang(template, vars, body, lang, timing)
+	}
+	return drama.PromptWithBodyLang(template, vars, body, lang)
 }
 
 // streamDramaText 经LLM网关向Agent模型的渠道发一次对话请求；请求期间任务被取消会中断上游调用。

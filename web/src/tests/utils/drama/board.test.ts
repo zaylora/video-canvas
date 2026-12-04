@@ -60,6 +60,16 @@ describe("utils/drama/board：镜头与布局", () => {
     expect(shotLines("没有分栏的原稿")).toEqual([]);
     // 时间轴之后的分栏不算
     expect(shotLines("【时间轴】\n0-2秒：特写。\n【备注】\n2-4秒：不算。")).toEqual(["特写。"]);
+    // Seedance 2.0 写镜头编号，英文 2.5 写整数秒：漏认就数成 0 镜、宫格退化
+    expect(shotLines("【时间轴】\n镜头1：全景。\n镜头2：中景。")).toEqual(["全景。", "中景。"]);
+    expect(shotLines("【时间轴】\nShot 1: wide shot\nShot 2: medium shot")).toEqual([
+      "wide shot。",
+      "medium shot。",
+    ]);
+    expect(shotLines("【时间轴】\n0-3s: wide shot\n3-6s: medium shot")).toEqual([
+      "wide shot。",
+      "medium shot。",
+    ]);
   });
 
   test("台词整段去掉：引号里带句号、旁白跨句都不留下残字，台词后面的终点画面保留", () => {

@@ -13,10 +13,11 @@ const base: Capabilities = {
 };
 
 describe("提示词格式", () => {
-  test("可选项依次是通用、Seedance、MiniMax H3", () => {
+  test("可选项依次是通用、Seedance 2.0、Seedance 2.5、MiniMax H3", () => {
     expect(PROMPT_FORMATS).toEqual([
       { value: "", label: "通用" },
-      { value: "seedance", label: "Seedance" },
+      { value: "seedance", label: "Seedance 2.0" },
+      { value: "seedance-2.5", label: "Seedance 2.5" },
       { value: "h3", label: "MiniMax H3" },
     ]);
   });

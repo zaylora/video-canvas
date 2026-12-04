@@ -70,7 +70,7 @@ func mergeScene(os, ns Scene, stats *Stats) Scene {
 	return ns
 }
 
-func elementKey(e Element) [3]any { return [3]any{e.Type, e.CharacterID, e.Text} }
+func elementKey(e Element) [4]any { return [4]any{e.Type, e.CharacterID, e.Text, e.Language} }
 
 // mergeElements 返回沿用了旧 ID 的新元素列表，并累计统计。
 func mergeElements(oldEls, newEls []Element, stats *Stats) []Element {

@@ -14,13 +14,13 @@ import (
 	"video-canvas/internal/repository"
 )
 
-// DramaPromptPresetRepo 支持一致读目录和在分类锁内写审计。
+// DramaPromptPresetRepo 支持一致读目录和在分组锁内写审计。
 type DramaPromptPresetRepo interface {
 	// PresetRows 返回目录；仅管理员或默认模板正文查询会读取正文。
 	PresetRows(context.Context, bool, bool) ([]model.DramaPromptPresetRow, error)
-	// Preset 按分类和模板 ID 查询，不允许跨分类引用。
-	Preset(context.Context, string, uint64) (*model.DramaPromptPreset, error)
-	// WithTx 串联锁分类、修改和操作审计。
+	// Preset 按模板 ID 查询；调用方自行校验环节是否一致。
+	Preset(context.Context, uint64) (*model.DramaPromptPreset, error)
+	// WithTx 串联锁分组、修改和操作审计。
 	WithTx(context.Context, func(repository.DramaPromptPresetTx) error) error
 }
 
@@ -37,31 +37,36 @@ type DramaPromptPageView struct {
 	Body  string `json:"body"`
 }
 
-// PromptPresetCatalog 返回六类默认项和目录；只有管理端读取启停状态和正文。
+// PromptPresetCatalog 返回六个环节 × 每种语言的默认项和目录；只有管理端读取启停状态和正文。
+//
+// 语言是独立维度：同一个「分集剧本」环节，中文和英文各有一个默认项、各自一组候选，
+// 前端按 (step, language) 取，项目按自己的成片语言只能选同语言的那一组。
 func (s *DramaService) PromptPresetCatalog(ctx context.Context, admin bool) ([]model.DramaPromptPresetGroupView, error) {
 	rows, err := s.presetRows(ctx, admin, false)
 	if err != nil {
 		return nil, err
 	}
-	groups := make([]model.DramaPromptPresetGroupView, 0, len(DramaPromptSteps))
+	groups := make([]model.DramaPromptPresetGroupView, 0, len(DramaPromptSteps)*len(drama.PromptLanguages))
 	for _, step := range DramaPromptSteps {
-		group := presetGroupView(step, rows, admin)
-		if admin && s.presets != nil {
-			group.OriginalBody = drama.PromptBody(DramaPromptPages(step)[0])
+		for _, lang := range drama.PromptLanguages {
+			group := presetGroupView(step, lang, rows, admin)
+			if admin && s.presets != nil {
+				group.OriginalBody = drama.PromptBodyLang(DramaPromptPages(step)[0], lang)
+			}
+			if s.presets != nil && group.DefaultID == "" {
+				return nil, errcode.ErrInternal
+			}
+			groups = append(groups, group)
 		}
-		if s.presets != nil && group.DefaultID == "" {
-			return nil, errcode.ErrInternal
-		}
-		groups = append(groups, group)
 	}
 	return groups, nil
 }
 
 // presetGroupView 先填默认项，再按 ID 追加其他候选。
-func presetGroupView(step string, rows []model.DramaPromptPresetRow, admin bool) model.DramaPromptPresetGroupView {
-	group := model.DramaPromptPresetGroupView{Step: step, Items: []model.DramaPromptPresetView{}}
+func presetGroupView(step, language string, rows []model.DramaPromptPresetRow, admin bool) model.DramaPromptPresetGroupView {
+	group := model.DramaPromptPresetGroupView{Step: step, Language: language, Items: []model.DramaPromptPresetView{}}
 	for _, row := range rows {
-		if row.Step != step || (!admin && row.Status != model.DramaPresetEnabled) {
+		if row.Step != step || row.Language != language || (!admin && row.Status != model.DramaPresetEnabled) {
 			continue
 		}
 		item := presetView(row.DramaPromptPreset, admin)
@@ -80,7 +85,7 @@ func presetGroupView(step string, rows []model.DramaPromptPresetRow, admin bool)
 
 // presetView 有意把管理字段与用户目录隔开。
 func presetView(row model.DramaPromptPreset, admin bool) model.DramaPromptPresetView {
-	item := model.DramaPromptPresetView{ID: idcodec.Encode(row.ID), Name: row.Name, Description: row.Description, Revision: row.Revision}
+	item := model.DramaPromptPresetView{ID: idcodec.Encode(row.ID), Language: row.Language, Name: row.Name, Description: row.Description, Revision: row.Revision}
 	if admin {
 		item.Body, item.Status, item.UpdatedAt = row.Body, row.Status, &row.UpdatedAt
 		if row.UpdatedBy > 0 {
@@ -91,15 +96,17 @@ func presetView(row model.DramaPromptPreset, admin bool) model.DramaPromptPreset
 }
 
 // PromptTemplates 给个人编辑器提供当前默认正文；旧测试或停用目录时沿用代码内置。
-func (s *DramaService) PromptTemplates(ctx context.Context) ([]DramaPromptTemplateView, error) {
-	defaults, err := s.presetDefaults(ctx)
+// lang 是项目成片语言：英文项目拿到的是英文默认正文，中文项目与改动前逐字一致。
+func (s *DramaService) PromptTemplates(ctx context.Context, lang string) ([]DramaPromptTemplateView, error) {
+	lang = drama.NormalizeLanguage(lang)
+	defaults, err := s.presetDefaults(ctx, lang)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]DramaPromptTemplateView, 0, len(DramaPromptSteps))
 	for _, step := range DramaPromptSteps {
 		key := DramaPromptPages(step)[0]
-		body := drama.PromptBody(key)
+		body := drama.PromptBodyLang(key, lang)
 		if preset, ok := defaults[step]; ok {
 			body = preset.Body
 		}
@@ -121,14 +128,17 @@ func (s *DramaService) presetRows(ctx context.Context, admin, bodies bool) ([]mo
 	return s.presets.PresetRows(ctx, admin, bodies)
 }
 
-// presetDefaults 用同一次读取锁定六类默认项，并拒绝损坏的目录。
-func (s *DramaService) presetDefaults(ctx context.Context) (map[string]model.DramaPromptPreset, error) {
+// presetDefaults 用同一次读取锁定某语言六个环节的默认项，并拒绝损坏的目录。
+func (s *DramaService) presetDefaults(ctx context.Context, lang string) (map[string]model.DramaPromptPreset, error) {
 	rows, err := s.presetRows(ctx, false, true)
 	if err != nil || s.presets == nil {
 		return nil, err
 	}
 	defaults := make(map[string]model.DramaPromptPreset, len(rows))
 	for _, row := range rows {
+		if row.Language != lang {
+			continue
+		}
 		if row.ID == row.DefaultID && row.Status == model.DramaPresetEnabled && strings.TrimSpace(row.Body) != "" {
 			defaults[row.Step] = row.DramaPromptPreset
 		}
@@ -147,7 +157,7 @@ func (s *DramaService) SavePromptPreset(ctx context.Context, actor, id uint64, s
 	if err := validatePresetEdit(step, id, &req); err != nil {
 		return nil, err
 	}
-	return s.writePromptPreset(ctx, actor, id, step, func(tx repository.DramaPromptPresetTx, _ *model.DramaPromptPresetGroup, row *model.DramaPromptPreset) (string, error) {
+	return s.writePromptPreset(ctx, actor, id, step, req.Language, func(tx repository.DramaPromptPresetTx, _ *model.DramaPromptPresetGroup, row *model.DramaPromptPreset) (string, error) {
 		if row.Status == model.DramaPresetArchived {
 			return "", errcode.ErrDramaPresetInactive
 		}
@@ -188,7 +198,7 @@ func (s *DramaService) SetPromptPresetState(ctx context.Context, actor, id uint6
 	if id == 0 || req.Revision < 1 {
 		return nil, errcode.ErrInvalidParams
 	}
-	return s.writePromptPreset(ctx, actor, id, step, func(tx repository.DramaPromptPresetTx, group *model.DramaPromptPresetGroup, row *model.DramaPromptPreset) (string, error) {
+	return s.writePromptPreset(ctx, actor, id, step, "", func(tx repository.DramaPromptPresetTx, group *model.DramaPromptPresetGroup, row *model.DramaPromptPreset) (string, error) {
 		if req.Action == "default" {
 			return switchPresetDefault(ctx, tx, group, row, req.Revision)
 		}
@@ -238,8 +248,25 @@ func setPresetStatus(ctx context.Context, tx repository.DramaPromptPresetTx, gro
 
 type mutatePreset func(repository.DramaPromptPresetTx, *model.DramaPromptPresetGroup, *model.DramaPromptPreset) (string, error)
 
+// loadPresetForWrite 取出要修改的条目，或按当前 tab 的语言造一条待新建的。
+// 已有条目的语言以行为准：改语言等于换一条，会让引用它的项目快照对不上。
+func loadPresetForWrite(ctx context.Context, tx repository.DramaPromptPresetTx, id uint64, step, language string) (*model.DramaPromptPreset, error) {
+	if id == 0 {
+		return &model.DramaPromptPreset{Step: step, Status: model.DramaPresetDisabled, Language: drama.NormalizeLanguage(language)}, nil
+	}
+	row, err := tx.Preset(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	// 环节来自 URL、语言来自行：不一致说明这个 id 不属于这一页
+	if row.Step != step {
+		return nil, repository.ErrNotFound
+	}
+	return row, nil
+}
+
 // writePromptPreset 锁住分类后加载目标，业务变更和审计同成同败。
-func (s *DramaService) writePromptPreset(ctx context.Context, actor, id uint64, step string, mutate mutatePreset) (*model.DramaPromptPresetView, error) {
+func (s *DramaService) writePromptPreset(ctx context.Context, actor, id uint64, step, language string, mutate mutatePreset) (*model.DramaPromptPresetView, error) {
 	if DramaPromptPages(step) == nil || actor == 0 {
 		return nil, errcode.ErrInvalidParams
 	}
@@ -248,16 +275,13 @@ func (s *DramaService) writePromptPreset(ctx context.Context, actor, id uint64, 
 	}
 	var out model.DramaPromptPresetView
 	err := s.presets.WithTx(ctx, func(tx repository.DramaPromptPresetTx) error {
-		group, err := tx.LockGroup(ctx, step)
+		row, err := loadPresetForWrite(ctx, tx, id, step, language)
 		if err != nil {
 			return err
 		}
-		row := &model.DramaPromptPreset{Step: step, Status: model.DramaPresetDisabled}
-		if id != 0 {
-			row, err = tx.Preset(ctx, step, id)
-			if err != nil {
-				return err
-			}
+		group, err := tx.LockGroup(ctx, step, row.Language)
+		if err != nil {
+			return err
 		}
 		before, defaultID := *row, group.DefaultID
 		row.UpdatedBy = actor

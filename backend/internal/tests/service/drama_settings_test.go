@@ -56,10 +56,10 @@ func (r *dramaMemory) Units(_ context.Context, user, id uint64, from, to int) ([
 func (r *dramaMemory) Canvas(ctx context.Context, user, id uint64) (*model.CanvasProject, error) {
 	return r.GetByID(ctx, user, id)
 }
-func (r *dramaMemory) Prompts(_ context.Context, user uint64, step string) ([]model.DramaPrompt, error) {
+func (r *dramaMemory) Prompts(_ context.Context, user uint64, step, language string) ([]model.DramaPrompt, error) {
 	out := []model.DramaPrompt{}
 	for _, p := range r.prompts {
-		if p.UserID == user && (step == "" || p.Step == step) {
+		if p.UserID == user && (step == "" || p.Step == step) && (language == "" || p.Language == language) {
 			out = append(out, p)
 		}
 	}

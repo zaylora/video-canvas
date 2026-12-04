@@ -34,16 +34,18 @@ type DramaPreflightInput struct {
 
 // DramaPreflightView 是仅含目录、不含正文的预检结果。
 type DramaPreflightView struct {
-	SourceToken string                    `json:"source_token"`
-	Filename    string                    `json:"filename"`
-	Chars       int                       `json:"chars"`
-	KindGuess   string                    `json:"kind_guess"`
-	KindSignals string                    `json:"kind_signals"`
-	UnitKind    string                    `json:"unit_kind"`
-	Units       []model.DramaUnit         `json:"units"`
-	UnitsTotal  int                       `json:"units_total"`
-	Issues      []drama.Issue             `json:"issues"`
-	Estimate    model.DramaSourceEstimate `json:"estimate"`
+	SourceToken string `json:"source_token"`
+	Filename    string `json:"filename"`
+	Chars       int    `json:"chars"`
+	KindGuess   string `json:"kind_guess"`
+	KindSignals string `json:"kind_signals"`
+	// Language 是原文语言（zh / en / unknown），前端据此给成片语言填默认值。
+	Language   string                    `json:"language"`
+	UnitKind   string                    `json:"unit_kind"`
+	Units      []model.DramaUnit         `json:"units"`
+	UnitsTotal int                       `json:"units_total"`
+	Issues     []drama.Issue             `json:"issues"`
+	Estimate   model.DramaSourceEstimate `json:"estimate"`
 }
 
 // Preflight 解析原文、规则去噪切分，预估后保存二十四小时草稿。
@@ -89,7 +91,7 @@ func (s *DramaService) Preflight(ctx context.Context, userID uint64, req *DramaP
 	if err = s.settings.CreateDraft(ctx, &draft); err != nil {
 		return nil, err
 	}
-	return &DramaPreflightView{SourceToken: draft.ID, Filename: draft.Filename, Chars: draft.Chars, KindGuess: p.KindGuess, KindSignals: p.KindSignals, UnitKind: p.UnitKind, Units: unitModels(p.Units, userID, 0, false), UnitsTotal: len(p.Units), Issues: p.Issues, Estimate: *estimate}, nil
+	return &DramaPreflightView{SourceToken: draft.ID, Filename: draft.Filename, Chars: draft.Chars, KindGuess: p.KindGuess, KindSignals: p.KindSignals, Language: p.Language, UnitKind: p.UnitKind, Units: unitModels(p.Units, userID, 0, false), UnitsTotal: len(p.Units), Issues: p.Issues, Estimate: *estimate}, nil
 }
 
 // kindGuessTimeout 预检里 AI 判断体裁的最长等待；超时按认不出处理，不拖慢上传。
@@ -149,7 +151,7 @@ func (s *DramaService) estimatePlanPrompt(ctx context.Context, userID uint64, re
 	if req.PlanPrompt != nil {
 		choices["plan"] = *req.PlanPrompt
 	}
-	settings, err := s.snapshotPrompts(ctx, userID, req.SourceKind, choices, false)
+	settings, err := s.snapshotPrompts(ctx, userID, req.SourceKind, choices, false, req.Language)
 	return settings["plan"], err
 }
 

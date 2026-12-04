@@ -170,6 +170,22 @@ describe("api/drama 开拍设置：建剧", () => {
     expect("target_episodes" in body).toBe(false);
   });
 
+  test("建剧请求体：成片语言必须带 language，漏了后端会按中文处理", () => {
+    const base = {
+      sourceToken: "t",
+      sourceKind: "novel" as const,
+      rangeEnd: 0,
+      ratio: "9:16" as const,
+      styleKey: "xianxia",
+      episodeSeconds: 60,
+    };
+    // 英文项目：语言与英文预设一起发，否则后端拿中文去比，判「选中的是英文提示词」
+    expect(toCreateDramaBody({ ...base, language: "en" }).language).toBe("en");
+    expect(toCreateDramaBody({ ...base, language: "zh" }).language).toBe("zh");
+    // 不传就是不传：后端默认中文，不往请求体里塞一个假的 zh
+    expect("language" in toCreateDramaBody({ ...base })).toBe(false);
+  });
+
   test("建剧请求体：视频模型与图片模型用 snake_case，空的不发", () => {
     const base = {
       sourceToken: "t",

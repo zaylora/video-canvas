@@ -180,13 +180,20 @@ func TestDramaHandler_Styles(t *testing.T) {
 		t.Fatalf("风格契约：status=%d 接口 %d / %d，内置 %d / %d：%+v",
 			status, len(genres), len(styles), len(builtin.Genres), len(builtin.Styles), body)
 	}
-	// 每条画风都要带 preview_url：前端按它渲染缩略图，不再按 key 拼路径（见 docs/design/短剧预设后台 §5.1）。
-	// 这里没有注入数据库目录，走的是内置兜底，所以地址应是前端静态相对路径。
-	for _, raw := range styles {
+	// preview_url 要么是这张画风自己的前端静态图，要么是空串（还没做图，前端显示渐变占位）。
+	// 不能再按 key 猜地址：新增的四十二条画风还没有封面，猜出来的路径指向不存在的文件，
+	// 前端每进一次选择器就发一批 404。
+	for i, raw := range styles {
 		style := raw.(map[string]any)
-		want := "/drama-styles/" + style["key"].(string) + ".webp"
-		if style["preview_url"] != want {
-			t.Fatalf("画风 %v 的 preview_url 应为 %s，实际 %v", style["key"], want, style["preview_url"])
+		got, _ := style["preview_url"].(string)
+		if got == "" {
+			continue
+		}
+		if want := "/drama-styles/" + style["key"].(string) + ".webp"; got != want {
+			t.Fatalf("画风 %v 的 preview_url 应为空或 %s，实际 %s", style["key"], want, got)
+		}
+		if builtin.Styles[i].PreviewURL != got {
+			t.Fatalf("画风 %v 的 preview_url 与内置目录不一致：%s / %s", style["key"], got, builtin.Styles[i].PreviewURL)
 		}
 	}
 }

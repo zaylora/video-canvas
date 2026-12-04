@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { caretOffset, isCollapsed, setCaret } from "./caret";
 import { ElementRow } from "./element-row";
 import { EntityPicker, type PickerTarget } from "./entity-picker";
+import { castLabel, type ScriptLanguage } from "@/utils/drama/episode-label";
+
 import { SceneHeading } from "./scene-heading";
 import { ElementBar } from "./element-bar";
 import type { ScriptEditorApi } from "./use-script-editor";
@@ -42,11 +44,14 @@ export function ScriptEditor({
   no,
   paperRef,
   scroll = false,
+  language = "zh",
 }: {
   editor: ScriptEditorApi;
   no: number;
   paperRef?: React.Ref<HTMLDivElement>;
   scroll?: boolean;
+  /** 成片语言：场次标题的内外景、时间字样与「出场人物」行按它显示 */
+  language?: ScriptLanguage;
 }) {
   const { scenes, scenesRef, readOnly } = editor;
   // 根节点用 state 持有（回调 ref）：弹层定位的函数要在渲染外读它，闭包 state 比闭包 ref 更干净
@@ -261,6 +266,7 @@ export function ScriptEditor({
                   unconfirmed={!!loc && !loc.confirmed}
                   editable={!readOnly}
                   canDelete={scenes.length > 1}
+                  language={language}
                   onChange={(patch) => editor.patchScene(scene.key, patch)}
                   onPickLocation={(anchor) =>
                     setPicked({ kind: "location", sceneKey: scene.key, anchor })
@@ -272,7 +278,9 @@ export function ScriptEditor({
                     data-scene-cast
                     className="text-muted-foreground -mt-1.5 mb-1 text-[13.5px] leading-[1.8]"
                   >
-                    出场人物：<span className="text-foreground/70">{cast(scene)}</span>
+                    {castLabel(language)}
+                    {language === "en" ? ": " : "："}
+                    <span className="text-foreground/70">{cast(scene)}</span>
                   </p>
                 )}
                 {scene.elements.map((el, ei) => {

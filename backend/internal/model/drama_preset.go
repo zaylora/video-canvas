@@ -18,8 +18,14 @@ type DramaPreset struct {
 	Key string `gorm:"size:32;not null;uniqueIndex:uk_drama_presets_kind_key,priority:2" json:"key"`
 	// Name 展示名称
 	Name string `gorm:"size:64;not null" json:"name"`
+	// NameEN 英文展示名称：成片语言为 en 时用它；为空时退回 Name
+	NameEN string `gorm:"column:name_en;size:128;not null;default:''" json:"name_en"`
 	// Prompt 画风的正向视觉描述，会注入各步骤提示词的 style 变量；题材恒为空串
 	Prompt string `gorm:"type:text;not null;default:''" json:"prompt"`
+	// PromptEN 英文正向描述：成片语言为 en 时注入；为空时退回 Prompt
+	PromptEN string `gorm:"column:prompt_en;type:text;not null;default:''" json:"prompt_en"`
+	// Category 画风分类 live / 3d / 2d / art；题材恒为空串
+	Category string `gorm:"size:8;not null;default:''" json:"category"`
 	// PreviewURL 预览图地址：内置条目是前端静态相对路径，后台上传的是公开预览路由地址
 	PreviewURL string `gorm:"column:preview_url;size:1024;not null;default:''" json:"preview_url"`
 	// PreviewKey 预览图在平台存储里的对象 key；内置条目为空串（图在前端发布包里）

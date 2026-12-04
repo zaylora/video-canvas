@@ -46,7 +46,8 @@ export const OP_LABEL: Record<GenerationOp, string> = {
 /** 视频提示词格式的可选项与中文名 */
 export const PROMPT_FORMATS: ReadonlyArray<{ value: PromptFormat; label: string }> = [
   { value: "", label: "通用" },
-  { value: "seedance", label: "Seedance" },
+  { value: "seedance", label: "Seedance 2.0" },
+  { value: "seedance-2.5", label: "Seedance 2.5" },
   { value: "h3", label: "MiniMax H3" },
 ];
 

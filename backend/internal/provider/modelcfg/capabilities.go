@@ -62,14 +62,16 @@ type Capabilities struct {
 	Vision         bool         `json:"vision,omitempty"`  // 能不能看图，仅 agent；不能看图的模型不会收到「看图」工具
 	Video          bool         `json:"video,omitempty"`   // 能不能理解视频画面和声音，仅 Gemini 格式的 agent
 	AudioOperation string       `json:"audio_operation,omitempty"`
-	// PromptFormat 是视频模型的提示词写法，短剧分镜据此选模板：空 = 通用，seedance，h3；仅 video
+	// PromptFormat 是视频模型的提示词写法，短剧分镜据此选模板：空 = 通用，seedance（2.0），seedance-2.5，h3；仅 video
 	PromptFormat string `json:"prompt_format,omitempty"`
 }
 
 // 视频模型的提示词写法（Capabilities.PromptFormat 的取值；空串 = 通用）。
+// Seedance 2.0 与 2.5 的时间轴写法不同：2.0 只认镜头编号，2.5 认整数秒时间码，所以两者分开取值。
 const (
-	PromptFormatSeedance = "seedance"
-	PromptFormatH3       = "h3"
+	PromptFormatSeedance   = "seedance"
+	PromptFormatSeedance25 = "seedance-2.5"
+	PromptFormatH3         = "h3"
 )
 
 // Refs 是三种参考素材的配置。

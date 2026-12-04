@@ -139,6 +139,9 @@ func (s *DramaService) runStoryboard(ctx context.Context, run *dramaRun, vars ma
 		return nil, err
 	}
 	vars["script_md"], vars["episode_no"], vars["assets"], vars["max_seconds"], vars["max_audios"] = ep.ScriptMD, ep.No, assets, input.MaxSeconds, input.MaxAudios
+	// 时间轴写法跟开拍设置里选中的视频模型走：Seedance 2.0 只认镜头编号，2.5 才认整数秒时间码。
+	// 取不到模型就按 2.0 处理——它是更保守的写法，2.5 也能读。
+	vars["timing"] = s.storyboardTiming(ctx, run.project)
 	// 分镜时长由剧本内容决定：建剧时的单集时长不给分镜，模型会把它当目标，把整集压进几十秒、丢掉大部分台词。
 	delete(vars, "episode_seconds")
 	// 创作段：写法都在这一段（内置正文是即梦 / Seedance 分栏，用户可以整段换掉），输出纯文本分镜稿，不解析结构。
@@ -169,6 +172,20 @@ func (s *DramaService) runStoryboard(ctx context.Context, run *dramaRun, vars ma
 	}
 	result.SanitizeReferences(ids)
 	return &dramaResult{output: result, cost: draftCost + formatCost}, nil
+}
+
+// storyboardTiming 返回分镜时间轴写法：只有项目选中的视频模型是 Seedance 2.5 才写整数秒，
+// 其余按 2.0 写镜头编号。取不到模型时按 2.0 处理——官方明说 2.0 对精确秒数支持不稳定，
+// 镜头编号是两版都能读的写法，不会因为配置缺失把 2.5 项目写坏。
+func (s *DramaService) storyboardTiming(ctx context.Context, p *model.DramaProject) string {
+	video, err := s.storyboardVideoModel(ctx, p, &model.DramaJobReq{})
+	if err != nil || video == nil {
+		return drama.TimingShotNumber
+	}
+	if drama.NormalizePromptFormat(video.Model.Capabilities.PromptFormat) == drama.PromptFormatSeedance25 {
+		return drama.TimingTimestamp
+	}
+	return drama.TimingShotNumber
 }
 
 // storyboardAssets 过滤本集或全集节点，并截取提示词摘要以避免把完整画布送进文本模型。

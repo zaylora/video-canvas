@@ -94,7 +94,7 @@ func capabilitiesSchema() obj {
 		"vision":          obj{"type": "boolean", "description": "能不能看图（仅 agent）：不能看图的模型不会收到「看图」工具"},
 		"video":           obj{"type": "boolean", "description": "能不能理解视频画面和声音（仅 Gemini 格式的 agent）"},
 		"audio_operation": obj{"type": "string", "enum": []string{"", AudioOperationVocalSeparation}, "description": "音频处理能力，vocal_separation 表示人声分离"},
-		"prompt_format":   obj{"type": "string", "enum": []string{"", PromptFormatSeedance, PromptFormatH3}, "description": "视频模型的提示词写法（仅 video）：短剧分镜据此选模板。留空 = 通用；seedance = 即梦 / Seedance；h3 = MiniMax H3"},
+		"prompt_format":   obj{"type": "string", "enum": []string{"", PromptFormatSeedance, PromptFormatSeedance25, PromptFormatH3}, "description": "视频模型的提示词写法（仅 video）：短剧分镜据此选模板与时间轴写法。留空 = 通用；seedance = 即梦 / Seedance 2.0（镜头编号）；seedance-2.5 = Seedance 2.5（整数秒时间码）；h3 = MiniMax H3"},
 	}, "prompt")
 }
 

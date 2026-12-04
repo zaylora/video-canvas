@@ -23,6 +23,14 @@ func Render(scenes []Scene, episodeNo int, names Names) string {
 	return strings.Join(out, "\n")
 }
 
+// RenderLang 按方言渲染：中文走 Render，字节完全不变；英文走 RenderOpts.Meta 提供的文头与文末。
+func RenderLang(scenes []Scene, episodeNo int, names Names, opts Opts) string {
+	if opts.english() {
+		return renderEN(scenes, episodeNo, names, opts.Meta)
+	}
+	return Render(scenes, episodeNo, names)
+}
+
 var intExtText = map[string]string{Interior: "内", Exterior: "外", InteriorExterior: "内外"}
 
 func sceneHeading(sc Scene, episodeNo, no int, names Names) string {
@@ -103,8 +111,11 @@ func dialogueLine(who Element, paren []string, text string, names Names) string 
 		name = "未知"
 	}
 	tags := paren
+	if who.Language != "" {
+		tags = append([]string{languageLabelZH(who.Language)}, tags...)
+	}
 	if who.Extension != "" {
-		tags = append([]string{who.Extension}, paren...)
+		tags = append([]string{who.Extension}, tags...)
 	}
 	if len(tags) > 0 {
 		name += "（" + strings.Join(tags, "，") + "）"

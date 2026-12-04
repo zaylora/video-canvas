@@ -43,10 +43,13 @@ func (DramaUnit) TableName() string { return "drama_units" }
 
 // DramaPrompt 是用户可复用的正文，任务使用独立快照。
 type DramaPrompt struct {
-	ID        uint64         `gorm:"primaryKey"`
-	UserID    uint64         `gorm:"not null;uniqueIndex:uk_drama_prompt_name,priority:1"`
-	Step      string         `gorm:"size:16;not null;uniqueIndex:uk_drama_prompt_name,priority:2"`
-	Name      string         `gorm:"size:40;not null;uniqueIndex:uk_drama_prompt_name,priority:3"`
+	ID     uint64 `gorm:"primaryKey"`
+	UserID uint64 `gorm:"not null;uniqueIndex:uk_drama_prompt_name,priority:1"`
+	Step   string `gorm:"size:16;not null;uniqueIndex:uk_drama_prompt_name,priority:2"`
+	// Language 是这份提示词的语言：本人同一环节中英文各能存一份同名提示词，
+	// 英文成片项目只列英文的，中文项目只列中文的
+	Language  string         `gorm:"size:8;not null;default:'zh';uniqueIndex:uk_drama_prompt_name,priority:3"`
+	Name      string         `gorm:"size:40;not null;uniqueIndex:uk_drama_prompt_name,priority:4"`
 	Bodies    datatypes.JSON `gorm:"type:jsonb;not null"`
 	Revision  int64          `gorm:"not null;default:1"`
 	CreatedAt time.Time
@@ -77,10 +80,12 @@ type DramaPromptChoice struct {
 
 // DramaPromptSetting 是项目内持久正文快照；对外视图不包含正文。
 type DramaPromptSetting struct {
-	Source          string            `json:"source"`
-	ID              idcodec.ID        `json:"id,omitempty"`
-	Skill           string            `json:"skill,omitempty"`
-	Label           string            `json:"label"`
+	Source string     `json:"source"`
+	ID     idcodec.ID `json:"id,omitempty"`
+	Skill  string     `json:"skill,omitempty"`
+	Label  string     `json:"label"`
+	// Language 是所选预设或本人提示词的语言；空串表示跟随项目（旧快照没有这个字段）
+	Language        string            `json:"language,omitempty"`
 	Version         int               `json:"version,omitempty"`
 	Bodies          map[string]string `json:"bodies,omitempty"`
 	Missing         bool              `json:"missing"`
@@ -89,7 +94,9 @@ type DramaPromptSetting struct {
 
 // DramaSourceEstimateReq 在草稿基础上重算来源类型、范围与模型报价。
 type DramaSourceEstimateReq struct {
-	SourceKind     string             `json:"source_kind" binding:"required,oneof=script novel"`
+	SourceKind string `json:"source_kind" binding:"required,oneof=script novel"`
+	// Language 是成片语言：估算要按同一套语言的提示词正文算，否则规划报价与建剧时对不上
+	Language       string             `json:"language" binding:"omitempty,oneof=zh en"`
 	RangeEnd       int                `json:"range_end" binding:"min=0"`
 	EpisodeSeconds int                `json:"episode_seconds" binding:"omitempty,min=30,max=180"`
 	TextModel      string             `json:"text_model" binding:"max=128"`
@@ -107,8 +114,10 @@ type DramaSourceEstimate struct {
 
 // SaveDramaPromptReq 创建或覆盖个人提示词，更新须携带 revision。
 type SaveDramaPromptReq struct {
-	Step     string            `json:"step" binding:"required,oneof=plan scripts assets asset_prompts video board"`
-	Name     string            `json:"name"`
+	Step string `json:"step" binding:"required,oneof=plan scripts assets asset_prompts video board"`
+	Name string `json:"name"`
+	// Language 省略时按中文处理；英文项目的提示词要显式写成 en
+	Language string            `json:"language" binding:"omitempty,oneof=zh en"`
 	Bodies   map[string]string `json:"bodies"`
 	Revision int64             `json:"revision"`
 }
@@ -117,6 +126,7 @@ type SaveDramaPromptReq struct {
 type DramaPromptView struct {
 	ID        idcodec.ID        `json:"id"`
 	Step      string            `json:"step"`
+	Language  string            `json:"language"`
 	Name      string            `json:"name"`
 	Bodies    map[string]string `json:"bodies"`
 	Revision  int64             `json:"revision"`

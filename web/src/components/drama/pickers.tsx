@@ -4,7 +4,6 @@ import { Check, ChevronDown, Pencil } from "lucide-react";
 import type { DramaRatio, DramaStyles } from "@/api/drama/type";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { RatioIcon } from "@/components/ratio-icon";
 import { cn } from "@/lib/utils";
 import {
@@ -148,56 +147,143 @@ export function GenreList({
   genres,
   value,
   onPick,
+  onCustom,
+  language = "zh",
 }: {
   genres: DramaStyles["genres"];
   value: string;
   onPick: (key: string) => void;
+  /** 列表里没有合适的题材：打开填写弹窗，留空等于不指定 */
+  onCustom?: () => void;
+  /** 成片语言：切到 English 时显示英文题材名，key 不变 */
+  language?: "zh" | "en";
 }) {
+  const label = (genre: DramaStyles["genres"][number]) =>
+    language === "en" && genre.nameEn ? genre.nameEn : genre.name;
   return (
     <>
       <div className="grid grid-cols-3 gap-0.5">
         {genres.map((genre) => (
           <OptionRow
             key={genre.key}
-            active={value === genre.key || value === genre.name}
+            active={value === genre.key || value === genre.name || value === genre.nameEn}
             onClick={() => onPick(genre.key)}
           >
-            {genre.name}
+            {label(genre)}
           </OptionRow>
         ))}
       </div>
-      <OptionRow onClick={() => onPick("")}>
-        <span className="text-muted-foreground">不指定</span>
+      <OptionRow onClick={() => onCustom?.()}>
+        <span className="text-muted-foreground">自定义…</span>
       </OptionRow>
     </>
   );
 }
 
-/** 画风：卡片网格 + 自定义（自定义时给一个描述框） */
+/** 语言的中文显示名；预检认不出时给「未识别」，不猜 */
+export function languageName(lang: string): string {
+  if (lang === "en") return "English";
+  if (lang === "zh") return "中文";
+  return "未识别";
+}
+
+/** 成片语言：中文剧 / 英文剧。逐句的外语台词由剧本里的语言标记处理，不在这里选 */
+export function LanguageList({
+  value,
+  onPick,
+}: {
+  value: "zh" | "en";
+  onPick: (key: "zh" | "en") => void;
+}) {
+  const items: { key: "zh" | "en"; name: string }[] = [
+    { key: "zh", name: "中文" },
+    { key: "en", name: "English" },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-0.5">
+      {items.map((item) => (
+        <OptionRow key={item.key} active={value === item.key} onClick={() => onPick(item.key)}>
+          {item.name}
+        </OptionRow>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 画风分类页签；空 key 是「全部」。分类由后台给，未知分类只出现在「全部」里。
+ * 61 条画风平铺两屏，按媒介分页之后每页只有十几条。
+ */
+const STYLE_GROUPS: { key: string; label: string }[] = [
+  { key: "", label: "全部" },
+  { key: "live", label: "真人" },
+  { key: "3d", label: "3D" },
+  { key: "2d", label: "2D" },
+  { key: "art", label: "艺术" },
+];
+
+/** 画风：分类 + 卡片网格 + 自定义（自定义走弹窗填写） */
 export function StyleGrid({
   styles,
   value,
   custom,
   onPick,
-  onCustomChange,
+  onCustom,
   note,
+  language = "zh",
 }: {
   styles: DramaStyles["styles"];
   value: string;
+  /** 已填的自定义描述，选中「自定义」时显示在卡片下方 */
   custom: string;
   onPick: (key: string) => void;
-  onCustomChange: (text: string) => void;
+  /** 点「自定义」：打开填写弹窗（在浮层外，收起浮层再弹） */
+  onCustom: () => void;
   note?: string;
+  /** 成片语言：英文项目显示英文画风名与英文描述，key 不变 */
+  language?: "zh" | "en";
 }) {
+  const label = (style: DramaStyles["styles"][number]) =>
+    language === "en" && style.nameEn ? style.nameEn : style.name;
+  const desc = (style: DramaStyles["styles"][number]) =>
+    language === "en" && style.promptEn ? style.promptEn : style.prompt;
+  const [group, setGroup] = useState("");
+  // 只有分类数据真的存在时才显示页签：老接口不返回 category 时只剩「全部」，没有意义
+  const groups = styles.some((style) => style.category)
+    ? STYLE_GROUPS.filter(
+        (item) => !item.key || styles.some((style) => style.category === item.key),
+      )
+    : [];
+  const visible = group ? styles.filter((style) => style.category === group) : styles;
   return (
     <>
+      {groups.length > 1 && (
+        <div className="mb-1 flex flex-wrap gap-1">
+          {groups.map((item) => (
+            <button
+              key={item.key || "all"}
+              type="button"
+              aria-pressed={group === item.key}
+              onClick={() => setGroup(item.key)}
+              className={cn(
+                "focus-visible:ring-ring/50 rounded-full px-2 py-0.5 text-xs outline-none focus-visible:ring-2",
+                group === item.key
+                  ? "bg-muted text-foreground"
+                  : "text-muted-foreground hover:bg-muted/60",
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-        {styles.map((style) => (
+        {visible.map((style) => (
           <button
             key={style.key}
             type="button"
             aria-pressed={value === style.key}
-            title={style.prompt}
+            title={desc(style)}
             onClick={() => onPick(style.key)}
             className={cn(
               "focus-visible:ring-ring/50 group flex flex-col gap-1 rounded-lg p-1 text-left text-xs outline-none focus-visible:ring-2",
@@ -215,16 +301,20 @@ export function StyleGrid({
                   loading="lazy"
                   decoding="async"
                   className="absolute inset-0 size-full object-cover"
+                  // 新增画风还没有预览图：加载失败就退回底下的渐变占位，不显示破图
+                  onError={(event) => {
+                    event.currentTarget.style.visibility = "hidden";
+                  }}
                 />
               )}
             </DramaPoster>
-            <span className="truncate px-0.5">{style.name}</span>
+            <span className="truncate px-0.5">{label(style)}</span>
           </button>
         ))}
         <button
           type="button"
           aria-pressed={value === CUSTOM_STYLE_KEY}
-          onClick={() => onPick(CUSTOM_STYLE_KEY)}
+          onClick={onCustom}
           className={cn(
             "focus-visible:ring-ring/50 flex flex-col gap-1 rounded-lg p-1 text-left text-xs outline-none focus-visible:ring-2",
             value === CUSTOM_STYLE_KEY ? "bg-muted" : "hover:bg-muted/60",
@@ -233,17 +323,13 @@ export function StyleGrid({
           <span className="bg-muted text-muted-foreground grid aspect-16/10 w-full place-items-center rounded-lg">
             <Pencil className="size-4" />
           </span>
-          <span className="px-0.5">自定义</span>
+          <span className="px-0.5">自定义…</span>
         </button>
       </div>
       {value === CUSTOM_STYLE_KEY && (
-        <Textarea
-          value={custom}
-          onChange={(event) => onCustomChange(event.target.value)}
-          maxLength={500}
-          placeholder="描述你想要的画风，如：黏土定格，暖色，微缩景观感"
-          className="mt-1 min-h-16 text-sm"
-        />
+        <div className="text-muted-foreground mt-1 line-clamp-2 text-xs">
+          {custom || "还没有填写画风描述，点上面的「自定义…」补上"}
+        </div>
       )}
       {note && <div className="text-muted-foreground px-1.5 pb-1 text-xs">{note}</div>}
     </>

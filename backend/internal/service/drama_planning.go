@@ -236,7 +236,7 @@ func (s *DramaService) restorePlanningPrompt(ctx context.Context, tx repository.
 		return errcode.ErrDramaPhase
 	}
 	settings := promptSettings(p)
-	settings["plan"] = legacyDramaPrompt("plan")
+	settings["plan"] = legacyDramaPrompt("plan", projectLanguage(p))
 	raw, _ := json.Marshal(settings)
 	if err := tx.UpdateProject(ctx, p.UserID, p.ID, p.Revision, map[string]any{"prompt_settings": raw}); err != nil {
 		return err

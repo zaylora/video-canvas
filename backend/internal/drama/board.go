@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// boardShotRE 是【时间轴】里一个镜头行：「0-3秒：」「6-9.5秒：」开头，要和前端 shotLines 保持一致。
-var boardShotRE = regexp.MustCompile(`^\s*\d+(?:\.\d+)?\s*[-–~]\s*\d+(?:\.\d+)?\s*秒\s*[:：]`)
+// boardShotRE 是【时间轴】里一个镜头行，认四种写法：2.5 的「0-3秒：」、英文「0-3s:」、
+// 2.0 的「镜头1：」「Shot 1:」——2.0 不认精确时间码，正文只写编号。要和前端 shotLines 保持一致。
+var boardShotRE = regexp.MustCompile(`^\s*(?:\d+(?:\.\d+)?\s*[-–~]\s*\d+(?:\.\d+)?\s*(?:秒|s\b)|(?:镜头|Shot)\s*\d+)\s*[:：]`)
 
 // BoardShotCount 数片段原稿【时间轴】里的镜头数；没有时间轴为 0。
 func BoardShotCount(prompt string) int {

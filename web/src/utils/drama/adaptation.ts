@@ -16,7 +16,8 @@ export type AdaptState = "none" | "stale" | "fresh";
  */
 export function targetFormat(caps: Capabilities | undefined): TargetFormat {
   if (!caps) return "seedance";
-  if (caps.prompt_format === "seedance") return "seedance";
+  // 2.0 与 2.5 都直出原稿，只有时间轴写法在生成时按版本区分，片场不需要转写。
+  if (caps.prompt_format === "seedance" || caps.prompt_format === "seedance-2.5") return "seedance";
   if (caps.prompt_format === "h3") return "h3";
   return "generic";
 }

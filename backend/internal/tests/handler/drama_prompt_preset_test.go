@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"video-canvas/internal/drama"
 	"video-canvas/internal/handler"
 	"video-canvas/internal/middleware"
 	"video-canvas/internal/model"
@@ -20,9 +21,12 @@ type httpPresetStore struct {
 
 func (store httpPresetStore) PresetRows(_ context.Context, _, _ bool) ([]model.DramaPromptPresetRow, error) {
 	rows := []model.DramaPromptPresetRow{}
+	// 目录按「环节 × 语言」返回：每种语言都得有一条已启用并可用的默认项，否则服务层会判目录损坏
 	for _, step := range service.DramaPromptSteps {
-		row := model.DramaPromptPreset{ID: 1, Step: step, Name: "标准版", Body: "不下发的管理正文", Status: model.DramaPresetEnabled, Revision: 1}
-		rows = append(rows, model.DramaPromptPresetRow{DramaPromptPreset: row, DefaultID: 1, GroupRevision: 1})
+		for _, lang := range drama.PromptLanguages {
+			row := model.DramaPromptPreset{ID: 1, Step: step, Language: lang, Name: "标准版", Body: "不下发的管理正文", Status: model.DramaPresetEnabled, Revision: 1}
+			rows = append(rows, model.DramaPromptPresetRow{DramaPromptPreset: row, DefaultID: 1, GroupRevision: 1})
+		}
 	}
 	return rows, nil
 }
@@ -31,15 +35,15 @@ func (store httpPresetStore) WithTx(_ context.Context, apply func(repository.Dra
 	return apply(store)
 }
 
-func (store httpPresetStore) LockGroup(_ context.Context, step string) (*model.DramaPromptPresetGroup, error) {
-	return &model.DramaPromptPresetGroup{Step: step, DefaultID: 1, Revision: 1}, nil
+func (store httpPresetStore) LockGroup(_ context.Context, step, language string) (*model.DramaPromptPresetGroup, error) {
+	return &model.DramaPromptPresetGroup{Step: step, Language: language, DefaultID: 1, Revision: 1}, nil
 }
 
-func (store httpPresetStore) Preset(_ context.Context, step string, id uint64) (*model.DramaPromptPreset, error) {
+func (store httpPresetStore) Preset(_ context.Context, id uint64) (*model.DramaPromptPreset, error) {
 	if id > 2 {
 		return nil, repository.ErrNotFound
 	}
-	return &model.DramaPromptPreset{ID: id, Step: step, Name: "模板", Body: "正文", Status: model.DramaPresetEnabled, Revision: 1}, nil
+	return &model.DramaPromptPreset{ID: id, Step: "plan", Language: drama.LanguageZH, Name: "模板", Body: "正文", Status: model.DramaPresetEnabled, Revision: 1}, nil
 }
 
 func (store httpPresetStore) SavePreset(_ context.Context, row *model.DramaPromptPreset) error {

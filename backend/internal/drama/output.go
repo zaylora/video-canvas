@@ -98,13 +98,32 @@ func (o OutlineOutput) Validate() error {
 	return nil
 }
 
+// 资产描述与音色的上限：中文按字算，500 字足够写完一个可画的角色卡；
+// 英文同样的信息量按字符算要长得多（提示词里写的是 500 词 ≈ 3000 字符），
+// 用同一个 500 会让英文项目必然判不合格，所以两种语言各用一个上限。
+const (
+	assetTextLimitZH = 500
+	assetTextLimitEN = 3000
+)
+
+// assetTextLimit 按成片语言取资产描述与音色的上限；空值与未知语言都按中文。
+func assetTextLimit(lang string) int {
+	if lang == LanguageEN {
+		return assetTextLimitEN
+	}
+	return assetTextLimitZH
+}
+
 // Validate 检查资产类型、字段长度与集号；同名造型由画布按身份合并，业务范围由调用方验证。
-func (o BreakdownOutput) Validate() error {
+func (o BreakdownOutput) Validate() error { return o.ValidateLang(LanguageZH) }
+
+// ValidateLang 按成片语言校验资产清单：英文的角色描述与音色按字符放宽，其余规则一致。
+func (o BreakdownOutput) ValidateLang(lang string) error {
 	if len(o.Assets) == 0 {
 		return invalidOutput("assets 必须包含至少一个资产")
 	}
 	for _, asset := range o.Assets {
-		if err := asset.Validate(); err != nil {
+		if err := asset.validate(assetTextLimit(lang)); err != nil {
 			return err
 		}
 	}
@@ -112,7 +131,10 @@ func (o BreakdownOutput) Validate() error {
 }
 
 // Validate 检查单个资产结构；空别名、重复集号和超出角色卡字段长度的值均拒绝。
-func (a Asset) Validate() error {
+func (a Asset) Validate() error { return a.validate(assetTextLimitZH) }
+
+// validate 是 Asset.Validate 的实际实现；limit 是角色描述与音色的字数上限。
+func (a Asset) validate(limit int) error {
 	if a.Type != "character" && a.Type != "scene" && a.Type != "prop" {
 		return invalidOutput("资产 type 必须为 character、scene 或 prop")
 	}
@@ -125,11 +147,11 @@ func (a Asset) Validate() error {
 	if !nonemptyText(a.Description) {
 		return invalidOutput("资产 description 必须为非空文本")
 	}
-	if a.Type == "character" && utf8.RuneCountInString(a.Description) > 500 {
-		return invalidOutput("角色 description 不得超过 500 字")
+	if a.Type == "character" && utf8.RuneCountInString(a.Description) > limit {
+		return invalidOutput(fmt.Sprintf("角色 description 不得超过 %d 字", limit))
 	}
-	if !utf8.ValidString(a.VoicePrompt) || utf8.RuneCountInString(a.VoicePrompt) > 500 {
-		return invalidOutput("资产 voice_prompt 必须为不超过 500 字的文本")
+	if !utf8.ValidString(a.VoicePrompt) || utf8.RuneCountInString(a.VoicePrompt) > limit {
+		return invalidOutput(fmt.Sprintf("资产 voice_prompt 必须为不超过 %d 字的文本", limit))
 	}
 	if a.Type != "character" && a.VoicePrompt != "" {
 		return invalidOutput("场景和道具的 voice_prompt 必须为空串")
@@ -204,10 +226,16 @@ func promptRatio(prompt string) string {
 // 返回对应步骤的非指针输出，包括 StoryboardOutput。
 // 解析前先去掉思考模型常见的包装：开头的 <think> 块、包住整个 JSON 的代码围栏；围栏外再有文字仍判不合格。
 func DecodeOutput(step string, data []byte) (any, error) {
+	return DecodeOutputLang(step, data, LanguageZH)
+}
+
+// DecodeOutputLang 按成片语言做步骤语义校验：目前只有资产清单的字段上限分语言，
+// 中文项目的校验规则与 DecodeOutput 完全一致。
+func DecodeOutputLang(step string, data []byte, lang string) (any, error) {
 	data = stripThink(data)
 	// 创作段输出纯文本，不走 JSON 解码；格式段才解析结构
 	if draftStep(step) {
-		text, err := decodeDraft(data)
+		text, err := decodeDraft(data, lang)
 		if err != nil {
 			return nil, err
 		}
@@ -234,7 +262,7 @@ func DecodeOutput(step string, data []byte) (any, error) {
 	if err = json.Unmarshal(data, definition.value); err != nil {
 		return nil, invalidOutput("JSON 字段类型不符合步骤定义")
 	}
-	if err = definition.value.Validate(); err != nil {
+	if err = validateByLang(definition.value, lang); err != nil {
 		return nil, err
 	}
 	return outputValue(definition.value)
@@ -428,4 +456,17 @@ func nonemptyText(text string) bool {
 // invalidOutput 为可反馈给模型的校验原因附上统一哨兵。
 func invalidOutput(reason string) error {
 	return fmt.Errorf("%w：%s", ErrOutputInvalid, reason)
+}
+
+// langValidator 是能按成片语言校验的输出类型；没实现的沿用 Validate。
+type langValidator interface {
+	ValidateLang(lang string) error
+}
+
+// validateByLang 优先用语言相关校验，其余输出类型走原来的 Validate。
+func validateByLang(value any, lang string) error {
+	if v, ok := value.(langValidator); ok {
+		return v.ValidateLang(lang)
+	}
+	return value.(interface{ Validate() error }).Validate()
 }

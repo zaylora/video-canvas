@@ -4,15 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"go.uber.org/zap"
+
 	"video-canvas/internal/drama"
 	"video-canvas/internal/model"
 	"video-canvas/internal/pkg/errcode"
 	"video-canvas/internal/pkg/idcodec"
+	"video-canvas/internal/pkg/logger"
 	"video-canvas/internal/repository"
 )
 
@@ -31,7 +35,7 @@ type DramaSettingsRepo interface {
 	// UnitSizes 返回本人项目单元的序号、标题和字数，不读正文。
 	UnitSizes(context.Context, uint64, uint64, int, int) ([]model.DramaUnit, error)
 	// Prompts 按用户及环节返回个人提示词。
-	Prompts(context.Context, uint64, string) ([]model.DramaPrompt, error)
+	Prompts(context.Context, uint64, string, string) ([]model.DramaPrompt, error)
 	// Prompt 读取本人提示词。
 	Prompt(context.Context, uint64, uint64) (*model.DramaPrompt, error)
 	// SavePrompt 保存本人正文，更新使用乐观锁。
@@ -95,13 +99,13 @@ func DramaPromptPages(step string) []string {
 	return nil
 }
 
-// ListPrompts 只查询本人提示词，支持省略环节返回全部。
-func (s *DramaService) ListPrompts(ctx context.Context, userID uint64, step string) ([]model.DramaPromptView, error) {
+// ListPrompts 只查询本人提示词，支持省略环节返回全部；语言省略时按中文处理。
+func (s *DramaService) ListPrompts(ctx context.Context, userID uint64, step, language string) ([]model.DramaPromptView, error) {
 	// 1. 环节白名单避免无效筛选被静默接受。
 	if step != "" && DramaPromptPages(step) == nil {
 		return nil, errcode.ErrInvalidParams
 	}
-	rows, err := s.settings.Prompts(ctx, userID, step)
+	rows, err := s.settings.Prompts(ctx, userID, step, drama.NormalizeLanguage(language))
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +122,8 @@ func (s *DramaService) SavePrompt(ctx context.Context, userID, id uint64, req *m
 	if err := validateDramaPrompt(req); err != nil {
 		return nil, err
 	}
-	row := model.DramaPrompt{ID: id, UserID: userID, Step: req.Step, Name: strings.TrimSpace(req.Name), Revision: 1}
+	row := model.DramaPrompt{ID: id, UserID: userID, Step: req.Step, Name: strings.TrimSpace(req.Name), Revision: 1,
+		Language: drama.NormalizeLanguage(req.Language)}
 	if id != 0 {
 		old, err := s.settings.Prompt(ctx, userID, id)
 		if err != nil {
@@ -129,6 +134,8 @@ func (s *DramaService) SavePrompt(ctx context.Context, userID, id uint64, req *m
 		}
 		row.Revision = req.Revision
 		row.CreatedAt = old.CreatedAt
+		// 语言是创建时定的归属：改语言等于换一条，会让引用它的项目快照对不上
+		row.Language = drama.NormalizeLanguage(old.Language)
 	}
 	row.Bodies, _ = json.Marshal(req.Bodies)
 	// 2. 唯一约束负责并发重名，CAS 负责并发修改。
@@ -175,7 +182,7 @@ func validateDramaPrompt(req *model.SaveDramaPromptReq) error {
 
 // promptView 解码正文为公开结构，返回独立 map。
 func promptView(row model.DramaPrompt) model.DramaPromptView {
-	v := model.DramaPromptView{ID: idcodec.ID(row.ID), Step: row.Step, Name: row.Name, Revision: row.Revision, UpdatedAt: row.UpdatedAt, Bodies: map[string]string{}}
+	v := model.DramaPromptView{ID: idcodec.ID(row.ID), Step: row.Step, Language: drama.NormalizeLanguage(row.Language), Name: row.Name, Revision: row.Revision, UpdatedAt: row.UpdatedAt, Bodies: map[string]string{}}
 	_ = json.Unmarshal(row.Bodies, &v.Bodies)
 	return v
 }
@@ -195,13 +202,14 @@ func promptError(err error) error {
 
 // snapshotPrompts 在事务外解析各环节来源并复制正文，避免入队后读到来源的新版本。
 // 剧本型输入不跑分集规划和分集剧本，这两个环节强制内置。
-func (s *DramaService) snapshotPrompts(ctx context.Context, userID uint64, kind string, choices map[string]model.DramaPromptChoice, full bool) (map[string]model.DramaPromptSetting, error) {
+func (s *DramaService) snapshotPrompts(ctx context.Context, userID uint64, kind string, choices map[string]model.DramaPromptChoice, full bool, lang string) (map[string]model.DramaPromptSetting, error) {
 	for key := range choices {
 		if DramaPromptPages(key) == nil {
 			return nil, errcode.ErrInvalidParams
 		}
 	}
-	defaults, err := s.requestedPresetDefaults(ctx, kind, choices, full)
+	lang = drama.NormalizeLanguage(lang)
+	defaults, err := s.requestedPresetDefaults(ctx, kind, choices, full, lang)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +221,7 @@ func (s *DramaService) snapshotPrompts(ctx context.Context, userID uint64, kind 
 		}
 		if promptStepUnused(kind, step) {
 			if full {
-				out[step] = legacyDramaPrompt(step)
+				out[step] = legacyDramaPrompt(step, lang)
 			}
 			continue
 		}
@@ -221,7 +229,7 @@ func (s *DramaService) snapshotPrompts(ctx context.Context, userID uint64, kind 
 			out[step] = presetSetting(preset)
 			continue
 		}
-		setting, err := s.snapshotPrompt(ctx, userID, step, choice)
+		setting, err := s.snapshotPrompt(ctx, userID, step, choice, lang)
 		if err != nil {
 			return nil, err
 		}
@@ -236,27 +244,27 @@ func promptStepUnused(kind, step string) bool {
 }
 
 // requestedPresetDefaults 仅在提交真的需要默认项时查询目录。
-func (s *DramaService) requestedPresetDefaults(ctx context.Context, kind string, choices map[string]model.DramaPromptChoice, full bool) (map[string]model.DramaPromptPreset, error) {
+func (s *DramaService) requestedPresetDefaults(ctx context.Context, kind string, choices map[string]model.DramaPromptChoice, full bool, lang string) (map[string]model.DramaPromptPreset, error) {
 	if s.presets == nil {
 		return nil, nil
 	}
 	for _, step := range DramaPromptSteps {
 		choice, present := choices[step]
 		if (full || present) && !promptStepUnused(kind, step) && (choice.Source == "" || choice.Source == "builtin") {
-			return s.presetDefaults(ctx)
+			return s.presetDefaults(ctx, lang)
 		}
 	}
 	return nil, nil
 }
 
 // snapshotPrompt 对照归属、技能启停和环节生成不可变正文。
-func (s *DramaService) snapshotPrompt(ctx context.Context, userID uint64, step string, choice model.DramaPromptChoice) (*model.DramaPromptSetting, error) {
-	legacy := legacyDramaPrompt(step)
+func (s *DramaService) snapshotPrompt(ctx context.Context, userID uint64, step string, choice model.DramaPromptChoice, lang string) (*model.DramaPromptSetting, error) {
+	legacy := legacyDramaPrompt(step, lang)
 	setting := &legacy
 	switch choice.Source {
 	case "", "builtin":
 	case "preset":
-		return s.snapshotPreset(ctx, step, choice)
+		return s.snapshotPreset(ctx, step, choice, lang)
 	case "mine":
 		if s.settings == nil {
 			return nil, errcode.ErrDramaPromptNotFound
@@ -268,10 +276,24 @@ func (s *DramaService) snapshotPrompt(ctx context.Context, userID uint64, step s
 		if row.Step != step {
 			return nil, errcode.ErrDramaPromptNotFound
 		}
+		// 语言不符就是另一条提示词：静默用中文正文跑英文项目，只会得到中英夹生的一集
+		if drama.NormalizeLanguage(row.Language) != lang {
+			logger.Ctx(ctx).Warn("我的提示词与成片语言不一致",
+				logger.Event(logger.EventRunStep),
+				zap.String("step", step),
+				zap.Uint64("prompt_id", row.ID),
+				zap.String("prompt_language", row.Language),
+				zap.String("project_language", lang),
+			)
+			return nil, errcode.ErrDramaPromptNotFound.WithMsg(fmt.Sprintf(
+				"%s：选中的「我的 · %s」是%s提示词，成片语言是%s，请换成%s的提示词",
+				DramaPromptStepLabel(step), row.Name, dramaLanguageName(row.Language), dramaLanguageName(lang), dramaLanguageName(lang),
+			))
+		}
 		for page, body := range promptView(*row).Bodies {
 			setting.Bodies[page] = body
 		}
-		setting.Source, setting.ID = "mine", choice.ID
+		setting.Source, setting.ID, setting.Language = "mine", choice.ID, lang
 		setting.Label = "我的 · " + row.Name
 	case "skill":
 		// 故事板是前端拼图片提示词的模板，没有「技能」这种来源
@@ -289,31 +311,46 @@ func (s *DramaService) snapshotPrompt(ctx context.Context, userID uint64, step s
 }
 
 // legacyDramaPrompt 保留升级前的恢复方案，不经过运营目录。
-func legacyDramaPrompt(step string) model.DramaPromptSetting {
-	setting := model.DramaPromptSetting{Source: "builtin", Label: "内置", Bodies: map[string]string{}}
+func legacyDramaPrompt(step, lang string) model.DramaPromptSetting {
+	setting := model.DramaPromptSetting{Source: "builtin", Label: "内置", Language: lang, Bodies: map[string]string{}}
 	for _, page := range DramaPromptPages(step) {
-		setting.Bodies[page] = drama.PromptBody(page)
+		setting.Bodies[page] = drama.PromptBodyLang(page, lang)
 	}
 	return setting
 }
 
 // presetSetting 复制选中版本的创作正文，不接收客户端正文。
 func presetSetting(row model.DramaPromptPreset) model.DramaPromptSetting {
-	return model.DramaPromptSetting{Source: "preset", ID: idcodec.ID(row.ID), Label: row.Name, Version: row.Revision,
-		Bodies: map[string]string{DramaPromptPages(row.Step)[0]: row.Body}}
+	return model.DramaPromptSetting{Source: "preset", ID: idcodec.ID(row.ID), Label: row.Name, Language: drama.NormalizeLanguage(row.Language),
+		Version: row.Revision, Bodies: map[string]string{DramaPromptPages(row.Step)[0]: row.Body}}
 }
 
 // snapshotPreset 校验分类、可选状态和修订号，过期时绝不替换用户的选择。
-func (s *DramaService) snapshotPreset(ctx context.Context, step string, choice model.DramaPromptChoice) (*model.DramaPromptSetting, error) {
+func (s *DramaService) snapshotPreset(ctx context.Context, step string, choice model.DramaPromptChoice, lang string) (*model.DramaPromptSetting, error) {
 	if s.presets == nil || choice.ID == 0 || choice.Revision < 1 {
 		return nil, errcode.ErrDramaPresetChanged.WithMsg(DramaPromptStepLabel(step) + "：提示词已移除或更新，请刷新后重新选择")
 	}
-	row, err := s.presets.Preset(ctx, step, uint64(choice.ID))
+	row, err := s.presets.Preset(ctx, uint64(choice.ID))
 	if err != nil && !errors.Is(err, repository.ErrNotFound) {
 		return nil, err
 	}
-	if err != nil || row.Status != model.DramaPresetEnabled || row.Revision != choice.Revision || strings.TrimSpace(row.Body) == "" {
+	if err != nil || row.Step != step || row.Status != model.DramaPresetEnabled || row.Revision != choice.Revision || strings.TrimSpace(row.Body) == "" {
 		return nil, errcode.ErrDramaPresetChanged.WithMsg(DramaPromptStepLabel(step) + "：提示词已移除或更新，请刷新后重新选择")
+	}
+	// 中文预设不能给英文项目用：正文里写着「写出完整的中文剧本」，混用出来的集是中英夹生的
+	if drama.NormalizeLanguage(row.Language) != lang {
+		// 提示词必须说清是哪一边不符：只说「另一种语言」，用户与排查的人都只能猜
+		logger.Ctx(ctx).Warn("提示词语言与成片语言不一致",
+			logger.Event(logger.EventRunStep),
+			zap.String("step", step),
+			zap.Uint64("preset_id", row.ID),
+			zap.String("preset_language", row.Language),
+			zap.String("project_language", lang),
+		)
+		return nil, errcode.ErrDramaPresetChanged.WithMsg(fmt.Sprintf(
+			"%s：选中的「%s」是%s提示词，成片语言是%s，请换成%s的提示词",
+			DramaPromptStepLabel(step), row.Name, dramaLanguageName(row.Language), dramaLanguageName(lang), dramaLanguageName(lang),
+		))
 	}
 	setting := presetSetting(*row)
 	return &setting, nil
@@ -353,11 +390,15 @@ func promptSettings(p *model.DramaProject) map[string]model.DramaPromptSetting {
 func (s *DramaService) promptViews(ctx context.Context, p *model.DramaProject) (map[string]model.DramaPromptSetting, error) {
 	out := promptSettings(p)
 	available := s.projectPresetAvailability(ctx, out)
+	lang := projectLanguage(p)
 	for _, step := range DramaPromptSteps {
 		setting, ok := out[step]
 		if !ok {
 			setting = model.DramaPromptSetting{Source: "builtin", Label: "内置"}
 		}
+		// 快照语言与项目语言不一致时按「来源已失效」提示重选：静默沿用只会中英夹生。
+		// 空语言是改动前的旧快照，语义上属于中文。
+		mismatch := setting.Source != "" && setting.Source != "builtin" && drama.NormalizeLanguage(setting.Language) != lang
 		saved := setting
 		setting.Bodies = nil
 		if step == "board" {
@@ -366,10 +407,15 @@ func (s *DramaService) promptViews(ctx context.Context, p *model.DramaProject) (
 		if setting.Source == "preset" {
 			if available != nil {
 				version, ok := available[step][uint64(setting.ID)]
-				setting.Missing, setting.UpdateAvailable = !ok, ok && version != setting.Version
+				setting.Missing, setting.UpdateAvailable = !ok || mismatch, ok && version != setting.Version
+			} else if mismatch {
+				setting.Missing = true
 			}
 			out[step] = setting
 			continue
+		}
+		if mismatch {
+			setting.Missing = true
 		}
 		missing, err := s.promptSourceMissing(ctx, p.UserID, step, setting)
 		if err != nil {
@@ -443,4 +489,12 @@ func boardPromptBodies(setting model.DramaPromptSetting) map[string]string {
 		body = setting.Bodies["board"]
 	}
 	return map[string]string{"board": body}
+}
+
+// dramaLanguageName 是给用户看的语言名：错误提示里要能看出是哪一边不符。
+func dramaLanguageName(lang string) string {
+	if drama.NormalizeLanguage(lang) == drama.LanguageEN {
+		return "英文"
+	}
+	return "中文"
 }

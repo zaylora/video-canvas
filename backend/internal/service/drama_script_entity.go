@@ -200,7 +200,7 @@ func (s *DramaService) UpdateScriptEntity(ctx context.Context, userID, id uint64
 			return dramaError(e)
 		}
 		if renamed {
-			if changed, e = s.rerenderUnlocked(ctx, tx, userID, id); e != nil {
+			if changed, e = s.rerenderUnlocked(ctx, tx, p); e != nil {
 				return e
 			}
 		}
@@ -253,12 +253,12 @@ func patchScriptEntity(all []scriptEntity, entityID uint64, req *UpdateDramaScri
 }
 
 // rerenderUnlocked 把所有未锁定、已有结构的集按当前名字重渲染 script_md，返回内容有变的集号。
-func (s *DramaService) rerenderUnlocked(ctx context.Context, tx repository.DramaTx, userID, id uint64) ([]int, error) {
-	roster, err := loadScriptRoster(ctx, tx, userID, id)
+func (s *DramaService) rerenderUnlocked(ctx context.Context, tx repository.DramaTx, p *model.DramaProject) ([]int, error) {
+	roster, err := loadScriptRoster(ctx, tx, p.UserID, p.ID)
 	if err != nil {
 		return nil, err
 	}
-	eps, err := tx.Episodes(ctx, userID, id)
+	eps, err := tx.Episodes(ctx, p.UserID, p.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -268,14 +268,14 @@ func (s *DramaService) rerenderUnlocked(ctx context.Context, tx repository.Drama
 		if ep.LockedAt != nil {
 			continue
 		}
-		rows, err := tx.ScriptRows(ctx, userID, ep.ID)
+		rows, err := tx.ScriptRows(ctx, p.UserID, ep.ID)
 		if err != nil {
 			return nil, err
 		}
 		if len(rows) == 0 {
 			continue
 		}
-		md := script.Render(scenesFromRows(rows), ep.No, roster)
+		md := script.RenderLang(scenesFromRows(rows), ep.No, roster, scriptOpts(p, ep))
 		if md == ep.ScriptMD {
 			continue
 		}

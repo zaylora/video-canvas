@@ -28,12 +28,15 @@ func LoadDramaCatalog(ctx context.Context, src DramaPresetSource) (drama.Catalog
 		catalog.Enabled[drama.EnabledKey(row.Kind, row.Key)] = row.Enabled
 		switch row.Kind {
 		case model.DramaPresetKindGenre:
-			catalog.Genres = append(catalog.Genres, drama.Genre{Key: row.Key, Name: row.Name})
+			catalog.Genres = append(catalog.Genres, drama.Genre{Key: row.Key, Name: row.Name, NameEN: row.NameEN})
 		case model.DramaPresetKindStyle:
 			catalog.Styles = append(catalog.Styles, drama.Style{
 				Key:        row.Key,
 				Name:       row.Name,
+				NameEN:     row.NameEN,
 				Prompt:     row.Prompt,
+				PromptEN:   row.PromptEN,
+				Category:   row.Category,
 				PreviewURL: row.PreviewURL,
 			})
 		}

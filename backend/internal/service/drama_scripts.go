@@ -152,7 +152,9 @@ func (s *DramaService) dramaVariables(p *model.DramaProject) map[string]any {
 			style = v.Prompt
 		}
 	}
-	return map[string]any{"source": p.SourceSummary, "source_kind": p.SourceKind, "summary": p.SourceSummary, "characters_md": p.CharactersMD, "outline_md": p.OutlineMD, "genre": p.Genre, "style": style, "ratio": p.Ratio, "episode_seconds": p.EpisodeSeconds}
+	return map[string]any{"source": p.SourceSummary, "source_kind": p.SourceKind, "summary": p.SourceSummary, "characters_md": p.CharactersMD, "outline_md": p.OutlineMD, "genre": p.Genre, "style": style, "ratio": p.Ratio, "episode_seconds": p.EpisodeSeconds,
+		// 成片语言与台词语速：所有步骤共用同一份，英文项目按词折算、中文按字折算
+		"language": projectLanguage(p), "speech_rate": speechRate(projectLanguage(p))}
 }
 
 // dramaScriptInputs 用公开snake_case结构提供拆解剧本，隐藏数据库字段。

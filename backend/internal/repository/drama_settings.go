@@ -113,10 +113,14 @@ func (r *DramaRepository) UnitSizes(ctx context.Context, userID, dramaID uint64,
 }
 
 // Prompts 按用户和可选环节查询，更新时间倒序。
-func (r *DramaRepository) Prompts(ctx context.Context, userID uint64, step string) ([]model.DramaPrompt, error) {
+func (r *DramaRepository) Prompts(ctx context.Context, userID uint64, step, language string) ([]model.DramaPrompt, error) {
 	q := r.db.WithContext(ctx).Where("user_id = ?", userID)
 	if step != "" {
 		q = q.Where("step = ?", step)
+	}
+	// 语言是必填维度：英文项目只该看到英文的提示词，混着列会让人选了中文正文去跑英文剧
+	if language != "" {
+		q = q.Where("language = ?", language)
 	}
 	var rows []model.DramaPrompt
 	err := q.Order("updated_at DESC, id DESC").Find(&rows).Error

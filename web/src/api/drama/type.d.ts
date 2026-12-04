@@ -38,6 +38,9 @@ export type UnitKind = "episode" | "scene" | "chapter" | "chunk";
 /** 提示词的五个环节：分集规划 / 分集剧本 / 资产拆解 / 资产图提示词 / 视频提示词 */
 export type PromptStep = "plan" | "scripts" | "assets" | "asset_prompts" | "video" | "board";
 
+/** 提示词语言：与成片语言同一套取值，一个项目只能用自己那一种 */
+export type PromptLanguage = "zh" | "en";
+
 /** 任务状态 */
 export type DramaJobStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
 
@@ -75,10 +78,12 @@ export interface PromptPreset {
   name: string;
   description: string;
   revision: number;
+  language: PromptLanguage;
 }
 
 export interface PromptPresetGroup {
   step: PromptStep;
+  language: PromptLanguage;
   default_id: string;
   items: PromptPreset[];
 }
@@ -186,6 +191,8 @@ export interface BackendDramaView {
   status: DramaStatus;
   source_kind: DramaSourceKind;
   genre: string;
+  /** 成片语言：zh / en；存量项目为 zh */
+  language: "zh" | "en";
   style_key: string;
   style_custom: string;
   ratio: DramaRatio;
@@ -228,12 +235,25 @@ export interface BackendDramaView {
 }
 
 export interface BackendDramaStyles {
-  genres: { key: string; name: string }[] | null;
+  genres: { key: string; name: string; name_en?: string | null }[] | null;
   /**
    * 画风清单。preview_url 由后台维护：内置画风是前端静态相对路径（/drama-styles/<key>.webp），
    * 后台上传的是公开预览路由地址（/api/v1/drama-presets/previews/<uuid>.webp）。
    */
-  styles: { key: string; name: string; prompt: string; preview_url?: string | null }[] | null;
+  styles:
+    | {
+        key: string;
+        name: string;
+        /** 英文名：成片语言为 en 时选择器显示它；为空退回 name */
+        name_en?: string | null;
+        prompt: string;
+        /** 英文视觉描述：英文项目注入提示词时用它；为空退回 prompt */
+        prompt_en?: string | null;
+        /** 画风分类 live / 3d / 2d / art；空串表示未分类 */
+        category?: string | null;
+        preview_url?: string | null;
+      }[]
+    | null;
 }
 
 /** 列表项 */
@@ -330,6 +350,8 @@ export interface Drama {
   status: DramaStatus;
   sourceKind: DramaSourceKind;
   genre: string;
+  /** 成片语言：zh / en；存量项目为 zh */
+  language: "zh" | "en";
   styleKey: string;
   styleCustom: string;
   ratio: DramaRatio;
@@ -379,9 +401,21 @@ export interface DramaEta {
 }
 
 export interface DramaStyles {
-  genres: { key: string; name: string }[];
-  /** previewUrl 为空表示这条画风还没有预览图，选择器用渐变占位 */
-  styles: { key: string; name: string; prompt: string; previewUrl: string }[];
+  genres: { key: string; name: string; nameEn: string }[];
+  /**
+   * previewUrl 为空表示这条画风还没有预览图，选择器用渐变占位；
+   * category 为空串表示未分类，只出现在「全部」页签里。
+   */
+  styles: {
+    key: string;
+    name: string;
+    nameEn: string;
+    prompt: string;
+    promptEn: string;
+    /** live / 3d / 2d / art，选择器据此分组 */
+    category: string;
+    previewUrl: string;
+  }[];
 }
 
 /** 分页列表（沿用 OKPage） */
@@ -406,6 +440,8 @@ export interface CreateDramaInput {
   ratio: StartRatio;
   /** 题材 */
   genre?: string;
+  /** 成片语言；省略 = zh */
+  language?: "zh" | "en";
   /** 画风 key */
   styleKey: string;
   /** 自定义画风描述 */
@@ -433,6 +469,8 @@ export interface UpdateDramaInput {
   revision: number;
   title?: string;
   genre?: string;
+  /** 成片语言；只有还没写过剧本时才能改 */
+  language?: "zh" | "en";
   styleKey?: string;
   styleCustom?: string;
   ratio?: DramaRatio;
@@ -687,6 +725,8 @@ export interface SourcePreflight {
   kindGuess: "script" | "novel" | "unknown";
   /** 一句话依据，界面直接显示 */
   kindSignals: string;
+  /** 原文语言，认不出时为 unknown；新建时用作成片语言默认值 */
+  language: "zh" | "en" | "unknown";
   /** 单元种类 */
   unitKind: UnitKind;
   /** 单元目录 */
@@ -723,6 +763,8 @@ export interface SourceEstimateInput {
   episodeSeconds: number;
   /** 文本模型 key，空串 = 默认模型 */
   textModel: string;
+  /** 成片语言：规划提示词按同一语言取正文，估算才和建剧时一致 */
+  language: PromptLanguage;
   planPrompt?: PromptChoice;
 }
 
@@ -750,6 +792,8 @@ export interface MyPrompt {
   id: string;
   /** 环节 */
   step: PromptStep;
+  /** 语言：与成片语言一致的才能选中 */
+  language: PromptLanguage;
   /** 名称，同环节内不重复 */
   name: string;
   /** 各页正文，键是该环节 pages[].key 的子集，缺的页用内置 */
@@ -764,6 +808,8 @@ export interface MyPrompt {
 export interface MyPromptInput {
   /** 环节 */
   step: PromptStep;
+  /** 语言；新建时必填，修改时以原行为准 */
+  language: PromptLanguage;
   /** 名称，≤ 40 字 */
   name: string;
   /** 各页正文 */
@@ -808,6 +854,8 @@ export interface BackendSourcePreflight {
   kind_guess: "script" | "novel" | "unknown";
   /** 一句话依据 */
   kind_signals: string;
+  /** 原文语言，认不出时为 unknown */
+  language: "zh" | "en" | "unknown";
   /** 单元种类 */
   unit_kind: UnitKind;
   /** 单元目录，可能为 null */

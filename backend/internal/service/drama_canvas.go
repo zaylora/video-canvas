@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"video-canvas/internal/agent/canvasgraph"
 	"video-canvas/internal/drama"
@@ -35,6 +36,9 @@ type DramaBreakdownBatch struct {
 	Cost     int
 	Models   map[string]string
 	Params   map[string]map[string]string
+	// Language 是任务冻结的成片语言：写画布前这一步校验必须和上游解析用同一套口径，
+	// 否则英文项目在解析时按 3000 字符放行、到这里又按中文的 500 字拦下。
+	Language string
 }
 
 // DramaCanvasService 提供不依赖 Agent run 的短剧画布写入口，复用公共图差异、CAS 重放和 patch 协议。
@@ -67,8 +71,10 @@ type dramaScope struct {
 // 新增角色直接写成带 character 元数据的节点，只返回本批新增节点。这批已写入过（重放）时什么都不做。
 func (s *DramaCanvasService) ApplyBreakdown(ctx context.Context, userID, dramaID, canvasID, jobID uint64, batch DramaBreakdownBatch) ([]DramaCanvasAsset, error) {
 	// 1. 先校验真实模型结果与选择范围，避免非法输出造成部分写画布或锁集。
-	if err := (drama.BreakdownOutput{Assets: batch.Assets}).Validate(); err != nil {
-		return nil, errcode.ErrDramaOutputInvalid
+	// 这一步是上游已经做过的同一套校验（防批次被改过），语言口径必须一致，报错也要带上原因：
+	// 只说「模型输出无法解析」会让 500/3000 这类口径问题完全看不见。
+	if err := (drama.BreakdownOutput{Assets: batch.Assets}).ValidateLang(batch.Language); err != nil {
+		return nil, errcode.ErrDramaOutputInvalid.WithMsg(strings.TrimPrefix(err.Error(), drama.ErrOutputInvalid.Error()+"："))
 	}
 	selected, err := dramaEpisodeSet(batch.Episodes)
 	if err != nil {

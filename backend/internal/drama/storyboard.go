@@ -8,8 +8,20 @@ import (
 	"unicode/utf8"
 )
 
-// draftMaxChars 与提示词正文的字数上限同口径，超出的创作稿会挤占格式段的上下文。
-const draftMaxChars = 20000
+// draftMaxChars 按语言取创作稿字符上限，超出的创作稿会挤占格式段的上下文。
+// 英文同内容的字符数约为中文的两三倍（一集 2750 字剧本折 550–690 秒，按每秒 12 词折算约 4 万字符），
+// 沿用中文的 2 万会把英文项目卡死在重试上。
+const (
+	draftMaxCharsZH = 20000
+	draftMaxCharsEN = 50000
+)
+
+func draftMaxChars(lang string) int {
+	if lang == LanguageEN {
+		return draftMaxCharsEN
+	}
+	return draftMaxCharsZH
+}
 
 // draftStep 是只输出纯文本创作稿的步骤：分镜、剧本、资产拆解、资产图提示词各有一段创作稿。
 func draftStep(step string) bool {
@@ -21,13 +33,14 @@ func draftStep(step string) bool {
 }
 
 // decodeDraft 校验创作段的纯文本输出：非空、合法 UTF-8、不超过上限；原样返回，不解析结构。
-func decodeDraft(data []byte) (string, error) {
+func decodeDraft(data []byte, lang string) (string, error) {
 	text := string(data)
 	if !nonemptyText(text) {
 		return "", invalidOutput("创作稿不能为空")
 	}
-	if utf8.RuneCountInString(text) > draftMaxChars {
-		return "", fmt.Errorf("%w：%w（创作稿不能超过 %d 字）", ErrDraftTooLong, ErrOutputInvalid, draftMaxChars)
+	limit := draftMaxChars(lang)
+	if utf8.RuneCountInString(text) > limit {
+		return "", fmt.Errorf("%w：%w（创作稿不能超过 %d 字）", ErrDraftTooLong, ErrOutputInvalid, limit)
 	}
 	return text, nil
 }

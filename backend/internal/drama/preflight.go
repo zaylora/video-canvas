@@ -51,7 +51,9 @@ type Issue struct {
 
 // PreflightResult 是无模型调用的来源识别和切分结果。
 type PreflightResult struct {
-	Text        string
+	Text string
+	// Language 是原文语言（zh / en / unknown），只用于给用户提示与默认成片语言，不参与切分。
+	Language    string
 	KindGuess   string
 	KindSignals string
 	UnitKind    string
@@ -61,6 +63,13 @@ type PreflightResult struct {
 
 var episodeMark = regexp.MustCompile(`^第[零〇一二三四五六七八九十百千万两0-9]+集[^\n]*$`)
 var chapterMark = regexp.MustCompile(`^第[零〇一二三四五六七八九十百千万两0-9]+[章节回卷][^\n]*$`)
+
+// chapterMarkEN 认英文小说常见的三种分节行：Chapter/Book/Part + 序号、Prologue/Epilogue、
+// 篇名式标题（THE TALE OF ...）。篇名限制 60 字符，避免把正文里以 The tale of 开头的句子当标题。
+var chapterMarkEN = regexp.MustCompile(`(?i)^(?:(?:chapter|book|part)\s+(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b.*|(?:prologue|epilogue)\b.*|the\s+tale\s+of\s+.{1,60})$`)
+
+// chapterMarkAny 是切分时使用的合并标记：中英两种章节行都能切，互不影响。
+var chapterMarkAny = regexp.MustCompile(`(?i)(?:` + chapterMark.String() + `|` + chapterMarkEN.String() + `)`)
 var sceneHead = regexp.MustCompile(`^(?:[0-9]+[-－.][0-9]+(?:\s|[：:、]).*|场景[：:].*|[内外]景(?:\s|[：:、]).*|(?:日|夜)[\s·/／].*)$`)
 var dialogueLine = regexp.MustCompile(`^[\p{Han}A-Za-z·]{1,16}(?:[（(][^）)\n]{0,30}[）)])?[：:].+`)
 var noiseLine = regexp.MustCompile(`(?i)^(?:(?:https?://|www\.)\S+|(?:求推荐票|求月票|求订阅|求收藏|求打赏|笔趣阁|顶点小说|起点中文网).*|[（(]?(?:本章完|未完待续)[）)]?[。！!]*|作者有话说.*|PS[：:].*)$`)
@@ -92,7 +101,7 @@ func Preflight(source, kind string) PreflightResult {
 	if kind == "" {
 		kind = guess
 	}
-	p := PreflightResult{Text: strings.TrimSpace(strings.Join(clean, "\n")), KindGuess: guess,
+	p := PreflightResult{Text: strings.TrimSpace(strings.Join(clean, "\n")), Language: DetectLanguage(source), KindGuess: guess,
 		KindSignals: fmt.Sprintf("找到 %d 个分集标记、%d 个章节标题、%d 个场次头；对白行占 %d%%", episodes, chapters, scenes, dialogues*100/max(1, total)), Issues: []Issue{}}
 	if removed > 0 {
 		p.Issues = append(p.Issues, Issue{"noise_removed", removed, fmt.Sprintf("清掉 %d 行插入语", removed)})
@@ -104,7 +113,7 @@ func Preflight(source, kind string) PreflightResult {
 	case kind == "script" && scenes >= 3:
 		p.UnitKind, marker = "scene", sceneHead
 	case chapters >= 2:
-		p.UnitKind, marker = "chapter", chapterMark
+		p.UnitKind, marker = "chapter", chapterMarkAny
 	default:
 		p.UnitKind = "chunk"
 	}
@@ -237,7 +246,7 @@ func (s *sourceSignals) observe(line string) {
 	if episodeMark.MatchString(line) {
 		s.episodes++
 	}
-	if chapterMark.MatchString(line) {
+	if chapterMark.MatchString(line) || chapterMarkEN.MatchString(line) {
 		s.chapters++
 	}
 	if sceneHead.MatchString(line) {
@@ -246,7 +255,8 @@ func (s *sourceSignals) observe(line string) {
 	if dialogueLine.MatchString(line) {
 		s.dialogues++
 	}
-	if strings.Contains(line, "“") && strings.Contains(line, "”") {
+	// 成对引号是小说对白的信号：中文用 “”，英文用两个 "。
+	if strings.Contains(line, "“") && strings.Contains(line, "”") || strings.Count(line, `"`) >= 2 {
 		s.quotes++
 	}
 }

@@ -77,8 +77,10 @@ type DramaScriptElement struct {
 	Text        string `gorm:"type:text;not null;default:''"`
 	CharacterID uint64 `gorm:"not null;default:0;index:idx_drama_element_character,priority:2"`
 	Extension   string `gorm:"size:8;not null;default:''"`
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// Language 是这一行的语言代码（zh/en/ja…），空串表示跟随项目语言；只有对白会用到
+	Language  string `gorm:"size:8;not null;default:''"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // TableName 返回元素表表名。
