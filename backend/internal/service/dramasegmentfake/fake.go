@@ -250,6 +250,11 @@ func (r *Repo) Jobs(context.Context, uint64, uint64, bool) ([]model.DramaJob, er
 	return []model.DramaJob{}, nil
 }
 
+// AssetPromptJobs 片段测试不涉及提示词补写。
+func (r *Repo) AssetPromptJobs(context.Context, uint64, uint64) ([]model.DramaJob, error) {
+	return []model.DramaJob{}, nil
+}
+
 // Adapter 模拟文本模型转写：返回预设的 Out / Err；Gate 非空时阻塞到被关闭，用来测并发。
 type Adapter struct {
 	Out     string

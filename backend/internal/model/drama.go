@@ -261,12 +261,14 @@ type DramaEpisodeSummary struct {
 	SegmentSeconds   int    `json:"segment_seconds"`
 	DoneSegmentCount int    `json:"done_segment_count"`
 	// DoneBoardCount 有采用且未过期故事板的片段数
-	DoneBoardCount int        `json:"done_board_count"`
-	Locked         bool       `json:"locked"`
-	Revision       int64      `json:"revision"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	Final          *AssetView `json:"final"`
-	FinalStale     bool       `json:"final_stale"`
+	DoneBoardCount int  `json:"done_board_count"`
+	Locked         bool `json:"locked"`
+	// AssetPromptsPending 资产卡已写入但提示词没写完（拆解第二步失败）；据此给用户补写入口
+	AssetPromptsPending bool       `json:"asset_prompts_pending"`
+	Revision            int64      `json:"revision"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+	Final               *AssetView `json:"final"`
+	FinalStale          bool       `json:"final_stale"`
 	// FinalSpec 成片导出时用的规格；旧成片没有记录为 null
 	FinalSpec *DramaExportSpec `json:"final_spec"`
 }

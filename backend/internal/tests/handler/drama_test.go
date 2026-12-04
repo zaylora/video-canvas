@@ -82,6 +82,16 @@ func (r *httpDramaRepo) Jobs(_ context.Context, userID, dramaID uint64, active b
 	return rows, nil
 }
 
+func (r *httpDramaRepo) AssetPromptJobs(_ context.Context, userID, dramaID uint64) ([]model.DramaJob, error) {
+	rows := []model.DramaJob{}
+	for _, j := range r.jobs {
+		if j.UserID == userID && j.DramaID == dramaID && j.Step == "asset_prompts" && (j.Status == "failed" || j.Status == "succeeded") {
+			rows = append(rows, j)
+		}
+	}
+	return rows, nil
+}
+
 func httpDramaRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	repo := &httpDramaRepo{project: &model.DramaProject{BaseModel: model.BaseModel{ID: 7}, UserID: 1, Title: "母亲", CanvasID: 9, StyleKey: "real_city_film", Ratio: "9:16", Revision: 1}, episode: &model.DramaEpisode{BaseModel: model.BaseModel{ID: 10}, UserID: 1, DramaID: 7, No: 1, Title: "归来", ScriptMD: "正文", ScriptStatus: "ready", Revision: 1}, credit: model.UserCredit{UserID: 1, Balance: 100}}

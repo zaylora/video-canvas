@@ -21,6 +21,7 @@ import { isBoardNode } from "@/utils/drama/board";
 import { busyReason } from "@/utils/drama/jobs";
 import { dramaAssetTypeOf, referenceWarning } from "@/utils/drama/segment-assets";
 
+import { AssetPromptsRecovery } from "./asset-prompts-recovery";
 import { AssetsUiContext, type AssetsUi } from "./assets-ui";
 import { AssetsOverlay } from "./assets-overlay";
 import { BreakdownProgress } from "./breakdown-progress";
@@ -321,6 +322,7 @@ export function AssetsArea({
         >
           资产拆解
         </Button>
+        <AssetPromptsRecovery ep={ep} />
       </div>
       <div className="relative min-h-0 flex-1">
         {/* 绝对定位铺满：编辑器的 h-full 才有确定的高度可依 */}

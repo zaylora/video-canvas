@@ -269,6 +269,17 @@ func (r *DramaRepository) Jobs(ctx context.Context, userID, id uint64, active bo
 	return rows, err
 }
 
+// AssetPromptJobs 只取派生「提示词待补」需要的列：历史任务的配置快照和输出可能很大，不跟着读。
+func (r *DramaRepository) AssetPromptJobs(ctx context.Context, userID, dramaID uint64) ([]model.DramaJob, error) {
+	var rows []model.DramaJob
+	err := r.db.WithContext(ctx).
+		Select("id", "step", "status", "episodes").
+		Where("user_id = ? AND drama_id = ? AND step = ? AND status IN ?", userID, dramaID, "asset_prompts", []string{"failed", "succeeded"}).
+		Order("id").
+		Find(&rows).Error
+	return rows, err
+}
+
 // Job 按用户项目读取任务；不存在返回ErrNotFound。
 func (r *DramaRepository) Job(ctx context.Context, userID, dramaID, id uint64, lock bool) (*model.DramaJob, error) {
 	q := r.db.WithContext(ctx)

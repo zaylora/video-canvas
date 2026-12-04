@@ -119,6 +119,8 @@ export interface BackendEpisodeSummary {
   synopsis: string;
   script_status: ScriptStatus;
   locked: boolean;
+  /** 资产卡已写入但提示词没写完；老后端没有按 false 处理 */
+  asset_prompts_pending?: boolean;
   revision: number;
   updated_at: string;
   /** 二期字段（契约 §9.1）；后端还没带时按空处理 */
@@ -258,6 +260,8 @@ export interface EpisodeSummary {
   scriptStatus: ScriptStatus;
   /** 已拆解资产，剧本只读 */
   locked: boolean;
+  /** 拆解第二步失败：资产卡在、提示词待补；由此提供补写入口 */
+  assetPromptsPending: boolean;
   revision: number;
   updatedAt: string;
   /** 分镜脚本状态 */

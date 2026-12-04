@@ -33,6 +33,9 @@ type DramaRepo interface {
 	Episodes(context.Context, uint64, uint64) ([]model.DramaEpisode, error)
 	// Jobs 返回项目全部或活动任务。
 	Jobs(context.Context, uint64, uint64, bool) ([]model.DramaJob, error)
+	// AssetPromptJobs 只返回写资产提示词的成功/失败任务，用于派生「提示词待补」，
+	// 不读配置快照和任务输出这些大字段。
+	AssetPromptJobs(context.Context, uint64, uint64) ([]model.DramaJob, error)
 	// Job 按用户项目读取任务。
 	Job(context.Context, uint64, uint64, uint64, bool) (*model.DramaJob, error)
 }
@@ -246,6 +249,12 @@ func (s *DramaService) Get(ctx context.Context, userID, id uint64) (*model.Drama
 	if err != nil {
 		return nil, err
 	}
+	// 提示词是否补上要看历史失败记录：只查这一步的轻量字段，别把历史任务的快照一起读出来。
+	promptJobs, err := s.repo.AssetPromptJobs(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+	pending := assetPromptsPending(promptJobs)
 	settings, err := s.promptViews(ctx, p)
 	if err != nil {
 		return nil, err
@@ -262,6 +271,7 @@ func (s *DramaService) Get(ctx context.Context, userID, id uint64) (*model.Drama
 		if err != nil {
 			return nil, err
 		}
+		summary.AssetPromptsPending = e.LockedAt != nil && pending[e.No]
 		v.Episodes = append(v.Episodes, summary.DramaEpisodeSummary)
 	}
 	for _, j := range jobs {
@@ -526,6 +536,35 @@ func checkDramaStyleKept(key, custom string) error {
 		return nil
 	}
 	return errcode.ErrInvalidParams.WithMsg("画风不存在")
+}
+
+// assetPromptsPending 派生「资产卡已写入、提示词没补上」的集号：提示词任务失败且没有成功补写记录。
+// 排队中的不算失败；已经补写成功的不报待补，避免旧失败记录一直挂着入口。
+func assetPromptsPending(jobs []model.DramaJob) map[int]bool {
+	failed := make(map[int]bool)
+	done := make(map[int]bool)
+	for _, j := range jobs {
+		if j.Step != "asset_prompts" {
+			continue
+		}
+		switch j.Status {
+		case "failed":
+			for _, no := range j.Episodes {
+				failed[no] = true
+			}
+		case "succeeded":
+			for _, no := range j.Episodes {
+				done[no] = true
+			}
+		}
+	}
+	out := make(map[int]bool, len(failed))
+	for no := range failed {
+		if !done[no] {
+			out[no] = true
+		}
+	}
+	return out
 }
 
 // episodeView 映射集状态，正文只在单集接口返回。

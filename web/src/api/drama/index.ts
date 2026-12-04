@@ -70,6 +70,7 @@ export const mapEpisodeSummary = (raw: BackendEpisodeSummary): EpisodeSummary =>
   synopsis: raw.synopsis ?? "",
   scriptStatus: raw.script_status,
   locked: raw.locked,
+  assetPromptsPending: raw.asset_prompts_pending ?? false,
   revision: raw.revision,
   updatedAt: raw.updated_at,
   storyboardStatus: raw.storyboard_status ?? "empty",

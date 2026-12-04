@@ -118,6 +118,11 @@ describe("api/drama：片段 mapper（契约 §9）", () => {
       segmentCount: 0,
       segmentSeconds: 0,
       doneSegmentCount: 0,
+      // 老后端不带这个字段：按「没有待补」处理，不显示补写入口
+      assetPromptsPending: false,
+    });
+    expect(mapEpisodeSummary({ ...base, asset_prompts_pending: true })).toMatchObject({
+      assetPromptsPending: true,
     });
     expect(
       mapEpisodeSummary({

@@ -60,6 +60,11 @@ func (l lockedDramaMemory) Jobs(ctx context.Context, userID, id uint64, active b
 	defer l.mu.Unlock()
 	return l.dramaMemory.Jobs(ctx, userID, id, active)
 }
+func (l lockedDramaMemory) AssetPromptJobs(ctx context.Context, userID, id uint64) ([]model.DramaJob, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.dramaMemory.AssetPromptJobs(ctx, userID, id)
+}
 func (l lockedDramaMemory) Project(ctx context.Context, userID, id uint64, forUpdate bool) (*model.DramaProject, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -265,6 +270,18 @@ func (r *dramaMemory) Jobs(_ context.Context, userID, id uint64, active bool) ([
 	out := []model.DramaJob{}
 	for _, j := range r.jobs {
 		if !active || j.Status == "queued" || j.Status == "running" {
+			out = append(out, j)
+		}
+	}
+	return out, nil
+}
+func (r *dramaMemory) AssetPromptJobs(_ context.Context, userID, id uint64) ([]model.DramaJob, error) {
+	if userID != r.project.UserID || id != r.project.ID {
+		return nil, repository.ErrNotFound
+	}
+	out := []model.DramaJob{}
+	for _, j := range r.jobs {
+		if j.Step == "asset_prompts" && (j.Status == "failed" || j.Status == "succeeded") {
 			out = append(out, j)
 		}
 	}
