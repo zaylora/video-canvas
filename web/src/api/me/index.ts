@@ -1,5 +1,6 @@
 import type { LoginResponse } from "@/api/auth";
 import { mapCreditUsage } from "@/api/project-credit-usage";
+import type { StorageUsage } from "@/api/storage-usage";
 import service from "@/utils/requests/service";
 import type {
   ActivityDto,
@@ -109,6 +110,23 @@ export const buildAvatarForm = (file: Blob, fileName: string) => {
  * @returns 当前用户资料
  */
 export const getMe = async () => mapMe(await service.get<BackendMeDto>("/me"));
+
+export const getMeStorageUsage = async () => {
+  const usage = await service.get<StorageUsage | null>("/me/storage");
+  if (
+    !usage ||
+    typeof usage.used_bytes !== "string" ||
+    !/^\d+$/.test(usage.used_bytes) ||
+    !Number.isSafeInteger(usage.asset_count) ||
+    !Number.isSafeInteger(usage.unknown_size_count) ||
+    usage.asset_count < 0 ||
+    usage.unknown_size_count < 0 ||
+    usage.unknown_size_count > usage.asset_count
+  ) {
+    return null;
+  }
+  return usage;
+};
 
 /**
  * 修改昵称；空串表示清空，展示回落到用户名

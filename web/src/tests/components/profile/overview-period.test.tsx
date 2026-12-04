@@ -57,6 +57,9 @@ test("格子联动常驻明细，两种清除方式恢复周期，换周期清�
   instance.defaults.adapter = async (config) => {
     let data: unknown = {};
     if (config.url === "/credits") data = { available: 600, frozen: 0 };
+    if (config.url === "/me/storage") {
+      data = { used_bytes: "1536", asset_count: 2, unknown_size_count: 1 };
+    }
     const window = config.params?.period === "today" ? summary : daily;
     if (config.url === "/me/period-summary") data = window;
     if (config.url === "/me/period-usage") {
@@ -107,6 +110,9 @@ test("格子联动常驻明细，两种清除方式恢复周期，换周期清�
   const clear = () =>
     [...usage().querySelectorAll("button")].find((item) => item.textContent === "返回整个周期");
   try {
+    const storage = container.querySelector('section[aria-label="存储用量"]');
+    expect(storage?.textContent).toContain("1.5 KiB");
+    expect(storage?.textContent).toContain("1 件大小未知");
     expect(usage().textContent).toContain("周期模型");
     expect(usageTotal()).toBe("550 积分");
     expect(cell().getAttribute("aria-label")).toContain("已结算 500 积分");

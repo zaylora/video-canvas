@@ -184,6 +184,7 @@ func TestUserRepository_ListAdmin(t *testing.T) {
 	four := 4
 	db.Model(&model.User{}).Where("id = ?", c.ID).Update("max_active_tasks", &four)
 	db.Create(&model.UserCredit{UserID: a.ID, Balance: 50, Frozen: 8})
+	insertUsageAsset(t, db, model.Asset{UserID: a.ID, StorageID: 1, StorageKey: "alice-registered", ByteSize: 4196})
 	// alice 有 2 个进行中任务、1 个已完成任务、1 个试跑任务（不计入）
 	for _, st := range []string{model.TaskRunning, model.TaskPending, model.TaskSucceeded} {
 		mkTask(t, db, model.GenerationTask{UserID: a.ID, Kind: "video", ModelKey: "m", Provider: "p", Status: st, Credits: 4, NextPollAt: time.Now(), DeadlineAt: time.Now()})
@@ -201,6 +202,9 @@ func TestUserRepository_ListAdmin(t *testing.T) {
 		ra := rows[2]
 		if ra.Balance != 50 || ra.Frozen != 8 || !ra.HasCreditAccount || ra.ActiveTasks != 2 {
 			t.Fatalf("alice 视图不对：%+v", ra)
+		}
+		if ra.StorageUsage != (model.StorageUsage{UsedBytes: 4196, AssetCount: 1}) || rows[0].StorageUsage != (model.StorageUsage{}) {
+			t.Fatalf("列表用量：%+v", rows)
 		}
 		if rows[0].HasCreditAccount || rows[0].Balance != 0 || rows[0].MaxActiveTasks == nil || *rows[0].MaxActiveTasks != 4 {
 			t.Fatalf("carol 视图不对：%+v", rows[0])

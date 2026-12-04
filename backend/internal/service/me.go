@@ -18,6 +18,7 @@ import (
 
 // MeRepo 是个人中心的数据访问接口（真实实现是 repository.UserRepository）。
 type MeRepo interface {
+	StorageUsage(ctx context.Context, userID uint64) (model.StorageUsage, error)
 	// GetByID 按 id 查询用户，不存在返回 repository.ErrNotFound。
 	GetByID(ctx context.Context, id uint64) (*model.User, error)
 	// Update 按 id 更新指定字段（昵称、头像），用户不存在返回 repository.ErrNotFound。
@@ -90,6 +91,11 @@ func NewMeService(deps MeDeps) *MeService {
 		deps.Now = time.Now
 	}
 	return &MeService{MeDeps: deps}
+}
+
+// StorageUsage 返回当前用户登记的素材用量。
+func (s *MeService) StorageUsage(ctx context.Context, userID uint64) (model.StorageUsage, error) {
+	return s.Repo.StorageUsage(ctx, userID)
 }
 
 // maxNicknameRunes 是昵称的最大字符数（按 rune 计，库里列宽 64）。

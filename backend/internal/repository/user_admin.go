@@ -173,6 +173,17 @@ func (r *UserRepository) ListAdmin(ctx context.Context, f UserListFilter) ([]mod
 	if err != nil {
 		return nil, 0, err
 	}
+	ids := make([]uint64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	usage, err := assetUsageBy(r.db.WithContext(ctx), "user_id", ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	for index := range rows {
+		rows[index].StorageUsage = usage[rows[index].ID]
+	}
 	return rows, total, nil
 }
 

@@ -1,3 +1,5 @@
+import type { StorageUsage } from "@/api/storage-usage";
+
 /**
  * 存储配置管理接口的类型，契约见 docs/design/存储配置设计/存储配置设计.md 第 8.3 节。
  * 与 admin-ai 一样直接沿用后端 snake_case 字段与数字 id，不做映射。
@@ -72,6 +74,7 @@ export interface StorageView {
   is_default: boolean;
   /** 已有多少素材存放在这套存储里 */
   asset_count: number;
+  storage_usage?: StorageUsage;
   /** 已有素材引用：定位字段不可修改 */
   locked: boolean;
   /** 最近一次连接测试；没测过为 null */

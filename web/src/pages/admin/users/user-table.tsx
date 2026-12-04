@@ -15,6 +15,7 @@ import { ReasonTooltip } from "@/components/admin-ui/reason-tooltip";
 import { RowHint } from "@/components/admin-ui/row-icon-action";
 import { StatusLabel } from "@/components/admin-ui/status-dot";
 import { Tag } from "@/components/admin-ui/tag";
+import { StorageUsageValue } from "@/components/storage-usage-value";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -176,6 +177,9 @@ function UserTable({
             <TableHead className="bg-muted/40 text-muted-foreground w-[120px] text-right text-xs">
               可用积分
             </TableHead>
+            <TableHead className="bg-muted/40 text-muted-foreground text-right text-xs">
+              素材用量
+            </TableHead>
             <TableHead className={cn("bg-muted/40 text-muted-foreground w-28 text-xs", WIDE_ONLY)}>
               并发
             </TableHead>
@@ -239,6 +243,9 @@ function SkeletonRows() {
       </TableCell>
       <TableCell>
         <Skeleton className="ml-auto h-4 w-10" />
+      </TableCell>
+      <TableCell>
+        <Skeleton className="ml-auto h-4 w-14" />
       </TableCell>
       <TableCell className={WIDE_ONLY}>
         <Skeleton className="h-4 w-14" />
@@ -356,6 +363,9 @@ function UserRow({
           open={creditOpen}
           onOpenChange={setCreditOpen}
         />
+      </TableCell>
+      <TableCell className="text-right">
+        <StorageUsageValue usage={user.storage_usage} />
       </TableCell>
       <TableCell className={WIDE_ONLY}>
         <div className="flex items-center gap-2">

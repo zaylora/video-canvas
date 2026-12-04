@@ -15,6 +15,7 @@ import { useCreditsStore } from "@/store/credits";
 import { successRate } from "@/utils/profile/profile-rules";
 
 import { PeriodUsageBreakdown } from "./period-usage";
+import { StorageUsageCard } from "./storage-usage-card";
 
 /** 加载中旧内容变淡的过渡：只动 opacity */
 const DIM_TRANSITION = { transition: `opacity ${ms(DURATION.base)} ${EASE_OUT_CSS}` };
@@ -363,6 +364,7 @@ export function OverviewTab() {
   return (
     <div className="grid min-w-0 gap-3">
       <StatCards />
+      <StorageUsageCard />
       <ActivityCard />
     </div>
   );

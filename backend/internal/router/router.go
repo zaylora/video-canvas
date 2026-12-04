@@ -152,6 +152,7 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		me.DELETE("/avatar", h.Me.DeleteAvatar)
 		me.PUT("/password", h.Me.ChangePassword)
 		me.GET("/stats", h.Me.Stats)
+		me.GET("/storage", h.Me.StorageUsage)
 		me.GET("/activity", h.Me.Activity) // ?tz=Asia/Shanghai&year=2026
 		me.GET("/period-summary", h.Me.PeriodSummary)
 		me.GET("/period-usage", h.Me.PeriodUsage)

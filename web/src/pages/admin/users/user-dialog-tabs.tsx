@@ -29,6 +29,7 @@ import {
 } from "@/components/admin-ui/description-list";
 import { Segmented, SegmentedItem } from "@/components/admin-ui/segmented";
 import { Tag } from "@/components/admin-ui/tag";
+import { StorageUsageValue } from "@/components/storage-usage-value";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -437,6 +438,12 @@ function OverviewTab({
         <DescriptionItem>
           <DescriptionTerm>近 7 天生成</DescriptionTerm>
           <DescriptionDetails className="tabular-nums">{detail.tasks_last_7d}</DescriptionDetails>
+        </DescriptionItem>
+        <DescriptionItem>
+          <DescriptionTerm>登记素材用量</DescriptionTerm>
+          <DescriptionDetails>
+            <StorageUsageValue usage={detail.storage_usage} />
+          </DescriptionDetails>
         </DescriptionItem>
         <DescriptionItem>
           <DescriptionTerm>并发上限</DescriptionTerm>

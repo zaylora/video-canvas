@@ -1,3 +1,5 @@
+import type { StorageUsage } from "@/api/storage-usage";
+
 /** 用户角色：user 普通用户，admin 运营，super_admin 运维 */
 export type UserRole = "user" | "admin" | "super_admin";
 
@@ -34,6 +36,7 @@ export interface UserListItem {
   last_login_at: string | null;
   /** 注册时间（ISO） */
   created_at: string;
+  storage_usage?: StorageUsage;
 }
 
 /** 管理员对账号的最近操作（来自审计日志，详情里最多 3 条） */

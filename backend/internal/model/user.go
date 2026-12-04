@@ -69,18 +69,19 @@ type LoginView struct {
 // AdminUserRow 是后台用户列表一行的查询结果（用户 + 积分账户 + 进行中任务数），由 repository 联表查出。
 // 有效并发上限依赖全局设置，由 service 算出后再组装成 AdminUserListItem。
 type AdminUserRow struct {
-	ID               uint64     `json:"id"`
-	Username         string     `json:"username"`
-	Email            string     `json:"email"`
-	Role             string     `json:"role"`
-	Status           string     `json:"status"`
-	Balance          int        `json:"balance"`
-	Frozen           int        `json:"frozen"`
-	HasCreditAccount bool       `json:"has_credit_account"`
-	MaxActiveTasks   *int       `json:"max_active_tasks"`
-	ActiveTasks      int        `json:"active_tasks"`
-	LastLoginAt      *time.Time `json:"last_login_at"`
-	CreatedAt        time.Time  `json:"created_at"`
+	ID               uint64       `json:"id"`
+	Username         string       `json:"username"`
+	Email            string       `json:"email"`
+	Role             string       `json:"role"`
+	Status           string       `json:"status"`
+	Balance          int          `json:"balance"`
+	Frozen           int          `json:"frozen"`
+	HasCreditAccount bool         `json:"has_credit_account"`
+	MaxActiveTasks   *int         `json:"max_active_tasks"`
+	ActiveTasks      int          `json:"active_tasks"`
+	LastLoginAt      *time.Time   `json:"last_login_at"`
+	CreatedAt        time.Time    `json:"created_at"`
+	StorageUsage     StorageUsage `json:"storage_usage" gorm:"-"`
 }
 
 // AdminUserListItem 是 GET /admin/users 列表项（契约 §3 UserListItem）。

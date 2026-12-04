@@ -43,6 +43,10 @@ type fakeMeRepo struct {
 	lastCountType []string
 }
 
+func (r *fakeMeRepo) StorageUsage(_ context.Context, _ uint64) (model.StorageUsage, error) {
+	return model.StorageUsage{}, nil
+}
+
 func newFakeMeRepo() *fakeMeRepo {
 	return &fakeMeRepo{users: map[uint64]*model.User{}, errs: map[string]error{}}
 }

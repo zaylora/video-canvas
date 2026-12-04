@@ -153,6 +153,10 @@ func (r *storCfgRepo) AssetCounts(ctx context.Context) (map[uint64]int64, error)
 	return r.assets, nil
 }
 
+func (r *storCfgRepo) AssetUsages(_ context.Context, ids []uint64) (map[uint64]model.StorageUsage, error) {
+	return nil, nil
+}
+
 func (r *storCfgRepo) CountRefs(ctx context.Context, id uint64, now time.Time) (int64, int64, error) {
 	if _, ok := r.rows[id]; !ok {
 		return 0, 0, repository.ErrNotFound

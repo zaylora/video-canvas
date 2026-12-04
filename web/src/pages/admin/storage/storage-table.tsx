@@ -7,6 +7,7 @@ import { EmptyState, EmptyStateActions, EmptyStateTitle } from "@/components/adm
 import { TableSkeletonRows } from "@/components/admin-ui/table-skeleton-rows";
 import { ReasonTooltip } from "@/components/admin-ui/reason-tooltip";
 import { Tag } from "@/components/admin-ui/tag";
+import { StorageUsageValue } from "@/components/storage-usage-value";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -105,13 +106,14 @@ export function StorageTable({
             <TableHead>访问方式</TableHead>
             <TableHead>直传</TableHead>
             <TableHead className="text-right">素材数</TableHead>
+            <TableHead className="text-right">登记素材用量</TableHead>
             <TableHead>连通状态</TableHead>
             <TableHead>图片处理</TableHead>
             {canWrite && <TableHead className="px-4 text-right">操作</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {loading && <TableSkeletonRows columns={canWrite ? 9 : 8} />}
+          {loading && <TableSkeletonRows columns={canWrite ? 10 : 9} />}
           {storages.map((storage) => (
             <StorageRow
               key={storage.id}
@@ -208,6 +210,9 @@ function StorageRow({
       </TableCell>
       <TableCell className="py-3 text-right font-mono tabular-nums">
         {formatCount(storage.asset_count)}
+      </TableCell>
+      <TableCell className="py-3 text-right">
+        <StorageUsageValue usage={storage.storage_usage} />
       </TableCell>
       <TableCell className="py-3">
         <StorageStatus storage={storage} />
