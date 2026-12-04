@@ -205,3 +205,42 @@ func TestValidateAdaptVoiceOnlyRef(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 镜头切点时间在两种写法里都由校验退回：漏写时视频照样切镜，但切在哪里不受控制（规则细节见 h3format.CheckShotTimes 的测试）。
+func TestValidateAdaptH3ShotTimes(t *testing.T) {
+	text := drama.AdaptInput{Source: adaptSource, Seconds: 9, Mode: drama.AdaptModeText}
+	ref := drama.AdaptInput{Source: adaptSource, Seconds: 9}
+	h3 := "integrated_multimodal_description: [Shot 1] @[垂钓台](n_scene), @[林阳](n_lin) presses the stele. [Shot 2] At 00:05.000, the camera cuts to @[刘峰](n_liu).\n\noverall_soundscape: hum.\n\nnon_diegetic_music: N/A"
+	for _, tc := range []struct {
+		name string
+		in   drama.AdaptInput
+		out  string
+	}{
+		{"文生漏写切点", text, strings.Replace(h3, "[Shot 2] At 00:05.000, the camera cuts", "[Shot 2] The camera cuts", 1)},
+		{"全参考漏写切点", ref, strings.Replace(h3Reference, "[Shot 2] At 00:05.000, the shot cuts", "[Shot 2] The shot cuts", 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := drama.ValidateAdapt("h3", tc.in, tc.out); err == nil {
+				t.Fatal("漏写切点时间应退回重写")
+			}
+		})
+	}
+}
+
+// 代码只校验提示词「校验规则」里写了的条目：切点时间这一条要出现在 adapt_h3.md 的校验规则里，模型重写时知道要满足什么。
+func TestAdaptH3RulesListShotTimes(t *testing.T) {
+	prompt, err := drama.AdaptPrompt("h3", drama.AdaptInput{Source: adaptSource, Seconds: 9, Ratio: "9:16", Style: "真人都市电影"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := strings.Index(prompt, "## 校验规则")
+	if at < 0 {
+		t.Fatal("提示词缺少校验规则一节")
+	}
+	rules := prompt[at:]
+	for _, word := range []string{"[Shot 2]", "At MM:SS.mmm", "严格递增"} {
+		if !strings.Contains(rules, word) {
+			t.Fatalf("校验规则缺少切点时间这一条（%s）", word)
+		}
+	}
+}

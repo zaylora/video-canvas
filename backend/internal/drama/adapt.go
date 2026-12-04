@@ -132,7 +132,8 @@ func PromptAssets(prompt string) []AdaptAsset {
 var h3MediaLabel = regexp.MustCompile(`<(Picture|Video|Audio) \d+>`)
 
 // ValidateAdapt 检查转写稿：非空；原稿的每个引用至少保留一次、不出现原稿没有的引用（参考图靠引用挂载，丢了或编了都会错）；
-// H3 按写法检查结构（见 validateH3Reference / validateH3Text）；时间轴不超过片段时长。返回的错误会作为 validation_error 交给模型重写一次。
+// H3 按写法检查结构（见 validateH3Reference / validateH3Text）和镜头切点时间（h3format.CheckShotTimes）；时间轴不超过片段时长。
+// 每一项都对应 adapt_h3.md「校验规则」里的条目，新增校验时两边一起改。返回的错误会作为 validation_error 交给模型重写一次。
 func ValidateAdapt(format string, in AdaptInput, adapted string) error {
 	if !nonemptyText(adapted) {
 		return invalidOutput("prompt 不能为空")
@@ -160,6 +161,9 @@ func ValidateAdapt(format string, in AdaptInput, adapted string) error {
 		}
 		if err := check(adapted); err != nil {
 			return err
+		}
+		if err := h3format.CheckShotTimes(adapted, in.Seconds); err != nil {
+			return invalidOutput(err.Error())
 		}
 	}
 	if end, over := timelineOverrun(adapted, in.Seconds); over {

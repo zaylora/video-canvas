@@ -1,5 +1,6 @@
 // Package h3format 是 MiniMax H3 提示词在官方指南里的结构要求：全参考写法（Ref2VA）的段落结构——六个段名、
-// 顺序和按段取正文（sections.go），以及两种写法的结构校验（rules.go：全参考的 <Subject N> 定义与 summary 任务类型、文生的三个字段）。
+// 顺序和按段取正文（sections.go）；两种写法的结构校验（rules.go：全参考的 <Subject N> 定义与 summary 任务类型、文生的三个字段）；
+// 两种写法共用的镜头头与切点时间（shots.go）。
 // 依据官方 h3-prompt-writing 指南（MiniMax-AI/MiniMax-H3 skills/h3-prompt-writing/references/ref-en.txt）。
 // 参考来源怎么写（素材编号、资产引用）是调用方自己的约定，不放在这里。
 // 营销出片和短剧片场的 H3 转写共用。

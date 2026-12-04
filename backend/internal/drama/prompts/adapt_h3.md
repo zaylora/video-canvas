@@ -108,4 +108,4 @@ integrated_multimodal_description 是主体：`[Shot 1]` 开头先写整体画�
 2. 原稿里的每个资产引用都要保留，不能出现原稿没有的引用。
 3. mode 为 reference：六段齐全且按顺序；不出现 `<Picture N>`、`<Video N>`、`<Audio N>`；引用只写在 subject_definitions（只有声音的引用也可以写在 retention_analysis），每个引用都在 subject_definitions 里出现；`<Subject N>` 从 1 起连续编号，并都在 subject_definitions 的行首定义；summary 以 `[reference generation` 开头。
 4. mode 为 text：三个字段名 integrated_multimodal_description、overall_soundscape、non_diegetic_music 都要出现，不出现 `<Subject N>`、`<Picture N>` 等参考标签。
-5. 时间轴终点与切点不超过seconds。
+5. 镜头从 `[Shot 1]` 起连续编号；`[Shot 1]` 不写时间，从 `[Shot 2]` 起每镜以 `[Shot N] At MM:SS.mmm,` 开头，切点严格递增且小于seconds；时间轴终点不超过seconds。
