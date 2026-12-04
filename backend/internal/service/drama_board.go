@@ -214,7 +214,7 @@ func (s *DramaSegmentService) publishBoardPatch(ctx context.Context, userID, can
 }
 
 // onBoardTaskChanged 图片任务结束时，把结果写回短剧画布上绑着这个任务的故事板节点；
-// 不是短剧画布、或画布上没有绑着它的故事板节点（普通图片节点由编辑器自己回写）时什么都不做。
+// 不是短剧画布、或画布上没有绑着它的故事板节点（其他节点由 CanvasNodeBackfill 写回）时什么都不做。
 func (s *DramaSegmentService) onBoardTaskChanged(ctx context.Context, task *model.GenerationTask) error {
 	if s.canvas == nil || task.Kind != model.KindImage || !model.IsTerminalStatus(task.Status) {
 		return nil

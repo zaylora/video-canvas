@@ -22,6 +22,16 @@ type SegmentVideo struct {
 	ActiveOutput             map[string]any
 }
 
+// IsSegmentVideoNode 判断是不是片段自己的视频节点（id 为 video_{片段 id}），它的结果由片段服务按任务表投影。
+// 复制出来的节点 id 不同，独立编辑。规则同前端 utils/drama/segment-video.ts 的 boundSegmentVideo。
+func IsSegmentVideoNode(n Node) bool {
+	d := n.Data()
+	meta, _ := d["drama"].(map[string]any)
+	video, _ := meta["video"].(map[string]any)
+	segment := str(video["segmentId"])
+	return str(d["kind"]) == KindVideo && segment != "" && n.ID() == "video_"+segment
+}
+
 // SyncSegmentVideos 更新普通视频节点，只修改片段拥有的结果字段。only 非空表示单段通知。
 func SyncSegmentVideos(g *Graph, videos []SegmentVideo, only string) *Result {
 	work := g.Clone()

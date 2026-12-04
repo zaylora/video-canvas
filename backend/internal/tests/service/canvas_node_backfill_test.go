@@ -177,19 +177,89 @@ func TestBackfillNodeFailureAndCancel(t *testing.T) {
 	}
 }
 
-// 短剧画布由片段服务写回，这里必须让路，否则同一节点会被写两遍。
-func TestBackfillNodeSkipsDramaCanvas(t *testing.T) {
-	repo := newRepoWithNode()
-	dramaID := uint64(9)
-	repo.dramaID = &dramaID
-	bf := NewCanvasNodeBackfill(repo, nil)
+// repoWithDramaNode 造一张只有节点 n1 的画布；dramaCanvas 为真时是短剧画布。
+func repoWithDramaNode(dramaCanvas bool, node string) *fakeCanvasNodeRepo {
+	repo := &fakeCanvasNodeRepo{revision: 1, payload: []byte(`{"nodes":[` + node + `],"edges":[]}`)}
+	if dramaCanvas {
+		dramaID := uint64(9)
+		repo.dramaID = &dramaID
+	}
+	return repo
+}
+
+// 短剧画布上的资产节点（角色 / 场景 / 道具）没有专门的写回方，由这里写：
+// 无界面提交（Agent、命令行、MCP）或出图途中关掉页面，结果照样落到节点上。
+func TestBackfillNodeWritesDramaAssetNodes(t *testing.T) {
+	cases := map[string]string{
+		"场景": `{"id":"n1","data":{"kind":"image","label":"祠堂","drama":{"type":"scene","name":"祠堂"}}}`,
+		"道具": `{"id":"n1","data":{"kind":"image","label":"玉佩","drama":{"type":"prop","name":"玉佩"}}}`,
+		"角色": `{"id":"n1","data":{"kind":"character","label":"林晚","drama":{"type":"character","name":"林晚"}}}`,
+	}
+	for name, node := range cases {
+		t.Run(name, func(t *testing.T) {
+			repo := repoWithDramaNode(true, node)
+			task, _ := imageTask(model.TaskSucceeded)
+
+			if err := NewCanvasNodeBackfill(repo, nil).BackfillNode(context.Background(), task, imageOutputs()); err != nil {
+				t.Fatalf("回写报错: %v", err)
+			}
+			d := nodeOf(t, repo.payload, "n1")
+			if repo.writes != 1 || d["assetId"] != "933" || d["status"] != "done" || d["taskId"] != "42" {
+				t.Fatalf("资产节点应写回产物，写了 %d 次，节点 %v", repo.writes, d)
+			}
+		})
+	}
+}
+
+// 短剧画布上由片段服务写回的节点，这里必须让路，否则同一节点会被两边按不同规则写两遍：
+// 故事板节点（data.drama.board）由 onBoardTaskChanged 写，片段视频节点（video_{片段 id}）由 SyncVideoCanvas 投影。
+func TestBackfillNodeSkipsDramaOwnedNodes(t *testing.T) {
+	cases := map[string]string{
+		"故事板":  `{"id":"n1","data":{"kind":"image","drama":{"board":{"segmentId":"S1"}}}}`,
+		"片段视频": `{"id":"video_S1","data":{"kind":"video","drama":{"video":{"segmentId":"S1"}}}}`,
+	}
+	for name, node := range cases {
+		t.Run(name, func(t *testing.T) {
+			repo := repoWithDramaNode(true, node)
+			task, _ := imageTask(model.TaskSucceeded)
+			if name == "片段视频" {
+				task.NodeID, task.Kind = "video_S1", model.KindVideo
+			}
+
+			if err := NewCanvasNodeBackfill(repo, nil).BackfillNode(context.Background(), task, imageOutputs()); err != nil {
+				t.Fatalf("回写报错: %v", err)
+			}
+			if repo.writes != 0 {
+				t.Fatalf("片段服务负责的节点不该被写，实际写了 %d 次", repo.writes)
+			}
+		})
+	}
+}
+
+// 片段服务只管短剧画布：普通画布上带故事板标记的节点（比如从短剧画布复制过来的）没有别人写，照常写回。
+func TestBackfillNodeWritesBoardLikeNodeOnPlainCanvas(t *testing.T) {
+	repo := repoWithDramaNode(false, `{"id":"n1","data":{"kind":"image","drama":{"board":{"segmentId":"S1"}}}}`)
 	task, _ := imageTask(model.TaskSucceeded)
 
-	if err := bf.BackfillNode(context.Background(), task, imageOutputs()); err != nil {
+	if err := NewCanvasNodeBackfill(repo, nil).BackfillNode(context.Background(), task, imageOutputs()); err != nil {
 		t.Fatalf("回写报错: %v", err)
 	}
-	if repo.writes != 0 {
-		t.Fatalf("短剧画布不该被写，实际写了 %d 次", repo.writes)
+	if repo.writes != 1 {
+		t.Fatalf("普通画布上的节点应写回，实际写了 %d 次", repo.writes)
+	}
+}
+
+// 复制出来的片段视频节点 id 不是 video_{片段 id}，带着片段标记也是普通视频（同前端 boundSegmentVideo），由这里写回。
+func TestBackfillNodeWritesCopiedSegmentVideo(t *testing.T) {
+	repo := repoWithDramaNode(true, `{"id":"n1","data":{"kind":"video","drama":{"video":{"segmentId":"S1"}}}}`)
+	task, _ := imageTask(model.TaskSucceeded)
+	task.Kind = model.KindVideo
+
+	if err := NewCanvasNodeBackfill(repo, nil).BackfillNode(context.Background(), task, imageOutputs()); err != nil {
+		t.Fatalf("回写报错: %v", err)
+	}
+	if repo.writes != 1 {
+		t.Fatalf("复制出来的视频节点应写回，实际写了 %d 次", repo.writes)
 	}
 }
 

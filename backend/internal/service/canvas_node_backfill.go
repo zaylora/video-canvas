@@ -39,8 +39,12 @@ type CanvasNodeBackfiller interface {
 // error；取消回到 idle。版本冲突沿用画布的 CAS：重读重放三次，仍冲突就放弃（下一次任务变化再说），
 // 绝不覆盖用户同时保存的内容。
 //
-// 不认领的任务：短剧画布（DramaID 非空，由片段服务写）、营销与短剧片段的节点前缀
-// （各自的观察者已经写过）、试跑任务、没有画布归属或没有节点 id 的任务。
+// 归属规则：专门的写回方认领自己的节点，其余节点都由这里写。不认领的有：
+//   - 营销与短剧片段的节点前缀（mkt: / seg:，各自的观察者写）；
+//   - 短剧画布上片段服务负责的节点（故事板节点、片段视频节点，见 dramaOwnsNode），
+//     短剧画布上的其他节点（角色 / 场景 / 道具等资产节点）照常由这里写；
+//   - 协作画布的任务（在结算事务里写，调用方已排除）；
+//   - 试跑任务、没有画布归属或没有节点 id 的任务。
 type CanvasNodeBackfill struct {
 	repo CanvasNodeBackfillRepo
 	bc   ws.Broadcaster
@@ -102,9 +106,6 @@ func (s *CanvasNodeBackfill) write(
 		if err != nil {
 			return zero, err
 		}
-		if cv.DramaID != nil {
-			return zero, nil // 短剧画布由片段服务写回
-		}
 		g, err := canvasgraph.Parse(cv.PayloadJSON)
 		if err != nil {
 			return zero, err
@@ -116,6 +117,9 @@ func (s *CanvasNodeBackfill) write(
 		node := g2.Node(task.NodeID)
 		if node == nil {
 			return zero, nil // 节点已被删除
+		}
+		if cv.DramaID != nil && dramaOwnsNode(node) {
+			return zero, nil // 片段服务负责写回这个节点
 		}
 		if !applyTaskToNode(node.Data(), task, outputs, time.Now().UnixMilli()) {
 			return out, nil
@@ -140,6 +144,12 @@ func (s *CanvasNodeBackfill) write(
 	// 三次都撞上用户的保存：放弃这次写回，不能覆盖别人刚存的内容。
 	logger.Warn("写回画布节点放弃：版本连续冲突", logger.GenRun(task.ID), zap.String("node", task.NodeID))
 	return zero, nil
+}
+
+// dramaOwnsNode 判断短剧画布上的这个节点是否由片段服务写回：故事板节点由 onBoardTaskChanged 写，
+// 片段视频节点由 SyncVideoCanvas 按任务表投影（前端 applyBackfill 同样跳过它）。两边都写会按不同规则写两遍。
+func dramaOwnsNode(n canvasgraph.Node) bool {
+	return canvasgraph.IsBoardNode(n) || canvasgraph.IsSegmentVideoNode(n)
 }
 
 // applyTaskToNode 按任务终态改节点，返回是否真的改了。

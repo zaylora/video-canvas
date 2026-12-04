@@ -119,7 +119,7 @@ export type Studio = {
   canvasFailed: () => void;
   /**
    * 片场里的画布编辑器存盘成功：用存下的图谱更新故事板和资产。
-   * 在画布里点生成、隐藏着的画布回填出图都只走编辑器自己的保存（后端不推 canvas.patch），列表那面靠它跟上。
+   * 编辑器自己的保存（在画布里点生成、隐藏着的画布回填出图）不推 canvas.patch，列表那面靠它跟上。
    */
   canvasSaved: (graph: CanvasGraphDto) => void;
   /** 进入画布查看某个故事板节点：切到画布面，画布里视口过渡着飞到它；就在片场里，不跳工序 */
