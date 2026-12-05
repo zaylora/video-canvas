@@ -262,3 +262,30 @@ func TestStoryboardFormatPromptVoiceLimit(t *testing.T) {
 		}
 	}
 }
+
+// 台词『』里不能留资产引用：提交时引用会展开成参考编号，念出来的台词就坏了；台词外的引用照常保留。
+func TestStoryboardSanitizeKeepsDialoguePlain(t *testing.T) {
+	out := drama.StoryboardOutput{Segments: []drama.StoryboardSegment{{
+		Seconds: 6,
+		Prompt:  "0-6秒：@[侍女](n_maid)奔到阶下，看向@[冯媛](n_feng)。@[侍女](n_maid)（急报）：『娘娘！@[昭仪娘娘](n_zhao)带着人，闯进来了！』",
+	}}}
+	out.SanitizeReferences(map[string]bool{"n_maid": true, "n_feng": true, "n_zhao": true})
+	got := out.Segments[0].Prompt
+	if !strings.Contains(got, "『娘娘！昭仪娘娘带着人，闯进来了！』") {
+		t.Fatalf("台词里的引用没有还原成文字: %s", got)
+	}
+	if !strings.Contains(got, "@[侍女](n_maid)奔到阶下") || !strings.Contains(got, "看向@[冯媛](n_feng)") {
+		t.Fatalf("台词外的引用不应改动: %s", got)
+	}
+}
+
+// 格式段要告诉模型：台词里的称呼不换成资产引用。
+func TestStoryboardFormatPromptKeepsDialoguePlain(t *testing.T) {
+	prompt, err := drama.Prompt("storyboard_format", map[string]any{"max_seconds": 15, "max_audios": 0, "draft_md": "女子抬头。"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt, "『』里的台词") {
+		t.Fatal("格式提示词没有说明台词里不换引用")
+	}
+}

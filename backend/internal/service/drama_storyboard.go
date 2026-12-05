@@ -148,12 +148,16 @@ func (s *DramaService) runStoryboard(ctx context.Context, run *dramaRun, vars ma
 	}
 	// 格式段：系统固定，只拿创作稿与资产清单，负责切段、时长、资产引用和 JSON，不改写法。校验失败只重试这一段，不重跑创作段。
 	formatVars := map[string]any{"draft_md": draft, "episode_no": ep.No, "assets": assets, "max_seconds": input.MaxSeconds, "max_audios": input.MaxAudios}
-	voiced := map[string]bool{}
+	voiced := make(map[string]bool, len(assets))
+	ids := make(map[string]bool, len(assets))
 	for _, asset := range assets {
 		voiced[asset.NodeID] = asset.HasVoice
+		ids[asset.NodeID] = true
 	}
 	output, formatCost, err := s.callDrama(ctx, run.job, &run.snapshot, "storyboard_format", "", formatVars, func(value any) error {
 		out := value.(drama.StoryboardOutput)
+		// 先清理再校验：台词『』里称呼到的人会被还原成文字，不该计入本段配音角色，否则会触发多余的格式段重试
+		out.SanitizeReferences(ids)
 		if err := out.ValidateMaxSeconds(input.MaxSeconds); err != nil {
 			return err
 		}
@@ -163,10 +167,7 @@ func (s *DramaService) runStoryboard(ctx context.Context, run *dramaRun, vars ma
 		return nil, err
 	}
 	result := output.(drama.StoryboardOutput)
-	ids := make(map[string]bool, len(assets))
-	for _, asset := range assets {
-		ids[asset.NodeID] = true
-	}
+	// 校验里清理的是断言出来的值，这里对要保存的结果再清理一次（幂等），不依赖两者共享底层切片
 	result.SanitizeReferences(ids)
 	return &dramaResult{output: result, cost: draftCost + formatCost}, nil
 }

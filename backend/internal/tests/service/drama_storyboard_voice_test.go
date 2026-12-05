@@ -145,3 +145,27 @@ func TestDramaStoryboardSplitsByAudioLimit(t *testing.T) {
 		t.Fatalf("重试应带上校验反馈: %s", e.prompts[2])
 	}
 }
+
+// 台词『』里称呼到的人不算本段配音角色：先清理台词里的引用再校验上限，不触发多余的格式段重试。
+func TestDramaStoryboardDialogueMentionsDoNotCountVoices(t *testing.T) {
+	format := `{"segments":[{"seconds":5,"prompt":"@[阿禾](n_a)（低声）：『@[陈主簿](n_b)和@[百姓甲](n_c)来了。』"}]}`
+	r := newDramaMemory()
+	storyboardReady(r)
+	r.canvas = []byte(voiceCanvas)
+	e := &dramaTextStreamer{outputs: []string{storyboardDraft, format}}
+	s, registry := dramaTestService(r, e, nil)
+	voiceRegistry(registry)
+	job, err := s.CreateJob(context.Background(), 7, 1, voiceStoryboardRequest(t, "vid2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.HandleDrama(context.Background(), 7, 1, uint64(job.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if r.jobs[0].Status != "succeeded" || e.calls != 2 || len(r.segments) != 1 {
+		t.Fatalf("job=%+v calls=%d segments=%+v", r.jobs[0], e.calls, r.segments)
+	}
+	if got := r.segments[0].Prompt; got != "@[阿禾](n_a)（低声）：『陈主簿和百姓甲来了。』" {
+		t.Fatalf("saved prompt=%s", got)
+	}
+}

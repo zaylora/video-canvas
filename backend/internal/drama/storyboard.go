@@ -87,15 +87,22 @@ func (o StoryboardOutput) ValidateVoices(limit int, voiced map[string]bool) erro
 // storyboardMention 只识别产品约定的资产引用格式，其他文本保持原样。
 var storyboardMention = regexp.MustCompile(`@\[([^\]\r\n]+)\]\(([^)\r\n]+)\)`)
 
-// SanitizeReferences 把输入资产集合之外的引用降级为名字，避免输出虚构的画布节点。
+// storyboardDialogue 是一句台词『…』，台词里不该有资产引用。
+var storyboardDialogue = regexp.MustCompile(`『[^』]*』`)
+
+// SanitizeReferences 把输入资产集合之外的引用降级为名字，避免输出虚构的画布节点；
+// 台词『』里的引用一律还原成名字：提交时引用会展开成参考编号，留在台词里就会被念出来。
 func (o *StoryboardOutput) SanitizeReferences(ids map[string]bool) {
 	for i := range o.Segments {
-		o.Segments[i].Prompt = storyboardMention.ReplaceAllStringFunc(o.Segments[i].Prompt, func(token string) string {
+		prompt := storyboardMention.ReplaceAllStringFunc(o.Segments[i].Prompt, func(token string) string {
 			parts := storyboardMention.FindStringSubmatch(token)
 			if ids[parts[2]] {
 				return token
 			}
 			return parts[1]
+		})
+		o.Segments[i].Prompt = storyboardDialogue.ReplaceAllStringFunc(prompt, func(line string) string {
+			return storyboardMention.ReplaceAllString(line, "$1")
 		})
 	}
 }
