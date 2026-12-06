@@ -60,8 +60,10 @@ type TaskEnqueuer interface {
 
 // GenerationTaskRepository 是生成任务与积分的数据访问层，只做 SQL，不含业务规则。
 type GenerationTaskRepository struct {
-	db  *gorm.DB
-	enq TaskEnqueuer // 为 nil 时 EnqueueTask 什么都不做
+	db               *gorm.DB
+	enq              TaskEnqueuer // 为 nil 时不提交队列任务
+	quota            *StorageQuotaRepository
+	quotaOutputBytes int64
 }
 
 // NewGenerationTaskRepository 创建生成任务与积分仓储。
@@ -77,6 +79,9 @@ func (r *GenerationTaskRepository) SetEnqueuer(e TaskEnqueuer) { r.enq = e }
 
 // EnqueueTask 在当前事务里为任务入队。没有配置队列时直接返回；不在事务里调用是编程错误，返回错误而不是悄悄丢任务。
 func (r *GenerationTaskRepository) EnqueueTask(ctx context.Context, t *model.GenerationTask) error {
+	if err := r.reserveGenerationStorage(ctx, t); err != nil {
+		return err
+	}
 	if r.enq == nil {
 		return nil
 	}
@@ -105,7 +110,7 @@ var _ GenerationTaskTx = (*GenerationTaskRepository)(nil)
 // 传给 fn 的是绑定到该事务的仓储，fn 里的所有读写都在同一个事务中。
 func (r *GenerationTaskRepository) WithTx(ctx context.Context, fn func(tx GenerationTaskTx) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(&GenerationTaskRepository{db: tx, enq: r.enq})
+		return fn(&GenerationTaskRepository{db: tx, enq: r.enq, quota: r.quota, quotaOutputBytes: r.quotaOutputBytes})
 	})
 }
 

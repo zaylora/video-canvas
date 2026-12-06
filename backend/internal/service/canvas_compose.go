@@ -175,7 +175,7 @@ func (s *CanvasComposeService) runCompose(ctx context.Context, job *model.Canvas
 	if err := s.composer.ComposeTimeline(ctx, videoframe.ComposePlan{Main: main}, "", destination); err != nil {
 		return err
 	}
-	stage, err := s.stageComposition(ctx, owner, root, outputName)
+	stage, err := s.stageComposition(withStorageWriteTarget(ctx, job.OutputStorageID), owner, root, outputName)
 	if err != nil {
 		return err
 	}

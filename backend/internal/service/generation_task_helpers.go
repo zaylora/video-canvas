@@ -27,6 +27,9 @@ func taskView(t *model.GenerationTask) *model.GenerationTaskView {
 			outputs = decoded
 		}
 	}
+	if t.OutputOwnerID != 0 && t.CanvasProjectID != nil {
+		scopeProjectTaskOutputs(*t.CanvasProjectID, outputs)
+	}
 	return &model.GenerationTaskView{
 		ID:              t.ID,
 		TaskRef:         taskRefOf(t),
@@ -46,6 +49,16 @@ func taskView(t *model.GenerationTask) *model.GenerationTaskView {
 		CreatedAt:       t.CreatedAt,
 		SubmittedAt:     t.SubmittedAt,
 		FinishedAt:      t.FinishedAt,
+	}
+}
+
+func scopeProjectTaskOutputs(canvas uint64, outputs []model.TaskOutput) {
+	base := "/api/v1/canvas-media/" + idcodec.Encode(canvas) + "/"
+	for index := range outputs {
+		if outputs[index].AssetID != 0 {
+			outputs[index].URL = base + idcodec.Encode(outputs[index].AssetID)
+			outputs[index].CoverAssetID = 0
+		}
 	}
 }
 

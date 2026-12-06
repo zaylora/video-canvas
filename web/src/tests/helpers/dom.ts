@@ -14,6 +14,7 @@ const GLOBALS = [
   "localStorage",
   "sessionStorage",
   "Node",
+  "NodeFilter",
   "Element",
   "HTMLElement",
   "HTMLInputElement",
@@ -24,6 +25,7 @@ const GLOBALS = [
   "HTMLIFrameElement",
   "SVGElement",
   "DocumentFragment",
+  "DOMRect",
   "MutationObserver",
   "Event",
   "MouseEvent",
@@ -174,6 +176,14 @@ export async function installDom(): Promise<DomEnv> {
         await new Promise((resolve) => setTimeout(resolve, ms));
       }),
   };
+}
+
+export async function restoreDomAfterPendingEvents(dom: DomEnv): Promise<void> {
+  try {
+    await dom.flush();
+  } finally {
+    dom.restore();
+  }
 }
 
 export async function installStaticMotionDom(): Promise<DomEnv> {

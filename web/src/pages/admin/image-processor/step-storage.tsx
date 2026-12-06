@@ -59,8 +59,13 @@ export function StepStorage({
       {!hasSelectable && (
         <EmptyState>
           <EmptyStateTitle>没有可绑定的「{providerName}」存储</EmptyStateTitle>
-          <Button variant="outline" size="sm" render={<Link to="/admin/settings/storage" />}>
-            去存储配置新建
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link to="/admin/settings/storage?section=buckets" />}
+          >
+            前往存储服务
           </Button>
         </EmptyState>
       )}

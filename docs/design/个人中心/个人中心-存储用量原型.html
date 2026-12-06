@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>个人中心 · 存储用量原型</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --background: oklch(0.975 0 0);
+        --card: oklch(1 0 0);
+        --foreground: oklch(0.145 0 0);
+        --muted: oklch(0.97 0 0);
+        --muted-foreground: oklch(0.556 0 0);
+        --border: oklch(0.922 0 0);
+        --ring: oklch(0.708 0 0);
+        --destructive: oklch(0.577 0.245 27.325);
+        --image: oklch(0.55 0.18 255);
+        --video: oklch(0.55 0.2 295);
+        --audio: oklch(0.62 0.12 205);
+        --text: oklch(0.6 0.17 150);
+        --other: oklch(0.64 0.17 55);
+      }
+      [data-theme="dark"] {
+        color-scheme: dark;
+        --background: oklch(0.145 0 0);
+        --card: oklch(0.205 0 0);
+        --foreground: oklch(0.985 0 0);
+        --muted: oklch(0.269 0 0);
+        --muted-foreground: oklch(0.708 0 0);
+        --border: oklch(1 0 0 / 10%);
+        --ring: oklch(0.556 0 0);
+        --destructive: oklch(0.704 0.191 22.216);
+        --image: oklch(0.72 0.15 255);
+        --video: oklch(0.7 0.16 295);
+        --audio: oklch(0.8 0.12 205);
+        --text: oklch(0.76 0.17 150);
+        --other: oklch(0.76 0.16 55);
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body {
+        margin: 0;
+        background: var(--background);
+        color: var(--foreground);
+        font: 14px/1.5 system-ui, sans-serif;
+      }
+      main { width: min(100%, 832px); margin: 0 auto; padding: 32px 16px; }
+      h1, h2, p, dl, dd, figure { margin: 0; }
+      h1 { font-size: 24px; }
+      h2 { font-size: 16px; }
+      button, select {
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        color: inherit;
+        font: inherit;
+      }
+      button { cursor: pointer; }
+      button:hover, select:hover { background: var(--muted); }
+      button:active { transform: scale(0.96); }
+      button:disabled { opacity: .55; cursor: default; }
+      :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+      .preview { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+      .preview label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+      .preview small, dt, .muted, th { color: var(--muted-foreground); }
+      .card { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+      .card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin: 16px 0 24px; }
+      .summary dd { margin-top: 4px; }
+      .summary .number { font-size: clamp(19px, 4vw, 36px); line-height: 1.2; font-weight: 650; letter-spacing: -.03em; }
+      .summary .unavailable { font-size: clamp(17px, 3vw, 24px); }
+      .summary > :last-child { text-align: right; }
+      .tabular { font-variant-numeric: tabular-nums; }
+      .track {
+        position: relative;
+        display: flex;
+        height: 16px;
+        overflow: hidden;
+        margin: 8px 0 16px;
+        border-radius: 999px;
+        background: var(--muted);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .segment, .swatch { background: var(--tone); }
+      [data-kind="reserved"] {
+        background: repeating-linear-gradient(135deg, var(--muted-foreground) 0 2px, var(--muted) 2px 5px);
+      }
+      [data-kind="free"], .swatch { box-shadow: inset 0 0 0 1px var(--border); }
+      .quota-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--foreground); }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { padding: 10px 0; text-align: right; border-bottom: 1px solid var(--border); }
+      th { font-size: 12px; font-weight: 500; }
+      th:first-child, td:first-child { text-align: left; }
+      td:not(:first-child), th:not(:first-child) { padding-left: 8px; }
+      .type { display: flex; align-items: baseline; gap: 8px; }
+      .swatch { align-self: flex-start; flex: 0 0 10px; height: 10px; margin-top: 5px; border-radius: 3px; }
+      .count { margin-left: 8px; font-size: 12px; }
+      .notice, .updated { margin-top: 12px; }
+      .notice { font-size: 13px; }
+      .updated { font-size: 12px; }
+      .error { color: var(--destructive); }
+      @media (max-width: 520px) {
+        main { padding: 16px 12px; }
+        .card { padding: 16px; }
+        .count { display: block; margin-left: 0; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>个人中心 / 存储</h1>
+      <div class="preview">
+        <label>原型场景
+          <select id="scenario">
+            <option value="current">测试素材 · 示意额度</option>
+            <option value="mixed">多类型和任务暂占</option>
+            <option value="over">超过总空间</option>
+            <option value="unlimited">无上限</option>
+            <option value="unknown">部分大小未知</option>
+            <option value="unclassified">分类暂不可用</option>
+            <option value="empty">无素材</option>
+            <option value="error">刷新失败</option>
+          </select>
+        </label>
+        <button id="theme" type="button" aria-pressed="false">深色模式</button>
+      </div>
+      <section class="card tabular" aria-labelledby="storage-title">
+        <header class="card-header">
+          <h2 id="storage-title">存储用量</h2>
+          <button id="refresh" type="button">刷新</button>
+        </header>
+        <div id="content" aria-busy="false">
+          <dl class="summary">
+            <div><dt id="used-label">已用空间</dt><dd id="used" class="number"></dd><dd id="count" class="muted"></dd></div>
+            <div><dt>可用空间</dt><dd id="free" class="number"></dd><dd id="limit" class="muted"></dd></div>
+          </dl>
+          <figure aria-labelledby="chart-caption">
+            <figcaption id="chart-caption"></figcaption>
+            <div id="track" class="track" aria-hidden="true"></div>
+            <table aria-label="各类素材的容量和占比">
+              <thead><tr><th scope="col">类型</th><th scope="col">容量</th><th scope="col" id="basis"></th></tr></thead>
+              <tbody id="legend"></tbody>
+            </table>
+          </figure>
+          <p id="notice" class="notice muted" hidden></p>
+          <p id="error" class="notice error" role="status" hidden>刷新失败，当前显示上次获取的用量。</p>
+          <p id="updated" class="updated muted" role="status">素材数据取自测试环境。256 MiB 为演示额度。</p>
+        </div>
+      </section>
+    </main>
+    <script>
+      const MiB = 1024 ** 2;
+      const current = { limit: 256 * MiB, categories: [["image", 111512341, 67], ["audio", 2009586, 5]] };
+      const mixed = { limit: 256 * MiB, reserved: 12 * MiB, categories: [
+        ["image", 68 * MiB, 67], ["video", 104 * MiB, 9], ["audio", 24 * MiB, 5],
+        ["text", 9 * MiB, 4], ["other", 3 * MiB, 2],
+      ] };
+      const scenarios = {
+        current,
+        mixed,
+        over: { ...mixed, limit: 192 * MiB },
+        unlimited: { ...mixed, limit: null },
+        unknown: { ...current, unknown: 3, categories: [...current.categories, ["video", 0, 3]] },
+        unclassified: { ...current, categories: [["unclassified", 113521927, 72]], unclassified: true },
+        empty: { limit: current.limit, categories: [] },
+        error: current,
+      };
+      const names = { image: "图片", video: "视频", audio: "音频", text: "文本附件", other: "其他素材",
+        reserved: "任务暂占", free: "可用空间", unclassified: "未取得分类" };
+      const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+      const byId = (id) => document.getElementById(id);
+      const bytes = (value) => {
+        if (value === 0) return "0 B";
+        const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+        const unit = Math.min(Math.floor(Math.log2(value) / 10), units.length - 1);
+        return `${number.format(value / 1024 ** unit)} ${units[unit]}`;
+      };
+      const percent = (value, total) => {
+        if (!total) return "—";
+        const share = value / total * 100;
+        return share > 0 && share < .01 ? "<0.01%" : `${number.format(share)}%`;
+      };
+      function paintSegment(kind, value, denominator) {
+        const segment = document.createElement("span");
+        segment.className = "segment";
+        segment.dataset.kind = kind;
+        segment.style.setProperty("--tone", `var(--${kind}, var(--muted-foreground))`);
+        if (kind === "free") segment.style.setProperty("--tone", "var(--muted)");
+        if (denominator > 0) segment.style.width = `${value / denominator * 100}%`;
+        return segment;
+      }
+      function legendRow([kind, value, count], denominator, unknown) {
+        const row = document.createElement("tr");
+        const type = row.insertCell().appendChild(document.createElement("span"));
+        type.className = "type";
+        const swatch = paintSegment(kind, 0, 0);
+        swatch.className = "swatch";
+        swatch.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.textContent = names[kind];
+        if (count !== undefined) {
+          const detail = document.createElement("span");
+          detail.className = "count muted";
+          detail.textContent = `${number.format(count)} 件`;
+          label.append(detail);
+        }
+        type.append(swatch, label);
+        row.insertCell().textContent = unknown ? "大小未知" : bytes(value);
+        row.insertCell().textContent = unknown ? "—" : percent(value, denominator);
+        return row;
+      }
+      function render(data) {
+        const { categories, limit, reserved = 0, unknown = 0, unclassified = false } = data;
+        const used = categories.reduce((total, [, value]) => total + value, 0);
+        const count = categories.reduce((total, [, , value]) => total + value, 0);
+        const available = Math.max(0, (limit ?? 0) - used - reserved);
+        const reliable = limit !== null && !unknown;
+        const over = reliable && used + reserved > limit;
+        const denominator = reliable ? limit : used;
+        const trackSize = over ? used + reserved : denominator;
+        const rows = categories.slice().sort((left, right) => right[1] - left[1]);
+        if (reserved) rows.push(["reserved", reserved]);
+        if (reliable) rows.push(["free", available]);
+
+        byId("used-label").textContent = unknown ? "已统计空间" : "已用空间";
+        byId("used").textContent = bytes(used);
+        byId("count").textContent = count ? `${number.format(count)} 件素材` : "还没有素材";
+        byId("free").textContent = limit === null ? "无上限" : unknown ? "暂无法计算" : bytes(available);
+        byId("free").classList.toggle("unavailable", !reliable);
+        byId("limit").textContent = limit === null ? "" : `总空间 ${bytes(limit)}`;
+        byId("basis").textContent = reliable ? "占总空间" : unknown ? "占已统计空间" : "占已用空间";
+        byId("chart-caption").textContent = reliable
+          ? `${reserved ? "已用及暂占" : "已用"} · 占总空间 ${percent(used + reserved, limit)}`
+          : "按已统计的素材容量绘制";
+        byId("track").replaceChildren(...rows
+          .filter(([kind, value]) => value > 0 && (reliable || kind !== "reserved"))
+          .map(([kind, value]) => paintSegment(kind, value, trackSize)));
+        if (over) {
+          const marker = document.createElement("span");
+          marker.className = "quota-line";
+          marker.style.left = `${limit / trackSize * 100}%`;
+          byId("track").append(marker);
+        }
+        byId("legend").replaceChildren(...rows.map((row) => {
+          const excludeShare = !reliable && row[0] === "reserved";
+          return legendRow(row, excludeShare ? 0 : denominator, unknown > 0 && row[2] > 0 && row[1] === 0);
+        }));
+        const notice = unknown ? `${unknown} 件素材大小未知，暂未计入已统计空间。`
+          : unclassified ? "素材分类暂不可用，已用容量仍已计入总量。"
+          : over ? `超出总空间 ${bytes(used + reserved - limit)}。条中竖线标记额度。`
+          : reliable && available === 0 ? "可用空间已用完，上传和生成新素材可能受限。"
+          : reliable && (used + reserved) / limit >= .9 ? "空间即将用满，可以前往素材库管理素材。" : "";
+        byId("notice").textContent = notice;
+        byId("notice").hidden = !notice;
+      }
+      let pending;
+      const scenario = byId("scenario");
+      const refresh = byId("refresh");
+      scenario.addEventListener("change", () => {
+        clearTimeout(pending);
+        refresh.disabled = false;
+        refresh.textContent = "刷新";
+        byId("content").setAttribute("aria-busy", "false");
+        byId("error").hidden = true;
+        byId("updated").textContent = ["current", "error"].includes(scenario.value)
+          ? "素材数据取自测试环境。256 MiB 为演示额度。" : "当前展示模拟数据。";
+        render(scenarios[scenario.value]);
+      });
+      refresh.addEventListener("click", () => {
+        refresh.disabled = true;
+        refresh.textContent = "更新中";
+        byId("content").setAttribute("aria-busy", "true");
+        byId("error").hidden = true;
+        pending = setTimeout(() => {
+          const failed = scenario.value === "error";
+          refresh.disabled = false;
+          refresh.textContent = failed ? "重试" : "刷新";
+          byId("content").setAttribute("aria-busy", "false");
+          byId("error").hidden = !failed;
+          if (!failed) byId("updated").textContent = "原型示意数据已刷新。";
+        }, 420);
+      });
+      byId("theme").addEventListener("click", (event) => {
+        const dark = document.documentElement.dataset.theme !== "dark";
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        event.currentTarget.setAttribute("aria-pressed", String(dark));
+      });
+      render(current);
+    </script>
+  </body>
+</html>

@@ -246,7 +246,11 @@ func (r *AIConfigRepository) LoadModels(ctx context.Context) ([]PublishedModel, 
 
 // UpsertSecret 写入或覆盖凭证密文（只写；按 name 冲突更新）。
 func (r *AIConfigRepository) UpsertSecret(ctx context.Context, s *model.AISecret) error {
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+	return upsertAISecret(r.db.WithContext(ctx), s)
+}
+
+func upsertAISecret(db *gorm.DB, s *model.AISecret) error {
+	return db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "name"}},
 		DoUpdates: clause.AssignmentColumns([]string{"ciphertext", "nonce", "key_version", "updated_by", "updated_at"}),
 	}).Create(s).Error

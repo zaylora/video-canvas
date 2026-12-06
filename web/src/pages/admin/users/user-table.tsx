@@ -1,4 +1,4 @@
-import { Ban, CircleCheck, Diff, Gauge, Loader2, RotateCw, SearchX } from "lucide-react";
+import { Ban, CircleCheck, Diff, Gauge, HardDrive, Loader2, RotateCw, SearchX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
@@ -15,6 +15,7 @@ import { ReasonTooltip } from "@/components/admin-ui/reason-tooltip";
 import { RowHint } from "@/components/admin-ui/row-icon-action";
 import { StatusLabel } from "@/components/admin-ui/status-dot";
 import { Tag } from "@/components/admin-ui/tag";
+import { StorageUsageCell } from "@/components/storage-usage-cell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -90,6 +91,7 @@ function UserTable({
   filterText,
   filtering,
   onOpen,
+  onOpenStorage,
   onRetry,
   onClearFilters,
 }: {
@@ -105,6 +107,7 @@ function UserTable({
   filterText: string;
   filtering: boolean;
   onOpen: (id: number) => void;
+  onOpenStorage: (id: number) => void;
   onRetry: () => void;
   onClearFilters: () => void;
 }) {
@@ -176,6 +179,9 @@ function UserTable({
             <TableHead className="bg-muted/40 text-muted-foreground w-[120px] text-right text-xs">
               可用积分
             </TableHead>
+            <TableHead className="bg-muted/40 text-muted-foreground min-w-[248px] text-xs">
+              云存储用量
+            </TableHead>
             <TableHead className={cn("bg-muted/40 text-muted-foreground w-28 text-xs", WIDE_ONLY)}>
               并发
             </TableHead>
@@ -201,6 +207,7 @@ function UserTable({
                   actions={actions}
                   selection={selection}
                   onOpen={onOpen}
+                  onOpenStorage={onOpenStorage}
                 />
               ))}
         </TableBody>
@@ -240,6 +247,9 @@ function SkeletonRows() {
       <TableCell>
         <Skeleton className="ml-auto h-4 w-10" />
       </TableCell>
+      <TableCell>
+        <Skeleton className="ml-auto h-4 w-14" />
+      </TableCell>
       <TableCell className={WIDE_ONLY}>
         <Skeleton className="h-4 w-14" />
       </TableCell>
@@ -258,6 +268,7 @@ function UserRow({
   actions,
   selection,
   onOpen,
+  onOpenStorage,
 }: {
   user: UserListItem;
   current: boolean;
@@ -265,6 +276,7 @@ function UserRow({
   actions: UserActions;
   selection: UserSelection;
   onOpen: (id: number) => void;
+  onOpenStorage: (id: number) => void;
 }) {
   const [creditOpen, setCreditOpen] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
@@ -357,6 +369,13 @@ function UserRow({
           onOpenChange={setCreditOpen}
         />
       </TableCell>
+      <TableCell className="align-middle">
+        <StorageUsageCell
+          usage={user.storage_usage}
+          quota={user.storage_quota}
+          username={user.username}
+        />
+      </TableCell>
       <TableCell className={WIDE_ONLY}>
         <div className="flex items-center gap-2">
           <span className={cn("font-mono tabular-nums", conc.full && "text-status-warning")}>
@@ -381,6 +400,17 @@ function UserRow({
       </TableCell>
       <TableCell className="w-28" {...stop}>
         <div className="flex items-center justify-end gap-0.5">
+          <RowHint label="存储管理">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-user-storage={user.id}
+              aria-label={`管理 ${user.username} 的存储`}
+              onClick={() => onOpenStorage(user.id)}
+            >
+              <HardDrive aria-hidden="true" />
+            </Button>
+          </RowHint>
           <RowHint label="调整并发上限" deny={limitDeny}>
             <LimitPopover
               user={user}

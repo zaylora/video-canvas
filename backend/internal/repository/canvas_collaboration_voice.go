@@ -72,7 +72,7 @@ func setCollaborationVoiceResult(tx *gorm.DB, task *model.GenerationTask, projec
 	}
 	var outputs []model.TaskOutput
 	var err error
-	if task.UserID == project.UserID {
+	if task.UserID == project.UserID || task.OutputOwnerID == project.UserID {
 		err = json.Unmarshal(task.OutputJSON, &outputs)
 	} else {
 		outputs, err = attachCollaborationMedia(tx, project.UserID, task.CollaborationMedia)

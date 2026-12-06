@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 
 import { buildIntentBody, planUpload, sendDirect } from "@/utils/asset/direct-upload";
+import { ApiError, showApiError } from "@/utils/requests/request";
 import service from "@/utils/requests/service";
 import type {
   AssetDto,
@@ -76,13 +77,18 @@ const FALLBACK_TOAST_ID = "asset-direct-fallback";
  * 后端中转上传：文件交给后端，由后端写入默认存储
  * @param file 待上传的文件
  * @param options 进度回调与中止信号
+ * @param path 中转地址；带直传意图时复用原预留和目标存储
  */
-const uploadViaProxy = async (file: File, options: UploadOptions): Promise<AssetDto> => {
+const uploadViaProxy = async (
+  file: File,
+  options: UploadOptions,
+  path = "/assets",
+): Promise<AssetDto> => {
   const { onProgress, signal } = options;
   const formData = new FormData();
   formData.append("file", file);
   return mapAsset(
-    await service.upload<BackendAssetDto>("/assets", formData, {
+    await service.upload<BackendAssetDto>(path, formData, {
       signal,
       onUploadProgress: (event) => {
         if (onProgress && event.total) onProgress(Math.floor((event.loaded / event.total) * 100));
@@ -90,6 +96,18 @@ const uploadViaProxy = async (file: File, options: UploadOptions): Promise<Asset
     }),
   );
 };
+
+export const uploadCanvasAsset = (
+  canvasId: string,
+  epoch: string | number,
+  file: File,
+  options: UploadOptions = {},
+) =>
+  uploadViaProxy(
+    file,
+    options,
+    `/canvas/${encodeURIComponent(canvasId)}/collaboration/media/uploads?epoch=${epoch}`,
+  );
 
 /**
  * 申请上传方式。申请失败不算上传失败（后端旧版本没有这个接口、存储暂不可用等），
@@ -108,7 +126,11 @@ const requestUploadIntent = async (
       silent: true,
       signal,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 40018) {
+      showApiError(error);
+      throw error;
+    }
     return null;
   }
 };
@@ -126,11 +148,36 @@ const requestUploadIntent = async (
  */
 export const uploadAsset = async (file: File, options: UploadOptions = {}): Promise<AssetDto> => {
   const { signal } = options;
-  const plan = planUpload(await requestUploadIntent(file, signal), file);
-  if (plan.kind === "proxy") return uploadViaProxy(file, options);
+  const intent = await requestUploadIntent(file, signal);
+  const plan = planUpload(intent, file);
+  if (plan.intentId === undefined) return uploadViaProxy(file, options);
 
-  if (!(await sendDirect(plan.request, options))) {
+  const cancelDirect = () =>
+    service
+      .post<void>(`/assets/upload-intents/${plan.intentId}/cancel`, undefined, { silent: true })
+      .catch(() => undefined);
+  const reuseViaProxy = () =>
+    uploadViaProxy(file, options, `/assets/upload-intents/${plan.intentId}/proxy`).catch(
+      (error: unknown) => {
+        void cancelDirect();
+        throw error;
+      },
+    );
+  if (plan.kind === "proxy") return reuseViaProxy();
+
+  let uploaded: boolean;
+  try {
+    uploaded = await sendDirect(plan.request, options);
+  } catch (error) {
+    void cancelDirect();
+    throw error;
+  }
+  if (!uploaded) {
     toast.info("直传失败，已改用服务器中转", { id: FALLBACK_TOAST_ID });
+    if (intent?.proxy_supported) {
+      return reuseViaProxy();
+    }
+    void cancelDirect();
     return uploadViaProxy(file, options);
   }
   return mapAsset(

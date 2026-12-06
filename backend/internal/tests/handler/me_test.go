@@ -41,6 +41,10 @@ type meHRepo struct {
 	ledger []model.MeLedgerItem
 }
 
+func (r *meHRepo) StorageUsage(_ context.Context, userID uint64) (model.StorageUsage, error) {
+	return model.StorageUsage{UsedBytes: int64(userID), AssetCount: 1}, nil
+}
+
 func (r *meHRepo) GetByID(_ context.Context, id uint64) (*model.User, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -247,6 +251,22 @@ func smallPNG(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+func TestMeHandler_StorageUsage(t *testing.T) {
+	env := newMeHEnv(t)
+	path := "/api/v1/me/storage?user_id=2"
+	if got := env.json(http.MethodGet, path, nil, ""); got.Status != http.StatusUnauthorized {
+		t.Fatalf("未登录: %s", got.Raw)
+	}
+	got := env.json(http.MethodGet, path, nil, env.token)
+	if got.Status != http.StatusOK || got.Code != 0 {
+		t.Fatalf("查询: %s", got.Raw)
+	}
+	var usage model.StorageUsage
+	if err := json.Unmarshal(got.Data, &usage); err != nil || usage.UsedBytes != 1 || usage.AssetCount != 1 {
+		t.Fatalf("只使用登录用户 ID: %s", got.Raw)
+	}
 }
 
 func TestMeHandler_GetAndPatch(t *testing.T) {

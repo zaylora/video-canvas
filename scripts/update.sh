@@ -118,7 +118,7 @@ if [ -z "$ROOT" ]; then
     ROOT="$PWD/video-canvas"
   fi
 fi
-[ -d "$ROOT" ] || { echo "[错误] 部署目录不存在：$ROOT，请用 --dir 指定。" >&2; exit 1; }
+[ -d "$ROOT" ] || { echo "[错误] 部署目录不存在：${ROOT}，请用 --dir 指定。" >&2; exit 1; }
 ROOT="$(cd "$ROOT" && pwd)"
 ENV_FILE="$ROOT/.env"
 COMPOSE_FILE="$ROOT/docker-compose.yml"
@@ -126,7 +126,7 @@ COMPOSE_FILE="$ROOT/docker-compose.yml"
 command -v docker >/dev/null 2>&1 || fail failed "未找到 Docker。"
 docker info >/dev/null 2>&1 || fail failed "Docker daemon 未运行。"
 docker compose version >/dev/null 2>&1 || fail failed "需要 Docker Compose v2。"
-[ -f "$ENV_FILE" ] || fail failed "未找到 $ENV_FILE，请先运行 deploy.sh 或用 --dir 指定部署目录"
+[ -f "$ENV_FILE" ] || fail failed "未找到 ${ENV_FILE}，请先运行 deploy.sh 或用 --dir 指定部署目录"
 cd "$ROOT"
 
 # 同一时间只允许一个更新：mkdir 是原子的；进程被杀留下的锁，按里面记的 pid 判断是否失效
@@ -135,7 +135,7 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   holder="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
   if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
     # 不写状态文件：那是正在进行的那次更新的进度
-    echo "[错误] 已有更新在进行中（pid $holder），请等它结束" >&2
+    echo "[错误] 已有更新在进行中（pid ${holder}），请等它结束" >&2
     exit 3
   fi
   rm -rf "$LOCK_DIR" && mkdir "$LOCK_DIR"
@@ -206,7 +206,7 @@ prune_old_images() {
     if [ "$mode" = preview ]; then
       printf '%s:%s\n' "$repo" "$tag"
     else
-      docker image rm --no-prune "$repo:$tag" || echo "[提示] 未能清理 $repo:$tag，已继续。" >&2
+      docker image rm --no-prune "$repo:$tag" || echo "[提示] 未能清理 $repo:${tag}，已继续。" >&2
     fi
   done <<< "$rows"
   if [ "$found" = false ]; then echo "==> 没有可清理的旧版本镜像"; fi
@@ -229,7 +229,7 @@ PG_USER="$(env_value POSTGRES_USER)"; PG_USER="${PG_USER:-postgres}"
 PG_DB="$(env_value POSTGRES_DB)"; PG_DB="${PG_DB:-video_canvas}"
 
 echo "==> 部署目录：$ROOT"
-status prepare running "当前版本 $OLD_TAG，目标版本 $NEW_TAG"
+status prepare running "当前版本 ${OLD_TAG}，目标版本 $NEW_TAG"
 if [ "$NEW_TAG" = "latest" ] || [ "$OLD_TAG" = "latest" ]; then
   echo "[提示] 使用 latest 时无法确认版本、也无法在失败时自动回退；建议改用具体版本号（--tag x.y.z）。" >&2
 fi
@@ -380,21 +380,21 @@ rollback() {
   echo "$logs" >&2
   echo "-------------------------------------------" >&2
   if [ "$NEW_TAG" = "$OLD_TAG" ]; then
-    fail failed "$reason；目标版本与当前版本相同（$OLD_TAG），无法自动回退，可用 --tag <旧版本> 回退"
+    fail failed "${reason}；目标版本与当前版本相同（${OLD_TAG}），无法自动回退，可用 --tag <旧版本> 回退"
   fi
-  status rollback running "$reason，正在退回 $OLD_TAG"
+  status rollback running "${reason}，正在退回 $OLD_TAG"
   restore_files
   docker compose up -d $ORPHANS || true
   if wait_ready "$OLD_TAG"; then
-    fail failed_rolled_back "$reason；已退回 $OLD_TAG，服务正常"
+    fail failed_rolled_back "${reason}；已退回 ${OLD_TAG}，服务正常"
   fi
   if docker compose logs --tail=50 backend 2>&1 | grep -q "数据库已执行过本程序没有的迁移"; then
-    fail failed_needs_attention "$reason；退回 $OLD_TAG 后它拒绝启动：数据库已被 $NEW_TAG 迁移过。确认那些迁移只新增表或列后，在 .env 加 APP_DATABASE_ALLOW_NEWER_SCHEMA=true 再 docker compose up -d；否则用备份 ${BACKUP_FILE:-（无）} 恢复"
+    fail failed_needs_attention "${reason}；退回 $OLD_TAG 后它拒绝启动：数据库已被 $NEW_TAG 迁移过。确认那些迁移只新增表或列后，在 .env 加 APP_DATABASE_ALLOW_NEWER_SCHEMA=true 再 docker compose up -d；否则用备份 ${BACKUP_FILE:-（无）} 恢复"
   fi
   if docker compose logs --tail=50 agent 2>&1 | grep -q "比当前代码"; then
-    fail failed_needs_attention "$reason；退回 $OLD_TAG 后 agent 拒绝启动：它的数据已被 $NEW_TAG 升级过。换回 $NEW_TAG，或停掉 agent、用备份 ${AGENT_BACKUP_FILE:-（无）} 恢复数据（见 docs/docker-production.md「Agent 服务」）"
+    fail failed_needs_attention "${reason}；退回 $OLD_TAG 后 agent 拒绝启动：它的数据已被 $NEW_TAG 升级过。换回 ${NEW_TAG}，或停掉 agent、用备份 ${AGENT_BACKUP_FILE:-（无）} 恢复数据（见 docs/docker-production.md「Agent 服务」）"
   fi
-  fail failed_needs_attention "$reason；退回 $OLD_TAG 后服务仍未就绪，请查看 docker compose logs backend agent 手动排查"
+  fail failed_needs_attention "${reason}；退回 $OLD_TAG 后服务仍未就绪，请查看 docker compose logs backend agent 手动排查"
 }
 
 # ---------- 1. 改 tag、取目标版本的 compose 文件 ----------

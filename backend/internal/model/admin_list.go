@@ -11,6 +11,9 @@ type AdminListReq struct {
 // ListStorageReq 是 GET /admin/storages 的查询参数；关键字匹配名称 / 服务商 / 桶 / endpoint。
 type ListStorageReq struct {
 	AdminListReq
+	Provider string `form:"provider" binding:"omitempty,oneof=local aliyun_oss tencent_cos s3 r2" label:"服务商"`
+	Purpose  string `form:"purpose" binding:"omitempty,oneof=default historical standby retired" label:"用途"`
+	Scope    string `form:"scope" binding:"omitempty,oneof=other" label:"存储范围"`
 }
 
 // ListProcessorReq 是 GET /admin/image-processors 的查询参数；关键字匹配名称 / 厂商 / 绑定的存储名。

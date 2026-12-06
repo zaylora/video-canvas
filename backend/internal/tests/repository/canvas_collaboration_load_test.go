@@ -25,6 +25,7 @@ import (
 	"video-canvas/internal/config"
 	"video-canvas/internal/handler"
 	"video-canvas/internal/middleware"
+	"video-canvas/internal/migration"
 	"video-canvas/internal/model"
 	"video-canvas/internal/pkg/idcodec"
 	"video-canvas/internal/pkg/utils"
@@ -225,11 +226,8 @@ func canvasLoadSetup(t *testing.T, layout string, sample *canvasdoc.Document) ([
 
 func canvasLoadSetupFrom(t *testing.T, layout string, sample *canvasdoc.Document, revision, epoch uint64) ([]*canvasLoadClient, *gorm.DB, *repository.CanvasCollaborationRepository, *model.CanvasProject, uint64) {
 	t.Helper()
-	db, repo, owner, _, _, _ := newCollaborationFixture(t)
+	db, repo, owner, _, _, _ := newMigratedCollaborationLoadFixture(t)
 	configureCanvasLoadDB(t, db)
-	if err := db.AutoMigrate(&model.CanvasCollaborationComment{}); err != nil {
-		t.Fatal(err)
-	}
 	payload, assets := canvasLoadPayload(t, db, owner, layout, sample)
 	project := &model.CanvasProject{
 		BaseModel: model.BaseModel{ID: 1<<60 + rand.Uint64N(1<<60)},
@@ -275,6 +273,15 @@ func canvasLoadSetupFrom(t *testing.T, layout string, sample *canvasdoc.Document
 	return clients, db, repo, project, owner
 }
 
+func newMigratedCollaborationLoadFixture(t *testing.T) (*gorm.DB, *repository.CanvasCollaborationRepository, uint64, uint64, uint64, *model.CanvasProject) {
+	t.Helper()
+	db := isolatedDB(t)
+	if err := migration.Run(t.Context(), db, migration.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	return seedCollaborationFixture(t, db, collaborationFixture)
+}
+
 func configureCanvasLoadDB(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	value := os.Getenv("TEST_CANVAS_LOAD_DB_IDLE_CONNS")
@@ -307,15 +314,15 @@ func canvasLoadPayload(t *testing.T, db *gorm.DB, owner uint64, layout string, s
 
 func seedCanvasLoadAsset(t *testing.T, db *gorm.DB, owner uint64) (*model.Asset, *service.AssetService) {
 	t.Helper()
-	if err := db.AutoMigrate(&model.Asset{}); err != nil {
-		t.Fatal(err)
-	}
 	stores := storage.NewRegistry(canvasImportStorage{dir: t.TempDir()}, 0)
 	store, err := stores.Default(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	image := draftPNG(t)
+	if err := db.Create(&model.StorageConfig{ID: store.ID, Name: "capacity-local", Provider: "local"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	asset := &model.Asset{UserID: owner, Kind: "image", Source: "upload", StorageID: store.ID,
 		StorageKey: "capacity/fixture.png", MimeType: "image/png", ByteSize: int64(len(image)), Width: 1, Height: 1}
 	if err := db.Create(asset).Error; err != nil {

@@ -72,6 +72,7 @@ func (s *AdminUserService) List(ctx context.Context, req *model.ListAdminUserReq
 	// 3. 查询并补算可用积分与实际生效的并发上限；返回的切片永远不是 nil
 	rows, total, err := s.repo.ListAdmin(ctx, repository.UserListFilter{
 		Q: strings.TrimSpace(req.Q), Status: req.Status, Role: req.Role, Offset: q.Offset(), Limit: q.Limit(),
+		ActorID: req.ActorID, StorageFilter: req.StorageFilter, Sort: req.Sort,
 	})
 	if err != nil {
 		return nil, 0, q, err

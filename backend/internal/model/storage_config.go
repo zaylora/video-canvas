@@ -27,11 +27,13 @@ type StorageConfig struct {
 	LastCheckAt    *time.Time `json:"last_check_at"`                                                                              // 最近一次测试连接的时间
 	LastCheckOK    *bool      `json:"last_check_ok"`                                                                              // 最近一次测试是否通过，nil 表示没测过
 	LastCheckError string     `gorm:"type:text;not null;default:''" json:"last_check_error"`                                      // 最近一次失败原因
-	Version        int        `gorm:"not null;default:1" json:"version"`                                                          // 乐观锁 + 客户端缓存失效；改配置才 +1，记录测试结果不变
-	CreatedBy      uint64     `gorm:"not null;default:0" json:"created_by"`                                                       // 创建人
-	UpdatedBy      uint64     `gorm:"not null;default:0" json:"updated_by"`                                                       // 最后修改人
-	CreatedAt      time.Time  `json:"created_at"`                                                                                 // 创建时间
-	UpdatedAt      time.Time  `json:"updated_at"`                                                                                 // 更新时间
+	RetiredAt      *time.Time `json:"retired_at"`
+	BudgetBytes    int64      `gorm:"not null;default:0;check:storage_configs_budget_bytes_check,budget_bytes >= 0" json:"-"`
+	Version        int        `gorm:"not null;default:1" json:"version"`    // 乐观锁 + 客户端缓存失效；改配置才 +1，记录测试结果不变
+	CreatedBy      uint64     `gorm:"not null;default:0" json:"created_by"` // 创建人
+	UpdatedBy      uint64     `gorm:"not null;default:0" json:"updated_by"` // 最后修改人
+	CreatedAt      time.Time  `json:"created_at"`                           // 创建时间
+	UpdatedAt      time.Time  `json:"updated_at"`                           // 更新时间
 }
 
 // TableName 返回表名。
@@ -43,17 +45,23 @@ func StorageSecretName(id uint64) string { return "storage:" + strconv.FormatUin
 // AssetUploadIntent 浏览器直传的上传意图：申请时记下写到哪套存储，之后 complete 一律按它找存储，
 // 不看当前默认存储，所以上传中途切换默认也不会出现“文件在 A、记录指向 B”。
 type AssetUploadIntent struct {
-	ID           uint64     `gorm:"primaryKey" json:"id"`                          // 意图 ID
-	UserID       uint64     `gorm:"not null;index" json:"user_id"`                 // 申请人
-	StorageID    uint64     `gorm:"not null;index" json:"storage_id"`              // 写入的存储
-	StorageKey   string     `gorm:"size:512;not null;uniqueIndex" json:"-"`        // 预分配的对象 key
-	FileName     string     `gorm:"size:255;not null;default:''" json:"file_name"` // 原始文件名
-	MimeType     string     `gorm:"size:128;not null;default:''" json:"mime_type"` // 声明的类型
-	Kind         string     `gorm:"size:16;not null;default:''" json:"kind"`       // image / video / audio
-	DeclaredSize int64      `gorm:"not null;default:0" json:"declared_size"`       // 声明的大小
-	ExpiresAt    time.Time  `gorm:"not null;index" json:"expires_at"`              // 过期时间，过期未完成的由清理任务删除对象
-	CompletedAt  *time.Time `json:"completed_at"`                                  // 完成登记的时间
-	CreatedAt    time.Time  `json:"created_at"`                                    // 创建时间
+	ExpectedStorageVersion int        `gorm:"-" json:"-"`
+	ID                     uint64     `gorm:"primaryKey" json:"id"`                   // 意图 ID
+	UserID                 uint64     `gorm:"not null;index" json:"user_id"`          // 申请人
+	StorageID              uint64     `gorm:"not null;index" json:"storage_id"`       // 写入的存储
+	StorageKey             string     `gorm:"size:512;not null;uniqueIndex" json:"-"` // 预分配的对象 key
+	StagingKey             string     `gorm:"not null;default:''" json:"-"`
+	StagingCleanedAt       *time.Time `json:"-"`
+	CleanupRetryAt         *time.Time `json:"-"`
+	CompletionLeaseUntil   *time.Time `json:"-"`
+	CancelledAt            *time.Time `json:"-"`
+	FileName               string     `gorm:"size:255;not null;default:''" json:"file_name"` // 原始文件名
+	MimeType               string     `gorm:"size:128;not null;default:''" json:"mime_type"` // 声明的类型
+	Kind                   string     `gorm:"size:16;not null;default:''" json:"kind"`       // image / video / audio
+	DeclaredSize           int64      `gorm:"not null;default:0" json:"declared_size"`       // 声明的大小
+	ExpiresAt              time.Time  `gorm:"not null;index" json:"expires_at"`              // 过期时间，过期未完成的由清理任务删除对象
+	CompletedAt            *time.Time `json:"completed_at"`                                  // 完成登记的时间
+	CreatedAt              time.Time  `json:"created_at"`                                    // 创建时间
 }
 
 // TableName 返回表名。

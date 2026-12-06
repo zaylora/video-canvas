@@ -347,7 +347,7 @@ func (s *GenerationTaskService) SubmitTest(ctx context.Context, userID uint64, s
 		}
 	}
 	if err != nil {
-		return nil, err
+		return nil, storageQuotaError(err)
 	}
 
 	// 4. 不推送（is_test 任务对普通用户不可见，管理端自己轮询 GetTestTask）
@@ -520,7 +520,7 @@ func (s *GenerationTaskService) insertAndFreeze(ctx context.Context, task *model
 		return nil, collaborationError(err)
 	}
 	if err != nil {
-		return nil, err
+		return nil, storageQuotaError(err)
 	}
 	return existing, nil
 }

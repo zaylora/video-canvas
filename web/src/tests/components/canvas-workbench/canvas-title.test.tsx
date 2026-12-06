@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import { installDom } from "@/tests/helpers/dom";
+import { installDom, restoreDomAfterPendingEvents } from "@/tests/helpers/dom";
 import { CanvasTitle } from "@/components/canvas-workbench/canvas-title";
 
 test("标题保存失败后保留最终文本，重试成功后清除错误", async () => {
@@ -26,10 +26,9 @@ test("标题保存失败后保留最终文本，重试成功后清除错误", as
       expect(view.container.querySelector('[aria-label="重试改名"]')).toBeNull();
     } finally {
       await view.unmount();
-      await dom.act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     }
   } finally {
-    dom.restore();
+    await restoreDomAfterPendingEvents(dom);
   }
 });
 
@@ -78,6 +77,6 @@ test("标题在输入法组字时失焦，等最终文字再提交；Esc 不保�
       await view.unmount();
     }
   } finally {
-    dom.restore();
+    await restoreDomAfterPendingEvents(dom);
   }
 });

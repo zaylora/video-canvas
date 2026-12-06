@@ -19,7 +19,7 @@ const PAGE_LABEL: Record<AdminChangeItem["target"], string> = {
   user: "用户管理",
   register_settings: "注册设置",
   smtp_settings: "邮件服务",
-  storage: "存储配置",
+  storage: "存储管理",
   image_processor: "图片服务",
   plugin: "插件",
   channel: "渠道",

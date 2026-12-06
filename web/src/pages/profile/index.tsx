@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { useSearchParams } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 import { CalendarDays, PenLine, RotateCcw } from "lucide-react";
 
+import { storageManagementHref } from "@/api/storage-cleanup";
 import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import {
   displayName,
   joinedText,
   parseProfileTab,
+  PROFILE_TABS,
   type ProfileTab,
 } from "@/utils/profile/profile-rules";
 
@@ -20,13 +22,12 @@ import { OverviewTab } from "./overview-tab";
 import { ProfileTab as ProfileFormTab } from "./profile-tab";
 import { SecurityTab } from "./security-tab";
 
-/** tab 的显示名，顺序即界面顺序 */
-const TABS: { value: ProfileTab; label: string }[] = [
-  { value: "overview", label: "概览" },
-  { value: "credits", label: "积分" },
-  { value: "profile", label: "资料" },
-  { value: "security", label: "安全" },
-];
+const TAB_LABELS: Record<ProfileTab, string> = {
+  overview: "概览",
+  credits: "积分",
+  profile: "资料",
+  security: "安全",
+};
 
 /** 角色徽标：普通用户不显示 */
 const ROLE_LABEL: Record<string, string> = {
@@ -106,8 +107,7 @@ function IdentityCard({ onEdit }: { onEdit: () => void }) {
 }
 
 /**
- * 个人中心（设计 docs/design/个人中心）：顶部身份卡 + 概览 / 积分 / 资料 / 安全四个 tab。
- * 当前 tab 同步到 ?tab=，积分页的页码同步到 ?page=，刷新后停在原处，也能直达 /profile?tab=security。
+ * 个人中心的标签同步到 ?tab=，积分页的页码同步到 ?page=。
  */
 export default function ProfilePage() {
   const [params, setParams] = useSearchParams();
@@ -125,14 +125,21 @@ export default function ProfilePage() {
     setParams(next === "overview" ? {} : { tab: next });
   };
 
+  if (params.get("tab") === "storage") {
+    const next = new URLSearchParams(params);
+    next.delete("tab");
+    next.delete("manage");
+    return <Navigate to={storageManagementHref(next)} replace />;
+  }
+
   return (
     <div className="mx-auto grid w-full max-w-260 gap-5 px-4 pt-1 pb-24 md:px-6">
       <IdentityCard onEdit={() => goTab("profile")} />
       <Tabs value={tab} onValueChange={(value) => goTab(parseProfileTab(String(value)))}>
         <TabsList variant="line" aria-label="个人中心">
-          {TABS.map((item) => (
-            <TabsTrigger key={item.value} value={item.value} className="px-3">
-              {item.label}
+          {PROFILE_TABS.map((value) => (
+            <TabsTrigger key={value} value={value} className="px-2 sm:px-3">
+              {TAB_LABELS[value]}
             </TabsTrigger>
           ))}
         </TabsList>

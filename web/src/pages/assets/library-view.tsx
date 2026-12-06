@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
 import { useDropzone, type FileRejection } from "react-dropzone";
 import { ChevronRight, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -10,6 +11,7 @@ import {
   renameLibraryItem,
 } from "@/api/asset-library";
 import type { FolderDto, LibraryItemDto } from "@/api/asset-library/type";
+import { storageManagementHref } from "@/api/storage-cleanup";
 import { LibraryAssetCard } from "@/components/assets/asset-card";
 import { AssetGridSkeleton, AssetMasonry, LoadMoreFooter } from "@/components/assets/asset-grid";
 import { AssetPreview, type AssetPreviewEntry } from "@/components/assets/asset-preview";
@@ -69,6 +71,7 @@ export function LibraryView({
   folder: string | null;
   onFolderChange: (folder: string | null, options?: { replace?: boolean }) => void;
 }) {
+  const navigate = useNavigate();
   const [input, setInput] = useState("");
   const q = useDebouncedValue(input);
   const searching = q.trim() !== "";
@@ -152,7 +155,7 @@ export function LibraryView({
     if (!ok) return;
     folders.adjust(item.folderId, -1);
     folders.reload();
-    toast.success("已删除");
+    toast.success("已移出资产库");
   };
 
   const confirmRemove = () => {
@@ -341,6 +344,9 @@ export function LibraryView({
                   onRename={() => setRenamingItem(item)}
                   onMove={() => setMoving(item)}
                   onRemove={() => setRemoving(item)}
+                  onManageStorage={() =>
+                    navigate(storageManagementHref({ view: "all", asset: asset.id }))
+                  }
                   onDeleteAsset={
                     asset.kind === "audio" && asset.source === "upload"
                       ? () => setDeletingAsset(item)
@@ -431,7 +437,7 @@ export function LibraryView({
           <AlertDialogHeader>
             <AlertDialogTitle>删除文件夹「{deleting?.name}」？</AlertDialogTitle>
             <AlertDialogDescription>
-              将移除文件夹及其中 {deleting?.itemCount ?? 0} 个素材；画布里已使用的素材不受影响。
+              其中 {deleting?.itemCount ?? 0} 个素材会移出资产库，空间占用不变。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -446,15 +452,15 @@ export function LibraryView({
       <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除这个素材？</AlertDialogTitle>
+            <AlertDialogTitle>从资产库移出这个素材？</AlertDialogTitle>
             <AlertDialogDescription>
-              将从个人资产库移除；画布里已使用的素材不受影响。
+              素材仍可在原来的画布中使用，空间占用不变。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={confirmRemove}>
-              删除
+              移出资产库
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

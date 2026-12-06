@@ -188,7 +188,14 @@ func (r *DramaShareRepository) Retire(ctx context.Context, user, id uint64) erro
 	if err := r.db.WithContext(ctx).Where("drama_id = ?", id).Delete(&model.DramaViewer{}).Error; err != nil {
 		return err
 	}
-	return NewDramaRepository(r.db).DeleteProject(ctx, user, id)
+	if err := suppressProjectRecovery(r.db.WithContext(ctx)); err != nil {
+		return err
+	}
+	repo := NewDramaRepository(r.db)
+	if err := repo.DeleteProject(ctx, user, id); err != nil {
+		return err
+	}
+	return repo.DeleteDramaScript(ctx, user, id)
 }
 
 // loadScript 读这部短剧的结构化剧本：人物表、地点表、场次和元素，按各自的顺序。

@@ -49,12 +49,14 @@ afterEach(() => {
 
 test("格子联动常驻明细，两种清除方式恢复周期，换周期清除选择", async () => {
   const requests: { period: string; as_of: string; bucket?: number }[] = [];
+  const requestedPaths: (string | undefined)[] = [];
   let blockSelection = false;
   let releaseSelection = () => {};
   const blockedSelection = new Promise<void>((resolve) => {
     releaseSelection = resolve;
   });
   instance.defaults.adapter = async (config) => {
+    requestedPaths.push(config.url);
     let data: unknown = {};
     if (config.url === "/credits") data = { available: 600, frozen: 0 };
     const window = config.params?.period === "today" ? summary : daily;
@@ -107,6 +109,9 @@ test("格子联动常驻明细，两种清除方式恢复周期，换周期清�
   const clear = () =>
     [...usage().querySelectorAll("button")].find((item) => item.textContent === "返回整个周期");
   try {
+    const storage = container.querySelector('section[aria-label="存储用量"]');
+    expect(storage).toBeNull();
+    expect(requestedPaths).not.toContain("/me/storage");
     expect(usage().textContent).toContain("周期模型");
     expect(usageTotal()).toBe("550 积分");
     expect(cell().getAttribute("aria-label")).toContain("已结算 500 积分");

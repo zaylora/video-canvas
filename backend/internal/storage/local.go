@@ -108,6 +108,19 @@ func (l *LocalStorage) Open(ctx context.Context, key string) (io.ReadCloser, err
 
 var _ Copier = (*LocalStorage)(nil)
 
+// Stat 返回本地对象的实际大小，供复制前校验用量。
+func (l *LocalStorage) Stat(ctx context.Context, key string) (ObjectInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return ObjectInfo{}, err
+	}
+	file, info, err := l.openFile(key)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	_ = file.Close()
+	return ObjectInfo{Size: info.Size(), ContentType: mime.TypeByExtension(filepath.Ext(key))}, nil
+}
+
 // Copy 在本地磁盘上复制文件，沿用 Put 的原子写入；源不存在返回 ErrNotFound。
 func (l *LocalStorage) Copy(ctx context.Context, srcKey, dstKey string) error {
 	f, info, err := l.openFile(srcKey)

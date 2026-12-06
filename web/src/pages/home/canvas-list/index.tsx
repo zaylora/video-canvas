@@ -15,6 +15,7 @@ import {
 } from "@/components/home/canvas-card";
 import { ImportCanvasButton } from "@/components/home/import-canvas-button";
 import { ImportResultDialog } from "@/components/home/import-result-dialog";
+import { RecentDeletedProjects } from "@/components/home/project-cleanup";
 import { Segmented } from "@/components/home/segmented";
 import { Button } from "@/components/ui/button";
 import { RECENT_CANVAS_LIMIT } from "@/constants/creation";
@@ -200,6 +201,7 @@ export default function CanvasList() {
           ]}
         />
         <div className="ml-auto flex items-center gap-1">
+          {(showCanvases || showDramas) && <RecentDeletedProjects />}
           {showCanvases && (
             <ImportCanvasButton importing={canvasImport.importing} onPick={canvasImport.pick} />
           )}

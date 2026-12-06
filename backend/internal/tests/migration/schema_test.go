@@ -29,6 +29,11 @@ var autoMigrateOnly = map[string]bool{
 	"index idx_task_waiting":       true,
 	// 默认指针跨分类模板表，GORM 自动迁移无法表达此组合外键的同类约束。
 	"constraint drama_prompt_preset_groups.fk_drama_preset_default": true,
+	// 引用可见性视图依赖 SQL 投影函数，不由 GORM 建表。
+	"column storage_cleanup_effective_refs.owner_id":   true,
+	"column storage_cleanup_effective_refs.ref":        true,
+	"column storage_cleanup_effective_refs.source":     true,
+	"column storage_cleanup_effective_refs.source_key": true,
 }
 
 // TestMigrationFileNames 检查内嵌迁移文件的命名：符合规则、从 0001 开始连续编号、不重复。

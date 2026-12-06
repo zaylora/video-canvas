@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>用户管理 · 素材用量单元格原型</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --background: oklch(0.95 0.007 85);
+        --card: oklch(0.985 0.004 85);
+        --foreground: oklch(0.145 0 0);
+        --muted: oklch(0.92 0.008 85);
+        --muted-foreground: oklch(0.5 0.015 85);
+        --border: oklch(0.22 0.02 85 / 0.1);
+        --blue: oklch(0.58 0.15 250);
+        --purple: oklch(0.55 0.2 295);
+        --cyan: oklch(0.62 0.12 205);
+        --green: oklch(0.58 0.14 150);
+        --warning: oklch(0.7 0.16 70);
+        --danger: oklch(0.6 0.2 25);
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--background); color: var(--foreground); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Geist Variable", "PingFang SC", sans-serif; }
+      button { font: inherit; }
+      .page { max-width: 1080px; margin: 0 auto; padding: 40px 28px 64px; }
+      .eyebrow { color: var(--muted-foreground); font-size: 12px; letter-spacing: .08em; }
+      h1 { margin: 6px 0 8px; font-size: 25px; letter-spacing: -.03em; }
+      .intro { max-width: 640px; margin: 0; color: var(--muted-foreground); }
+      .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 28px 0 12px; }
+      .toolbar button { border: 1px solid var(--border); border-radius: 999px; background: var(--card); padding: 7px 12px; cursor: pointer; }
+      .toolbar button[data-active="true"] { background: var(--foreground); color: var(--card); }
+      .table-card { overflow: visible; border: 1px solid var(--border); border-radius: 16px; background: color-mix(in oklch, var(--card) 92%, transparent); box-shadow: 0 12px 40px oklch(0.3 0.02 85 / .06); }
+      .table-head, .user-row { display: grid; grid-template-columns: 42px minmax(220px, 1fr) 110px 184px 42px; align-items: center; gap: 18px; padding: 0 18px; }
+      .table-head { min-height: 42px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); font-size: 12px; }
+      .user-row { min-height: 122px; border-bottom: 1px solid var(--border); }
+      .user-row:last-child { border-bottom: 0; }
+      .user { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .avatar { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--muted); font-weight: 650; }
+      .name { font-weight: 650; }
+      .email { margin-top: 2px; color: var(--muted-foreground); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tag { display: inline-flex; border-radius: 6px; background: var(--muted); padding: 3px 7px; color: var(--muted-foreground); font-size: 12px; }
+      .usage { position: relative; min-width: 0; cursor: pointer; border-radius: 10px; padding: 8px 7px; margin: -8px -7px; }
+      .usage:hover, .usage:focus-visible { outline: 2px solid color-mix(in oklch, var(--blue) 35%, transparent); outline-offset: 2px; background: color-mix(in oklch, var(--muted) 48%, transparent); }
+      .usage-summary { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-variant-numeric: tabular-nums; }
+      .usage-summary strong { font-size: 13px; }
+      .usage-summary span { color: var(--muted-foreground); font-size: 11px; white-space: nowrap; }
+      .meter { display: flex; height: 6px; overflow: hidden; margin: 7px 0 8px; border-radius: 999px; background: var(--muted); }
+      .meter i { display: block; min-width: 2px; height: 100%; }
+      .image { background: var(--blue); } .video { background: var(--purple); } .audio { background: var(--cyan); } .text { background: var(--green); }
+      .usage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+      .usage-kind { display: flex; align-items: center; gap: 4px; min-width: 0; }
+      .usage-kind b { flex: 0 0 5px; width: 5px; height: 5px; border-radius: 50%; }
+      .usage-kind label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .usage-kind em { margin-left: auto; color: var(--foreground); font-style: normal; white-space: nowrap; }
+      .warning .usage-summary strong, .warning .usage-summary span { color: var(--warning); }
+      .warning .meter { box-shadow: inset -3px 0 0 var(--warning); }
+      .over .usage-summary strong { color: var(--danger); }
+      .over .meter { background: color-mix(in oklch, var(--danger) 18%, var(--muted)); }
+      .over .meter i { background: var(--danger); }
+      .empty { color: var(--muted-foreground); font-size: 12px; padding: 8px 0; }
+      .popover { position: absolute; z-index: 2; right: 0; top: calc(100% + 8px); display: none; width: 220px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: 0 14px 32px oklch(0.3 0.02 85 / .14); }
+      .usage:hover .popover, .usage:focus-within .popover { display: block; }
+      .popover h3 { margin: 0 0 8px; font-size: 12px; }
+      .popover p { margin: 4px 0; color: var(--muted-foreground); font-size: 11px; }
+      .note { margin-top: 14px; color: var(--muted-foreground); font-size: 12px; }
+      @media (max-width: 780px) { .table-head, .user-row { grid-template-columns: 34px minmax(170px, 1fr) 168px 30px; gap: 12px; padding: 0 12px; } .table-head > :nth-child(3), .user-row > :nth-child(3) { display: none; } .page { padding: 28px 14px 48px; } }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <div class="eyebrow">用户管理 / 列表单元格方案</div>
+      <h1>素材用量 · 紧凑空间构成</h1>
+      <p class="intro">把容量判断放在第一层，把分类构成压缩成两行。管理员扫一眼就能知道谁接近上限，以及空间主要被哪类素材占用。</p>
+      <div class="toolbar" aria-label="查看状态">
+        <button data-state="normal" data-active="true">正常</button>
+        <button data-state="warning">接近上限</button>
+        <button data-state="over">超出额度</button>
+        <button data-state="empty">暂无用量</button>
+      </div>
+      <section class="table-card" aria-label="用户列表示例">
+        <div class="table-head"><span>选择</span><span>用户</span><span>角色</span><span>素材用量</span><span>操作</span></div>
+        <div id="rows"></div>
+      </section>
+      <p class="note">点击「素材用量」单元格进入用户存储详情；悬停或聚焦查看件数、精确字节数和更新时间。</p>
+    </main>
+    <script>
+      const states = {
+        normal: { used: "1.28 GiB", limit: "/ 5 GiB", ratios: [64, 30, 4, 2], rows: [["图片", "820 MiB", "image"], ["视频", "390 MiB", "video"], ["音频", "48 MiB", "audio"], ["文本", "22 MiB", "text"]], count: "57 件" },
+        warning: { used: "4.62 GiB", limit: "/ 5 GiB", ratios: [42, 48, 7, 3], rows: [["图片", "1.94 GiB", "image"], ["视频", "2.22 GiB", "video"], ["音频", "330 MiB", "audio"], ["文本", "130 MiB", "text"]], count: "184 件" },
+        over: { used: "5.34 GiB", limit: "/ 5 GiB", ratios: [20, 67, 8, 5], rows: [["图片", "1.08 GiB", "image"], ["视频", "3.58 GiB", "video"], ["音频", "440 MiB", "audio"], ["文本", "240 MiB", "text"]], count: "209 件" },
+        empty: null,
+      };
+      const users = [{ name: "林遥", email: "linyao@example.com", role: "普通用户" }, { name: "周序", email: "zhouxu@example.com", role: "运营管理员" }, { name: "陈禾", email: "chenhe@example.com", role: "普通用户" }];
+      let state = "normal";
+      function usageHTML(kind) {
+        const data = states[kind];
+        if (!data) return '<div class="empty">暂无用量</div>';
+        return `<div class="usage-summary"><strong>${data.used}</strong><span>${data.limit}</span></div><div class="meter" aria-label="已用 ${data.used} ${data.limit}">${data.ratios.map((ratio, index) => `<i class="${data.rows[index][2]}" style="width:${ratio}%"></i>`).join("")}</div><div class="usage-grid">${data.rows.map((row) => `<span class="usage-kind"><b class="${row[2]}"></b><label>${row[0]}</label><em>${row[1]}</em></span>`).join("")}</div><div class="popover"><h3>素材用量详情</h3><p>已用 ${data.used} ${data.limit} · ${data.count}</p><p>更新时间：刚刚</p><p>点击进入存储详情查看素材清单</p></div>`;
+      }
+      function render() {
+        document.querySelector("#rows").innerHTML = users.map((user) => `<div class="user-row"><span>□</span><div class="user"><span class="avatar">${user.name[0]}</span><div><div class="name">${user.name}</div><div class="email">${user.email}</div></div></div><span class="tag">${user.role}</span><div class="usage ${state === "warning" ? "warning" : state === "over" ? "over" : ""}" tabindex="0" role="button" aria-label="查看 ${user.name} 的素材用量">${usageHTML(state)}</div><span>⋯</span></div>`).join("");
+      }
+      document.querySelectorAll("[data-state]").forEach((button) => button.addEventListener("click", () => { state = button.dataset.state; document.querySelectorAll("[data-state]").forEach((item) => item.dataset.active = String(item === button)); render(); }));
+      render();
+    </script>
+  </body>
+</html>

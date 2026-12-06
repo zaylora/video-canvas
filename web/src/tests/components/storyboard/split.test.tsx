@@ -9,7 +9,7 @@ import type {
 import type { useModelsStore as UseModelsStore } from "@/store/models";
 import type { useStoryboardSplit as UseSplitStore } from "@/store/storyboard-split";
 import type { ApiError as ApiErrorClass } from "@/utils/requests/request";
-import { installDom, type DomEnv } from "@/tests/helpers/dom";
+import { installDom, restoreDomAfterPendingEvents, type DomEnv } from "@/tests/helpers/dom";
 import type { CanvasEdge, CanvasNode, StoryboardShot } from "@/types";
 
 /**
@@ -166,9 +166,9 @@ beforeAll(async () => {
     );
   };
 });
-afterAll(() => {
+afterAll(async () => {
   useModels.setState({ byKind: {} });
-  dom.restore();
+  await restoreDomAfterPendingEvents(dom);
 });
 
 beforeEach(() => {

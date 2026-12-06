@@ -193,6 +193,8 @@ export type UploadIntent = {
   headers?: Record<string, string>;
   /** 凭证过期时间（ISO 时间串） */
   expires_at?: string;
+  /** 直传失败时可由服务器中转并复用同一意图 */
+  proxy_supported?: boolean;
 };
 
 /** 上传素材的可选项 */

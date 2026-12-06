@@ -2,13 +2,18 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { useState } from "react";
 
 import { PresetEditor, type PresetEdit } from "@/pages/admin/drama-prompt-presets/preset-editor";
-import { holdExitAnimations, installDom, type DomEnv } from "@/tests/helpers/dom";
+import {
+  holdExitAnimations,
+  installDom,
+  restoreDomAfterPendingEvents,
+  type DomEnv,
+} from "@/tests/helpers/dom";
 
 let dom: DomEnv;
 beforeAll(async () => {
   dom = await installDom();
 });
-afterAll(() => dom.restore());
+afterAll(() => restoreDomAfterPendingEvents(dom));
 
 function PromptEditorHarness() {
   const [edit, setEdit] = useState<PresetEdit | null>(null);

@@ -47,13 +47,19 @@ type UseCanvasMenuOptions = {
   setEdges: React.Dispatch<React.SetStateAction<CanvasEdge[]>>;
   /** 各种类新建时预选的模型 id，缺省由节点自己回落到清单第一条 */
   defaultModels?: Record<string, string>;
+  uploadAsset?: typeof import("@/api/asset").uploadAsset;
 };
 
 /**
  * 「添加节点」菜单的状态机：双击空白或拉线落空时记录锚点，
  * 选定种类后就地建节点，并把拉线落空那根边补上。
  */
-export function useCanvasMenu({ setNodes, setEdges, defaultModels }: UseCanvasMenuOptions) {
+export function useCanvasMenu({
+  setNodes,
+  setEdges,
+  defaultModels,
+  uploadAsset,
+}: UseCanvasMenuOptions) {
   const { flowToScreenPosition, getInternalNode, getNode, getNodes, screenToFlowPosition } =
     useReactFlow<CanvasNode, CanvasEdge>();
   const [menu, setMenu] = useState<CanvasMenuState | null>(null);
@@ -347,10 +353,10 @@ export function useCanvasMenu({ setNodes, setEdges, defaultModels }: UseCanvasMe
         fileName: item.file.name,
       });
       const detached = !!placement.connection && !connected;
-      const outcome = await uploadRunner.start(id, item.file, patchNode);
+      const outcome = await uploadRunner.start(id, item.file, patchNode, uploadAsset);
       return { outcome, detached };
     },
-    [patchNode, placeNode],
+    [patchNode, placeNode, uploadAsset],
   );
 
   /**

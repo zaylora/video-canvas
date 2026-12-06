@@ -106,34 +106,39 @@ type aiSecretCacheItem struct {
 
 // SetSecret 设置（覆盖）凭证。只写：明文用 AES-256-GCM 加密后入库，之后任何接口都读不回明文。
 func (s *AIConfigService) SetSecret(ctx context.Context, name, value string, adminID uint64) error {
+	secret, err := s.encryptSecret(name, value, adminID)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.UpsertSecret(ctx, secret); err != nil {
+		return err
+	}
+	s.ForgetSecret(name)
+	logger.Info("设置凭证", zap.String("name", name), zap.Uint64("admin_id", adminID))
+	return nil
+}
+
+func (s *AIConfigService) encryptSecret(name, value string, adminID uint64) (*model.AISecret, error) {
 	// 1. 没有主密钥就无法加密：返回明确的服务端错误，而不是悄悄存明文
 	if s.cipher == nil {
-		return errcode.ErrInternal.WithMsg(ErrAISecretKeyMissing.Error())
+		return nil, errcode.ErrInternal.WithMsg(ErrAISecretKeyMissing.Error())
 	}
 	// 2. 参数校验；粘贴 Key 时常带首尾空白 / 换行，先去掉
 	if !aiSecretNameRe.MatchString(name) {
-		return errcode.ErrInvalidParams.WithMsg("凭证名只能包含字母、数字、下划线、点、冒号和短横线，且以字母或数字开头")
+		return nil, errcode.ErrInvalidParams.WithMsg("凭证名只能包含字母、数字、下划线、点、冒号和短横线，且以字母或数字开头")
 	}
 	value = strings.TrimSpace(value)
 	if value == "" || len(value) > aiSecretMaxLen {
-		return errcode.ErrInvalidParams.WithMsg(fmt.Sprintf("凭证值不能为空，且不超过 %d 字节", aiSecretMaxLen))
+		return nil, errcode.ErrInvalidParams.WithMsg(fmt.Sprintf("凭证值不能为空，且不超过 %d 字节", aiSecretMaxLen))
 	}
 	// 3. 加密并入库
 	ct, nonce, err := s.cipher.seal(name, value)
 	if err != nil {
-		return fmt.Errorf("加密凭证失败：%w", err)
+		return nil, fmt.Errorf("加密凭证失败：%w", err)
 	}
-	if err := s.repo.UpsertSecret(ctx, &model.AISecret{
+	return &model.AISecret{
 		Name: name, Ciphertext: ct, Nonce: nonce, KeyVersion: aiSecretKeyVersion, UpdatedBy: adminID, UpdatedAt: s.now(),
-	}); err != nil {
-		return err
-	}
-	// 4. 清掉本实例的明文缓存，让新值立即生效（日志只记名字，不记值）
-	s.secMu.Lock()
-	delete(s.secCache, name)
-	s.secMu.Unlock()
-	logger.Info("设置凭证", zap.String("name", name), zap.Uint64("admin_id", adminID))
-	return nil
+	}, nil
 }
 
 // ForgetSecret 清掉本实例对该凭证的明文缓存：渠道被删除（连同它的 Key）后调用，避免缓存里的旧明文在过期前还能被取到。
@@ -160,6 +165,9 @@ func (s *AIConfigService) SecretIsSet(ctx context.Context, name string) (bool, e
 // Get 实现 provider.SecretResolver：解密并返回凭证明文，只给插件宿主的鉴权注入环节使用。
 // 明文只放在内存缓存里（有过期时间，SetSecret 会立即清除），不进日志、不进插件 ctx（auth: custom 且渠道开启除外）。
 func (s *AIConfigService) Get(ctx context.Context, name string) (string, error) {
+	if strings.HasPrefix(name, "storage:") {
+		return s.readSecret(ctx, name)
+	}
 	// 1. 内存缓存：轮询很频繁，避免每次请求都查库解密
 	now := s.now()
 	s.secMu.Lock()
@@ -168,7 +176,17 @@ func (s *AIConfigService) Get(ctx context.Context, name string) (string, error) 
 		return it.value, nil
 	}
 	s.secMu.Unlock()
+	plain, err := s.readSecret(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	s.secMu.Lock()
+	s.secCache[name] = aiSecretCacheItem{value: plain, expires: now.Add(aiSecretCacheTTL)}
+	s.secMu.Unlock()
+	return plain, nil
+}
 
+func (s *AIConfigService) readSecret(ctx context.Context, name string) (string, error) {
 	// 2. 没有主密钥无法解密
 	if s.cipher == nil {
 		return "", ErrAISecretKeyMissing
@@ -188,9 +206,5 @@ func (s *AIConfigService) Get(ctx context.Context, name string) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("%w：%s", err, name)
 	}
-	// 4. 写缓存
-	s.secMu.Lock()
-	s.secCache[name] = aiSecretCacheItem{value: plain, expires: now.Add(aiSecretCacheTTL)}
-	s.secMu.Unlock()
 	return plain, nil
 }

@@ -8,6 +8,7 @@ import {
   removeLibraryItem,
 } from "@/api/asset-library";
 import type { AssetKind, GeneratedItemDto } from "@/api/asset-library/type";
+import { actOnPersonalLifecycle } from "@/api/storage-lifecycle";
 import { AddToLibraryAction } from "@/components/assets/add-to-library-action";
 import { AssetKindTabs } from "@/components/assets/asset-kind-tabs";
 import { HistoryAssetCard } from "@/components/assets/asset-card";
@@ -124,7 +125,7 @@ export function HistoryView() {
     const target = deleting;
     if (!target) return;
     setDeleting(null);
-    if (await hideFromHistory(list, target.asset.id, HISTORY_API)) toast.success("已删除");
+    if (await hideFromHistory(list, target.asset.id, HISTORY_API)) toast.success("已隐藏生成记录");
   };
 
   const clearFilters = () => {
@@ -208,6 +209,12 @@ export function HistoryView() {
                 onAddToLibrary={() => setAdding(item)}
                 onOpenCanvas={(id) => window.open(`/canvas/${id}`, "_blank", "noopener")}
                 onDelete={() => setDeleting(item)}
+                onKeep={() =>
+                  void actOnPersonalLifecycle(item.asset.id, "keep").then(
+                    () => toast.success("素材已设为保留"),
+                    () => undefined,
+                  )
+                }
               />
             ))}
           </AssetMasonry>
@@ -232,15 +239,15 @@ export function HistoryView() {
       <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>从生成历史删除？</AlertDialogTitle>
+            <AlertDialogTitle>隐藏这条生成记录？</AlertDialogTitle>
             <AlertDialogDescription>
-              只是不再显示在生成历史里；画布、对话和个人资产库中的这份素材不受影响。
+              素材仍可在原来的画布、对话或资产库中使用，空间占用不变。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={() => void confirmDelete()}>
-              删除
+              隐藏记录
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

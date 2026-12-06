@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 
 import { getUser, listUsers } from "@/api/admin/users";
-import type { UserDetail, UserListItem, UserRole, UserStatus } from "@/api/admin/users/type.d";
+import type {
+  UserDetail,
+  UserListItem,
+  UserRole,
+  UserStatus,
+  UserStorageFilter,
+  UserStorageSort,
+} from "@/api/admin/users/type.d";
 import { isUserNotFound } from "@/utils/admin/user-rules";
 
 /** 列表默认每页条数 */
@@ -11,14 +18,24 @@ export const DEFAULT_PAGE_SIZE = 20;
 /** 弹窗页签 */
 export type UserTab = "overview" | "tasks" | "credits" | "logins";
 
+export type AccountStorageTab = "usage" | "materials" | "cleanup";
+
 /** 状态筛选：all 为不筛 */
 export type StatusFilter = "all" | UserStatus;
 
 /** 角色筛选：all 为不筛 */
 export type RoleFilter = "all" | UserRole;
 
+/** 配额筛选，all 为不筛 */
+export type StorageFilter = "all" | UserStorageFilter;
+
+/** 列表排序，default 为最新注册优先 */
+export type StorageSort = "default" | UserStorageSort;
+
 const STATUSES: StatusFilter[] = ["all", "active", "disabled"];
 const ROLES: RoleFilter[] = ["all", "user", "admin", "super_admin"];
+const STORAGE_FILTERS: StorageFilter[] = ["all", "over_limit", "grant_active"];
+const STORAGE_SORTS: StorageSort[] = ["default", "storage_used", "grant_expiry"];
 
 const pick = <T extends string>(value: string | null, allowed: T[], fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback;
@@ -34,10 +51,25 @@ export type ListState = "loading" | "ready" | "error";
  */
 export function useUsers() {
   const [params, setParams] = useSearchParams();
+  const { state: locationState } = useLocation();
   const q = params.get("q") ?? "";
   const status = pick(params.get("status"), STATUSES, "all");
   const role = pick(params.get("role"), ROLES, "all");
+  const storageFilter = pick(params.get("storage_filter"), STORAGE_FILTERS, "all");
+  const storageSort = pick(params.get("sort"), STORAGE_SORTS, "default");
   const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
+  const linkedIdParam = params.get("storageUser") ?? "";
+  const linkedIdNumber = Number(linkedIdParam);
+  const storageUserId =
+    /^[1-9][0-9]*$/.test(linkedIdParam) && Number.isSafeInteger(linkedIdNumber)
+      ? linkedIdNumber
+      : null;
+  const storageBack = params.get("storageBack");
+  const storageTab = pick<AccountStorageTab>(
+    params.get("storageTab"),
+    ["usage", "materials", "cleanup"],
+    "usage",
+  );
   const [userId, setUserId] = useState<number | null>(null);
   const [tab, setTab] = useState<UserTab>("overview");
 
@@ -57,12 +89,13 @@ export function useUsers() {
    * 改 URL 参数。react-router 的 setSearchParams 每次 URL 变化都换身份，
    * 这里用 ref 兜一层，让 update 以及下面所有操作函数保持稳定，不会反复触发依赖它们的 effect。
    */
-  const setParamsRef = useRef(setParams);
+  const navigation = useRef({ setParams, state: locationState });
   useEffect(() => {
-    setParamsRef.current = setParams;
+    navigation.current = { setParams, state: locationState };
   });
   const update = useCallback((patch: Record<string, string | null>) => {
-    setParamsRef.current(
+    const { setParams, state } = navigation.current;
+    setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         for (const [key, value] of Object.entries(patch)) {
@@ -71,11 +104,16 @@ export function useUsers() {
         }
         return next;
       },
-      { replace: true },
+      { replace: true, state },
     );
   }, []);
 
-  const filtering = q.trim() !== "" || status !== "all" || role !== "all";
+  const filtering =
+    q.trim() !== "" ||
+    status !== "all" ||
+    role !== "all" ||
+    storageFilter !== "all" ||
+    storageSort === "grant_expiry";
 
   useEffect(() => {
     const mine = ++seq.current;
@@ -84,6 +122,8 @@ export function useUsers() {
       q: q.trim() || undefined,
       status: status === "all" ? undefined : status,
       role: role === "all" ? undefined : role,
+      storage_filter: storageFilter === "all" ? undefined : storageFilter,
+      sort: storageSort === "default" ? undefined : storageSort,
       page,
       page_size: pageSize,
     })
@@ -108,7 +148,7 @@ export function useUsers() {
       .finally(() => {
         if (mine === seq.current) setRefreshing(false);
       });
-  }, [q, status, role, page, pageSize, version, filtering]);
+  }, [q, status, role, storageFilter, storageSort, page, pageSize, version, filtering]);
 
   /** 有筛选时「筛出 N / 总数 人」需要总数：没见过无筛选的总数就单独问一次 */
   useEffect(() => {
@@ -140,15 +180,28 @@ export function useUsers() {
       setStatus: (value: StatusFilter) =>
         update({ status: value === "all" ? null : value, page: null }),
       setRole: (value: RoleFilter) => update({ role: value === "all" ? null : value, page: null }),
+      setStorageFilter: (value: StorageFilter) =>
+        update({ storage_filter: value === "all" ? null : value, page: null }),
+      setStorageSort: (value: StorageSort) =>
+        update({ sort: value === "default" ? null : value, page: null }),
       setPage: (value: number) => update({ page: value > 1 ? String(value) : null }),
       setPageSize: (value: number) => {
         setPageSizeState(value);
         update({ page: null });
       },
       /** 清除全部筛选（保留弹窗） */
-      clearFilters: () => update({ q: null, status: null, role: null, page: null }),
+      clearFilters: () =>
+        update({ q: null, status: null, role: null, storage_filter: null, sort: null, page: null }),
       /** 打开某个用户的弹窗；换用户时保留页签 */
       openUser: (id: number) => setUserId(id),
+      openStorage: (id: number) => {
+        setUserId(null);
+        setTab("overview");
+        update({ storageUser: String(id), storageTab: null });
+      },
+      closeStorage: () => update({ storageUser: null, storageTab: null }),
+      setStorageTab: (value: AccountStorageTab) =>
+        update({ storageTab: value === "usage" ? null : value }),
       /** 关闭弹窗，页签回到概览 */
       closeUser: () => {
         setUserId(null);
@@ -161,17 +214,22 @@ export function useUsers() {
         update({ page: target > 1 ? String(target) : null });
       },
     }),
-    [update, setPageSizeState, setUserId, setTab],
+    [update],
   );
 
   return {
     q,
     status,
     role,
+    storageFilter,
+    storageSort,
     page,
     pageSize,
     userId,
     tab,
+    storageBack,
+    storageUserId,
+    storageTab,
     items,
     total,
     overallTotal,

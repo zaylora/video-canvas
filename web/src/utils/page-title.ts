@@ -34,6 +34,7 @@ const HOME_SECTIONS: Record<string, string> = {
   canvases: "作品",
   assets: "资产",
   profile: "个人资料",
+  storage: "我的空间",
   conversations: "对话",
   drama: "短剧工作室",
   marketing: "营销工作室",

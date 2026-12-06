@@ -1,0 +1,1246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>存储管理 · 连镜</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --background: oklch(1 0 0); --card: oklch(1 0 0); --foreground: oklch(.145 0 0);
+      --primary: oklch(.205 0 0); --primary-foreground: oklch(.985 0 0);
+      --muted: oklch(.97 0 0); --muted-foreground: oklch(.556 0 0); --border: oklch(.922 0 0);
+      --sidebar: oklch(.985 0 0); --canvas: oklch(.975 0 0); --ring: oklch(.708 0 0);
+      --good: oklch(.6 .15 155); --info: oklch(.58 .15 250); --warn: oklch(.7 .16 70);
+      --danger: oklch(.577 .245 27.325); --ease: cubic-bezier(.2,0,0,1);
+      --group-blue: oklch(.55 .18 255); --group-purple: oklch(.55 .2 295);
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --background: oklch(.145 0 0); --card: oklch(.205 0 0); --foreground: oklch(.985 0 0);
+      --primary: oklch(.922 0 0); --primary-foreground: oklch(.205 0 0);
+      --muted: oklch(.269 0 0); --muted-foreground: oklch(.708 0 0); --border: oklch(1 0 0 / 10%);
+      --sidebar: oklch(.205 0 0); --canvas: oklch(.13 0 0); --ring: oklch(.556 0 0);
+      --good: oklch(.75 .15 155); --info: oklch(.75 .12 240); --warn: oklch(.8 .15 75);
+      --danger: oklch(.704 .191 22.216);
+      --group-blue: oklch(.72 .15 255); --group-purple: oklch(.7 .16 295);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--foreground); font: 14px/1.5 "Geist Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; font-variant-numeric: tabular-nums; }
+    h1,h2,h3,p,dl,ul { margin: 0; } h1 { font-size: 28px; letter-spacing: -.045em; } h2 { font-size: 19px; } h3 { font-size: 15px; }
+    button,input,select { font: inherit; color: inherit; }
+    button,select { cursor: pointer; } button:disabled { cursor: not-allowed; opacity: .46; }
+    button { min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); white-space: nowrap; transition: background 120ms var(--ease), transform 120ms var(--ease); }
+    button:hover:not(:disabled) { background: var(--muted); } button:active:not(:disabled) { transform: scale(.96); }
+    button.primary { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+    button.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--primary), var(--background) 14%); }
+    button.text { border-color: transparent; background: transparent; padding-inline: 8px; } button.danger { color: var(--danger); }
+    a { color: inherit; } :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+    input:not([type=checkbox]),select { width: 100%; min-height: 36px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); }
+    input[type=checkbox] { accent-color: var(--primary); width: 16px; height: 16px; flex: none; }
+    label { display: grid; gap: 5px; font-size: 13px; min-width: 0; } label.check { display: flex; align-items: start; gap: 8px; }
+    fieldset { display: grid; gap: 16px; border: 0; padding: 0; min-width: 0; margin: 0; }
+    .shell { display: grid; grid-template-columns: 198px minmax(0, 1fr); min-height: 100svh; }
+    aside { border-right: 1px solid var(--border); background: var(--sidebar); padding: 24px 14px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; margin: 0 8px 32px; }
+    .mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; font-size: 13px; background: var(--primary); color: var(--primary-foreground); }
+    .nav-item { display: block; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--muted); text-decoration: none; font-weight: 650; }
+    .shell-main { min-width: 0; }
+    .top { position: sticky; z-index: 2; top: 0; border-bottom: 1px solid var(--border); background: var(--background); }
+    .frame { width: 100%; padding-inline: clamp(14px, 2.6vw, 36px); }
+    .mast { padding-block: 17px 10px; } .mast select { width: auto; }
+    .mast .actions { justify-content: flex-end; }
+    #draft-state:empty { display: none; }
+    #view { display: grid; gap: 18px; padding-block: 24px 32px; }
+    .nav { display: flex; align-items: center; gap: 22px; margin-bottom: -1px; overflow-x: auto; padding-inline: 2px; }
+    .nav a { line-height: 42px; white-space: nowrap; text-decoration: none; border-bottom: 2px solid transparent; color: var(--muted-foreground); }
+    .nav a[aria-current] { color: var(--foreground); border-color: currentColor; font-weight: 650; }
+    .subnav { gap: 20px; border-bottom: 1px solid var(--border); margin-bottom: 0; }
+    .subnav, .section-nav { flex-wrap: wrap; overflow: visible; row-gap: 0; }
+    .section-nav .subnav { flex: 1 1 auto; }
+    .worklist { border-inline-start: 3px solid var(--info); }
+    .worklist .listline > div { min-width: 0; overflow-wrap: anywhere; }
+    .diagnosis { min-width: 0; overflow-wrap: anywhere; }
+    .row,.actions,.filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .spread { justify-content: space-between; }
+    .stack { display: grid; gap: 12px; } .title-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .muted,small { color: var(--muted-foreground); } .small,small { font-size: 12px; }
+    .cards,.columns,.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr)); }
+    .panel { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+    .panel.flush { padding: 0; overflow: hidden; } .padded { padding: 12px 16px; }
+    .metric strong { display: block; margin-top: 5px; font-size: 23px; letter-spacing: -.035em; line-height: 1.25; overflow-wrap: anywhere; }
+    .metric small { display: block; margin-top: 5px; } .metric button { display: block; margin-top: 6px; padding-inline: 0; }
+    .tag { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); border-radius: 20px; padding: 2px 8px; white-space: nowrap; font-size: 12px; }
+    .tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tone, var(--ring)); }
+    .good { --tone: var(--good); } .warn { --tone: var(--warn); } .info { --tone: var(--info); } .bad { --tone: var(--danger); }
+    .filters { align-items: end; } .filters label { min-width: min(100%, 132px); }
+    .table-scroll { overflow-x: auto; } table { border-collapse: collapse; width: 100%; min-width: 590px; text-align: left; }
+    th,td { padding: 8px 12px; border-bottom: 1px solid var(--border); height: 45px; vertical-align: middle; overflow-wrap: anywhere; }
+    th { background: var(--sidebar); color: var(--muted-foreground); font-weight: 550; white-space: nowrap; }
+    tbody tr:last-child td { border-bottom: 0; } tbody tr:hover { background: color-mix(in oklch, var(--muted), transparent 45%); }
+    td:last-child { min-width: 90px; } .pager { border-top: 1px solid var(--border); }
+    .empty { padding: 28px 14px; text-align: center; color: var(--muted-foreground); }
+    .note { padding: 10px 12px; background: var(--muted); border-radius: 8px; overflow-wrap: anywhere; }
+    .note.warn,.note.bad,.note.info { border-inline-start: 3px solid var(--tone); }
+    .listline { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-block: 8px; }
+    .listline + .listline { border-top: 1px solid var(--border); }
+    dl { display: grid; grid-template-columns: minmax(98px, auto) 1fr; gap: 8px 14px; }
+    dt { color: var(--muted-foreground); } dd { margin: 0; overflow-wrap: anywhere; }
+    .sticky-actions { position: sticky; bottom: 0; z-index: 1; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .quota-summary { padding: 12px 16px; gap: 12px 24px; }
+    .quota-summary strong { font-size: 17px; }
+    .quota-default { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, .55fr); gap: 24px; }
+    .quota-sources { border-inline-start: 1px solid var(--border); padding-inline-start: 24px; }
+    .quota-records { overflow-wrap: anywhere; }
+    .quota-records .pager { border-top: 0; border-bottom: 1px solid var(--border); }
+    .quota-record { display: grid; grid-template-columns: minmax(0, 1fr) minmax(105px, auto) auto; align-items: center; gap: 8px 20px; min-height: 56px; padding: 12px 16px; }
+    .quota-record + .quota-record { border-top: 1px solid var(--border); }
+    .quota-record p { margin-top: 4px; }
+    .quota-record > button { justify-self: end; }
+    .lifecycle-entry { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(140px, .55fr) auto; align-items: center; gap: 8px 16px; padding: 12px 16px; min-height: 64px; }
+    .lifecycle-entry + .lifecycle-entry { border-top: 1px solid var(--border); }
+    .lifecycle-entry > div { min-width: 0; overflow-wrap: anywhere; }
+    .lifecycle-entry p { margin-top: 4px; }
+    .lifecycle-results .pager { border-top: 0; border-bottom: 1px solid var(--border); }
+    #batch-bar:empty { display: none; }
+    .lifecycle-rules .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (max-width: 767px) {
+      .lifecycle-entry { grid-template-columns: auto minmax(0, 1fr) auto; }
+      .lifecycle-entry > div:nth-child(3) { grid-column: 2; }
+      .lifecycle-entry > button { grid-column: 3; grid-row: 1 / span 2; }
+      .lifecycle-rules .fields { grid-template-columns: minmax(0, 1fr); }
+    }
+    .quota-record .reason { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .quota-section { gap: 24px; }
+    .quota-impact { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .quota-impact .metric { padding: 12px; }
+    @media (max-width: 767px) {
+      .quota-section { gap: 16px; }
+      .quota-default { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+      .quota-sources { border-inline-start: 0; padding-inline-start: 0; border-top: 1px solid var(--border); padding-top: 12px; }
+      .quota-record { grid-template-columns: minmax(0, 1fr) auto; }
+      .quota-record > :first-child { grid-column: 1 / -1; }
+      dialog.drawer.quota-drawer { width: 100vw; border-radius: 0; }
+    }
+    @media (max-width: 420px) { .quota-impact { grid-template-columns: minmax(0, 1fr); } }
+    #notice:empty { display: none; } #notice { position: fixed; z-index: 5; inset: auto 12px 12px auto; box-shadow: 0 0 0 1px var(--border); max-width: min(390px, calc(100vw - 24px)); }
+    dialog { padding: 0; background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: 12px; width: min(600px, calc(100% - 24px)); max-height: min(88svh, 820px); overflow: hidden; }
+    dialog[open] { display: flex; flex-direction: column; animation: dialog-in 240ms var(--ease) both; }
+    dialog[open].closing { animation: dialog-out 168ms var(--ease) both; }
+    dialog::backdrop { background: color-mix(in oklch, oklch(0 0 0), transparent 57%); }
+    dialog.drawer { height: 100svh; max-height: 100svh; width: min(520px, 100vw); max-width: 100vw; margin: 0 0 0 auto; border-radius: 12px 0 0 12px; --offset-x: 20px; --offset-y: 0px; }
+    .dialog-top,.dialog-footer { flex: none; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+    .dialog-top { position: relative; z-index: 1; }
+    .dialog-footer { border-top: 1px solid var(--border); border-bottom: 0; }
+    .dialog-body { padding: 16px; overflow-y: auto; min-height: 0; }
+    .dialog-body > form { display: grid; gap: 12px; } .dialog-body pre { padding: 10px; overflow: auto; background: var(--muted); }
+    .view-motion { animation: fade-in 120ms var(--ease) both; }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes dialog-in { from { opacity: 0; transform: translate(var(--offset-x, 0px),var(--offset-y, 8px)); } }
+    @keyframes dialog-out { to { opacity: 0; transform: translate(var(--offset-x, 0px),var(--offset-y, 8px)); } }
+    .bucket-more { position: relative; }
+    .bucket-more summary { list-style: none; cursor: pointer; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; }
+    .bucket-more summary::-webkit-details-marker { display: none; }
+    .bucket-more summary:hover { background: var(--muted); }
+    .bucket-menu { position: absolute; top: calc(100% + 4px); right: 0; min-width: 140px; padding: 4px; gap: 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+    .bucket-more[open] .bucket-menu { animation: bucket-menu-in 180ms var(--ease) both; }
+    .bucket-more[open].closing .bucket-menu { animation: dialog-out 126ms var(--ease) both; --offset-y: -4px; }
+    .bucket-menu button { text-align: left; }
+    @keyframes bucket-menu-in { from { opacity: 0; transform: translateY(-4px); } }
+    .bucket-capacity { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+    .bucket-capacity strong { display: block; font-size: clamp(20px,5vw,28px); overflow-wrap: anywhere; }
+    .bucket-capacity > :last-child { text-align: right; }
+    .bucket-meter { display: flex; position: relative; overflow: hidden; height: 14px; border-radius: 999px; background: var(--muted); }
+    .bucket-meter i { flex: none; }
+    .bucket-meter b { position: absolute; inset-block: 0; width: 2px; background: var(--foreground); }
+    .bucket-legend { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px 12px; align-items: center; }
+    .bucket-legend i { display: inline-block; width: 9px; height: 9px; margin-inline-end: 6px; border-radius: 2px; }
+    .bucket-legend .number { text-align: right; }
+    .overview-layout { container-type: inline-size; display: grid; gap: 16px; }
+    .overview-main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); align-items: stretch; gap: 16px; }
+    .overview-writing { display: grid; align-content: start; gap: 16px; padding: 20px; }
+    .overview-writing h3 { font-size: clamp(20px, 3vw, 30px); line-height: 1.25; overflow-wrap: anywhere; }
+    .overview-writing .note { margin-block-start: 4px; }
+    .overview-actions h3,.overview-capacity h3,.overview-followup h3 { font-size: 17px; }
+    .overview-actions .listline { min-height: 48px; padding-block: 10px; }
+    .overview-actions .listline > div { flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
+    .overview-actions .listline button { min-height: 44px; }
+    .overview-actions .padded { padding: 4px 0 0; }
+    .overview-capacity { display: grid; gap: 16px; }
+    .overview-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr)); gap: 12px; }
+    .overview-figures > div { display: grid; align-content: start; gap: 4px; }
+    .overview-number { font-size: clamp(20px, 3vw, 28px); line-height: 1.25; overflow-wrap: anywhere; }
+    .overview-buckets { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+    .overview-bucket { display: grid; grid-template-columns: minmax(0, 1fr) minmax(96px, 1fr) auto; align-items: center; gap: 8px 12px; }
+    .overview-bucket button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+    .overview-share { height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted); }
+    .overview-share span { display: block; height: 100%; border-radius: inherit; background: var(--info); }
+    .overview-followup .panel { display: grid; align-content: start; gap: 10px; }
+    .overview-demo button[aria-pressed="true"] { background: var(--muted); border-color: var(--ring); }
+    @container (max-width: 820px) { .overview-main { grid-template-columns: minmax(0, 1fr); } }
+    @container (max-width: 560px) { .overview-followup { grid-template-columns: minmax(0, 1fr); } .overview-bucket { grid-template-columns: minmax(0, 1fr) auto; } .overview-share { grid-row: 2; grid-column: 1 / -1; } }
+    @media (max-width: 900px) { .shell { grid-template-columns: 1fr; } aside { display: none; } }
+    @media (max-width: 767px) { .columns,.fields { grid-template-columns: minmax(0, 1fr); } .mast { padding-top: 9px; } .mast .actions { justify-content: flex-start; } .mast h1 { font-size: 23px; } .nav { gap: 15px; } #view { padding-top: 14px; gap: 12px; } }
+    @media (max-width: 460px) { .sticky-actions .actions { width: 100%; } .mast .actions button,.mast .actions select { min-height: 30px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; transition: none !important; } button:active { transform: none !important; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside><div class="brand"><span class="mark" aria-hidden="true">连</span>连镜</div><span class="muted small">系统设置</span><a class="nav-item" href="#overview">存储管理</a></aside>
+    <div class="shell-main">
+      <header class="top"><div class="frame">
+        <div class="mast row spread">
+          <div><p class="small muted">系统设置</p><div class="row"><h1>存储管理</h1><span class="tag" id="default-label"></span></div></div>
+          <div class="actions"><span class="small muted">演示</span><select id="role" aria-label="演示角色"><option value="root">超级管理员</option><option value="reader">普通管理员</option></select><button type="button" id="theme" aria-pressed="false">深色</button><button type="button" id="reset">重置演示</button></div>
+        </div>
+        <nav class="nav" id="nav" aria-label="存储管理分区"></nav>
+      </div></header>
+      <main id="view" class="frame"></main>
+    </div>
+  </div>
+  <div id="notice" class="panel" role="status" aria-live="polite"></div>
+  <dialog id="detail" aria-labelledby="dialog-title"></dialog>
+  <script>
+    const main = document.getElementById('view');
+    const panel = document.getElementById('detail');
+    const notice = document.getElementById('notice');
+    const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[character]);
+    const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
+    const gib = (value) => `${number.format(value)} GiB`;
+    const quota = (value) => value === '' ? '不设上限' : gib(Number(value));
+    const signedGrowth = (value) => (value >= 0 ? '+' : '−') + gib(Math.abs(value));
+    const isoDate = (value) => new Date(value).toLocaleString('zh-CN', { hour12: false });
+    const bucketTypes = { oss:'阿里云 OSS', cos:'腾讯云 COS', r2:'Cloudflare R2', s3:'S3 兼容', local:'本地磁盘' };
+    const bucketRoles = { default:'默认写入', historical:'历史读取', standby:'备用', retired:'已退役' };
+    const healthLabels = { healthy:'健康', failed:'检测失败', stale:'检测过期', unchecked:'未检测' };
+    const lifecycleModes = { observe:'仅查看检查结果', recycle:'移入回收站', manual:'管理员确认后删除', automatic:'保留期满后自动删除' };
+    const reasons = { eligible:'初步符合清理条件', not_due:'尚未到期', referenced:'仍在使用', unknown:'无法确认是否仍在使用' };
+    const queueStates = { trashed:'在回收站', deleting:'删除处理中', failed:'删除待重试', deleted:'已永久删除', restored:'已恢复', kept:'已保留', notified:'已通知到期' };
+    const audits = { draft:'保存草稿', publish:'发布策略', cancel:'取消计划', entitlement:'调整用户配额', delegation:'变更配额授权' };
+    const groups = { overview:'概览', buckets:'存储桶', policy:'配额策略', lifecycle:'素材清理' };
+    const tabs = { buckets:{ list:'桶列表', instances:'生效状态' }, policy:{ edit:'策略配置', history:'历史版本', audit:'操作记录' }, lifecycle:{ queue:'清理记录', preview:'清理检查', rules:'保留与清理规则' } };
+    const pageSize = 8;
+
+    function seed() {
+      const plans = [
+        { key:'starter', name:'入门', quota:'25', archived:false, existing:true },
+        { key:'studio', name:'工作室', quota:'200', archived:false, existing:true },
+        { key:'legacy', name:'旧版团队', quota:'80', archived:true, existing:true },
+      ];
+      const history = Array.from({ length:122 }, (_, index) => ({
+        id:122-index, mode:index === 0 ? 'active' : index % 9 === 0 ? 'cancelled' : 'archived',
+        when:new Date(Date.UTC(2026, 11, 3-index, 2)).toISOString(), limit:String(index === 0 ? 20 : 10+index%4*5),
+        reason:index === 0 ? '调整默认配额与工作室套餐' : index % 9 === 0 ? '计划取消' : '调整默认额度',
+        plans:plans.map((plan) => index > 0 && plan.key === 'studio' ? { ...plan, quota:'150' } : { ...plan }),
+      }));
+      const auditExamples = {
+        draft:['15 GiB','20 GiB'], publish:['15 GiB','20 GiB'], cancel:['待生效','已取消'],
+        entitlement:['25 GiB','40 GiB'], delegation:['未授权','已授权'],
+      };
+      const audit = Array.from({ length:145 }, (_, index) => {
+        const action = Object.keys(audits)[index%5];
+        const userChange = action === 'entitlement' || action === 'delegation';
+        const [before,after] = auditExamples[action];
+        return {
+          id:145-index, action, before, after, actor:index%3 ? '管理员 #12' : '管理员 #1',
+          target:userChange ? `用户 #${1000+index}` : `策略 #${122-index%122}`,
+          when:new Date(Date.UTC(2026,11,3,2-index)).toISOString(),
+          reason:userChange ? '按试点权限调整' : '配额例行检查与调整',
+        };
+      });
+      const buckets = [
+        { id:'oss-east', name:'华东生产桶', provider:'oss', region:'cn-hangzhou', role:'default', health:'healthy', usage:423.6, growth:24.8, assets:8425, inflight:19, failed:1, presets:2, threshold:500, growthLimit:30, access:'signed' },
+        { id:'cos-hot', name:'视频分发桶', provider:'cos', region:'ap-shanghai', role:'historical', health:'failed', usage:180.2, growth:13.7, assets:2640, inflight:2, failed:4, presets:0, threshold:200, growthLimit:10, access:'public' },
+        { id:'r2-standby', name:'异地备用桶', provider:'r2', region:'auto', role:'standby', health:'healthy', usage:0, growth:0, assets:0, inflight:0, failed:0, presets:0, threshold:0, growthLimit:0, access:'signed' },
+        { id:'minio-test', name:'MinIO 验证桶', provider:'s3', region:'us-east-1', role:'standby', health:'unchecked', usage:0, growth:null, assets:0, inflight:0, failed:0, presets:0, threshold:0, growthLimit:0, access:'signed' },
+        { id:'local', name:'内置本地磁盘', provider:'local', region:'—', role:'historical', health:'stale', usage:13.8, growth:null, assets:456, inflight:0, failed:0, presets:0, threshold:0, growthLimit:0, access:'signed' },
+      ];
+      const queue = Array.from({ length:29 }, (_, index) => ({
+        id:String(9007199254741991n + BigInt(index)), owner:index%5 === 0 ? '1025' : '1024', bucket:buckets[index%2].id,
+        size:Math.round((.14 + index%8*.11)*100)/100, state:['failed','trashed','deleting','deleted','restored','notified','trashed','kept'][index%8],
+        purge:index%8 !== 6, attempts:index%8 === 0 ? 2 : 0, reason:index%7 === 5 ? 'referenced' : 'eligible', events:[],
+        queuedAt:new Date(Date.UTC(2026,10,25+(index%9),2)).toISOString(),
+      }));
+      const preview = Array.from({ length:34 }, (_, index) => ({
+        id:String(9007199254743991n + BigInt(index)), owner:index%3 === 0 ? '1025' : '1024', bucket:buckets[index%2].id,
+        size:Math.round((.2+index%6*.21)*100)/100, reason:Object.keys(reasons)[index%4], source:['—','—','画布历史 / 协作检查点 / 短剧 / 在途任务','引用索引未就绪'][index%4],
+        existing:index%3 !== 0,
+      }));
+      const rules = { mode:'manual', pilot:'1024', retention:'30', recycle:'7', include:true };
+      return { role:'root', buckets, defaultId:'oss-east', previousId:'', revision:17, observed:17, active:history[0], nextVersion:123, history, audit,
+        edit:{ limit:'20', limited:true, plans:structuredClone(plans), reason:'' }, dirty:false, draft:null, pending:null, scope:'all', timing:'now', when:'', previewResult:null, conflict:false,
+        rules, ruleEdit:{ ...rules }, queue, preview, selected:new Set(),
+        accounts:[
+          { id:'1024', name:'林然', mail:'lin@example.test', plan:'入门', used:24, reserved:3, limit:25, grant:false },
+          { id:'1025', name:'周敏', mail:'zhou@example.test', plan:'工作室', used:139, reserved:8, limit:220, grant:true },
+        ],
+        filters:{ list:{ search:'', provider:'', purpose:'' }, audit:{ action:'' }, queue:{ status:'' }, preview:{ owner:'', bucket:'', reason:'' }, users:{ search:'', condition:'' } }, pages:{}, positions:{}, focus:{} };
+    }
+
+    let state = seed();
+    let route = { group:'overview', sub:'' };
+    let opener;
+    let destination;
+    let submitDialog;
+    let backToDetail;
+    let noticeTimer;
+    const writable = () => state.role === 'root';
+    const bucketOf = (id) => state.buckets.find((bucket) => bucket.id === id);
+    const roleOf = (bucket) => bucket.id === state.defaultId ? 'default' : bucket.role;
+    const selectedStatus = () => state.rules.mode === 'manual' || state.rules.mode === 'automatic';
+
+    function button(label, action, value = '', style = '', disabled = false, hint = '') {
+      return `<button type="button" data-action="${escapeHTML(action)}" data-value="${escapeHTML(value)}" class="${style}" ${disabled ? 'disabled' : ''} ${hint ? `title="${escapeHTML(hint)}"` : ''}>${escapeHTML(label)}</button>`;
+    }
+    function tag(label, tone = '') { return `<span class="tag ${tone}">${escapeHTML(label)}</span>`; }
+    function field(label, name, value, attributes = '') { return `<label>${escapeHTML(label)}<input name="${name}" value="${escapeHTML(value)}" ${attributes}></label>`; }
+    function options(entries, value) { return Object.entries(entries).map(([key, text]) => `<option value="${escapeHTML(key)}" ${key === value ? 'selected' : ''}>${escapeHTML(text)}</option>`).join(''); }
+    function select(label, name, entries, value, attributes = '') { return `<label>${escapeHTML(label)}<select name="${name}" ${attributes}>${options(entries, value)}</select></label>`; }
+    function check(label, name, checked, attributes = '') { return `<label class="check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''} ${attributes}>${escapeHTML(label)}</label>`; }
+    function details(entries) { return `<dl>${entries.map(([key,value]) => `<dt>${escapeHTML(key)}</dt><dd>${value}</dd>`).join('')}</dl>`; }
+    function row(...cells) { return `<tr>${cells.map((value) => `<td>${value}</td>`).join('')}</tr>`; }
+    function heading(title, actions = '') { return `<div class="row spread"><h2 id="view-heading" tabindex="-1">${title}</h2><div class="actions">${actions}</div></div>`; }
+    function metric(label, value, note = '', action = '') { return `<div class="panel metric"><span class="muted">${label}</span><strong>${value}</strong>${note ? `<small>${note}</small>` : ''}${action}</div>`; }
+    function table(label, columns, rows, controls = '', empty = '暂无记录') {
+      return `<section class="panel flush" aria-label="${label}">${rows.length ? `<div class="table-scroll" tabindex="0" role="region" aria-label="${label}表格"><table aria-label="${label}"><thead><tr>${columns.map((column) => `<th scope="col">${column}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : `<div class="empty">${empty}</div>`}${controls}</section>`;
+    }
+    function paginate(name, rows, size = pageSize) {
+      const lastPage = Math.max(1, Math.ceil(rows.length / size));
+      const page = Math.min(state.pages[name] || 1, lastPage);
+      state.pages[name] = page;
+      return { rows:rows.slice((page-1)*size,page*size), controls:`<div class="pager padded row spread"><span class="small muted" role="status">第 ${page} / ${lastPage} 页 · ${rows.length} 条</span><div class="actions">${button('上一页','page',`${name}:${page-1}`,'',page === 1)}${button('下一页','page',`${name}:${page+1}`,'',page === lastPage)}</div></div>` };
+    }
+    function list(name, label, columns, rows, toRow, empty) {
+      const page = paginate(name, rows);
+      return table(label, columns, page.rows.map(toRow), page.controls, empty);
+    }
+    function filterBar(name, content) { return `<form class="filters panel" data-filter="${name}">${content}<button class="primary" type="submit">筛选</button>${button('重置','clear-filter',name,'text')}</form>`; }
+    function navLink(group, sub = '', title = groups[group]) {
+      const active = route.group === group && (!sub || route.sub === sub);
+      return `<a href="#${group}${sub ? `/${sub}` : ''}" ${active ? 'aria-current="page"' : ''}>${title}</a>`;
+    }
+    function subNav(group) { return `<nav class="nav subnav${group === 'lifecycle' ? ' lifecycle-nav' : ''}" aria-label="${groups[group]}视图">${Object.entries(tabs[group]).map(([key, label]) => navLink(group,key,label)).join('')}</nav>`; }
+    function pendingItems() { return state.queue.filter((item) => ['failed','trashed','deleting'].includes(item.state)); }
+    function sum(rows, fieldName) { return rows.reduce((total, item) => total + (item[fieldName] || 0), 0); }
+    function activeAlerts(bucket) {
+      return [
+        bucket.health === 'failed' ? '连接检测失败' : bucket.health === 'stale' ? '检测结果过期' : '',
+        bucket.threshold && bucket.usage >= bucket.threshold ? '容量达到预警值' : '',
+        bucket.growthLimit && bucket.growth !== null && bucket.growth >= bucket.growthLimit ? '近 7 天增长达到预警值' : '',
+      ].filter(Boolean);
+    }
+    const overviewScenarios = { attention:'有待处理', incident:'写入异常', normal:'日常巡检', unavailable:'桶状态读取失败' };
+    function overviewTasks(current, available, retries) {
+      const tasks = [];
+      const buckets = available ? state.buckets.filter((bucket) => roleOf(bucket) !== 'retired') : [];
+      for (const bucket of buckets) {
+        const alerts = activeAlerts(bucket);
+        if (!alerts.length) continue;
+        const failed = bucket.health === 'failed';
+        const health = failed || bucket.health === 'stale';
+        const rank = failed ? (bucket.id === current.id ? 0 : 2) : bucket.health === 'stale' ? 5 : 4;
+        tasks.push({ rank, title:escapeHTML(bucket.name), detail:escapeHTML(alerts.join(' · ')),
+          action:button(health ? '查看检测' : '查看告警','bucket-section',`${bucket.id}:${health ? 'health' : 'alerts'}`,'text') });
+      }
+      if (available && state.observed !== state.revision) {
+        tasks.push({ rank:1, title:'写入切换待同步', detail:'近期上报的服务仍观察到上一套写入配置', action:button('查看生效状态','go','buckets/instances','text') });
+      }
+      if (retries) {
+        tasks.push({ rank:3, title:`${retries} 项删除待重试`, detail:'归属账号仍计入用量', action:button('查看待重试的删除','failed-queue','','text') });
+      }
+      return tasks.sort((left, right) => left.rank - right.rank);
+    }
+
+    function overviewCapacity(available) {
+      if (!available) return '<section class="panel overview-capacity"><h3>存储用量</h3><p class="muted">桶用量暂不可用，刷新后重试。</p></section>';
+      const buckets = [...state.buckets].sort((left, right) => right.usage - left.usage);
+      const used = sum(buckets,'usage');
+      const sampled = buckets.filter((bucket) => bucket.growth !== null);
+      const largest = buckets.filter((bucket) => bucket.usage > 0).slice(0,4);
+      return `<section class="panel overview-capacity" aria-labelledby="overview-capacity-heading">
+        <div class="row spread"><h3 id="overview-capacity-heading">存储用量</h3>${button('查看全部桶','go','buckets/list','text')}</div>
+        <div class="overview-figures">
+          <div><span class="muted">已登记素材用量</span><strong class="overview-number">${gib(used)}</strong><small class="muted">${number.format(sum(buckets,'assets'))} 件素材</small></div>
+          <div><span class="muted">近 7 天净变化</span><strong class="overview-number">${sampled.length ? signedGrowth(sum(sampled,'growth')) : '等待采样'}</strong><small class="muted">${sampled.length ? `覆盖 ${sampled.length} / ${buckets.length} 个桶` : '累计到可对比的 7 天窗口后显示'}</small></div>
+        </div>
+        <div class="overview-buckets"><p class="small muted">用量最多的存储桶 · 条形长度表示占应用登记总量的比例</p>
+          ${largest.map((bucket) => `<div class="overview-bucket">${button(`${bucket.name} · ${bucketRoles[roleOf(bucket)]}`,'bucket',bucket.id,'text')}
+            <div class="overview-share" aria-hidden="true"><span style="width:${bucket.usage / used * 100}%"></span></div><strong>${gib(bucket.usage)}</strong></div>`).join('') || '<p class="muted">已接入的桶暂无登记用量。</p>'}
+        </div>
+      </section>`;
+    }
+
+    function overview() {
+      const scenario = state.overviewScenario || 'attention';
+      const available = scenario !== 'unavailable';
+      const current = bucketOf(state.defaultId);
+      const pending = pendingItems();
+      const oldest = pending.reduce((earliest, item) => !earliest || item.queuedAt < earliest ? item.queuedAt : earliest, '');
+      const retries = pending.filter((item) => item.state === 'failed').length;
+      const tasks = overviewTasks(current, available, retries);
+      const page = paginate('overview-attention', tasks, 4);
+      const over = state.accounts.filter((account) => account.used + account.reserved > account.limit).length;
+      const expanded = state.accounts.filter((account) => account.grant).length;
+      const tone = current.health === 'healthy' ? 'good' : current.health === 'failed' ? 'bad' : current.health === 'stale' ? 'warn' : '';
+      const demos = Object.entries(overviewScenarios).map(([key, label]) =>
+        `<button type="button" data-action="overview-scenario" data-value="${key}" aria-pressed="${key === scenario}">${label}</button>`).join('');
+      const checked = state.overviewChecked || '2026-12-03T02:00:00Z';
+      return `${heading('存储概览', `<span class="small muted">演示数据 · ${available ? `桶状态更新于 ${escapeHTML(isoDate(checked))}` : '桶状态暂不可用'}</span>${button('刷新概览','overview-refresh')}`)}
+        <div class="overview-layout">
+          ${available ? '' : '<p class="note warn" role="status">桶状态读取失败。当前写入位置来自配置列表，回收和账号数据可继续查看。</p>'}
+          <div class="overview-main">
+            <section class="panel overview-actions" aria-labelledby="overview-action-heading">
+              <div class="row spread"><h3 id="overview-action-heading">需要处理</h3>${tasks.length ? `<span class="small muted">${tasks.length} 项</span>` : ''}</div>
+              ${page.rows.map((task) => `<div class="listline"><div><strong>${task.title}</strong><p class="muted small">${task.detail}</p></div>${task.action}</div>`).join('')}
+              ${!tasks.length ? `<p class="muted listline">${available ? '已采集的数据中暂无待处理事项。' : '回收暂无失败项，桶状态暂不可用。'}</p>` : ''}
+              ${tasks.length > 4 ? page.controls : ''}
+            </section>
+            <section class="panel overview-writing" aria-labelledby="overview-writing-heading">
+              <div class="row spread"><span id="overview-writing-heading" class="muted">当前写入</span>${tag(available ? current.health === 'healthy' ? '连接检测通过' : healthLabels[current.health] : '检测状态暂不可用', available ? tone : '')}</div>
+              <div><h3>${escapeHTML(current.name)}</h3><p class="muted">${escapeHTML(bucketTypes[current.provider])}${current.region === '—' ? '' : ` · ${escapeHTML(current.region)}`}</p></div>
+              <p class="muted">${available ? `当前桶已登记 ${gib(current.usage)}${current.health === 'unchecked' ? ' · 等待首次连接检测' : ''}` : '可打开桶详情核对配置。'}</p>
+              <div class="actions">${button('查看桶详情','bucket',current.id)}${button('查看生效状态','go','buckets/instances','text')}</div>
+              ${current.provider === 'local' ? '<p class="note info">当前写入本地磁盘。多实例部署请在桶详情核对共享存储和读取条件。</p>' : ''}
+            </section>
+          </div>
+          ${overviewCapacity(available)}
+          <div class="columns overview-followup">
+            <section class="panel" aria-labelledby="overview-recycle-heading">
+              <div class="row spread"><h3 id="overview-recycle-heading">素材清理</h3>${tag(state.rules.mode === 'observe' ? '按规则清理已关闭' : lifecycleModes[state.rules.mode])}</div>
+              <span class="muted">回收中的素材仍占空间</span><strong class="overview-number">${gib(sum(pending,'size'))}</strong>
+              <p class="muted small">${pending.length} 项仍计入用量${oldest ? ` · 最早记录 ${escapeHTML(new Date(oldest).toLocaleDateString('zh-CN'))}` : ''}</p>
+              <div class="actions">${button('查看清理记录','overview-recycle','','text')}${button('查看保留与清理规则','go','lifecycle/rules','text')}</div>
+            </section>
+            <section class="panel" aria-labelledby="overview-users-heading">
+              <h3 id="overview-users-heading">账号配额</h3>
+              <div class="row spread"><p><strong>${over}</strong> 个账号已超额</p>${button('查看超额账号','overview-users','over','text')}</div>
+              <div class="row spread"><p><strong>${expanded}</strong> 个账号正在临时扩容</p>${button('查看临时扩容','overview-users','grant','text')}</div>
+            </section>
+          </div>
+          <details class="panel stack"><summary>统计口径与数据来源</summary>${details([['容量','应用登记素材空间。云端计费容量、对象版本和备份在供应商侧核对。'],['近 7 天净变化','当前登记量减去对应日期的历史采样。覆盖数量随可用采样变化。'],['待释放','回收流程中仍计入用量的素材。原件删除确认后才释放。'],['视频下行、任务取件、云账单','等待接入数据源']])}</details>
+          <div class="row overview-demo" aria-label="演示场景"><span class="small muted">切换演示场景会重置模拟数据</span>${demos}</div>
+        </div>`;
+    }
+    function bucketList() {
+      const filters = state.filters.list;
+      const rows = state.buckets.filter((bucket) => (!filters.search || `${bucket.id} ${bucket.name}`.toLowerCase().includes(filters.search.toLowerCase())) && (!filters.provider || bucket.provider === filters.provider) && (!filters.purpose || roleOf(bucket) === filters.purpose));
+      return `${filterBar('list',field('名称 / 桶名','search',filters.search) + select('服务商','provider',{ '':'全部', ...bucketTypes },filters.provider) + select('用途','purpose',{ '':'全部', ...bucketRoles },filters.purpose))}
+        ${list('list','存储桶',['名称 / 服务商','用途','登记用量','7 天净增长','分项健康','操作'], rows, (bucket) => row(`<strong>${escapeHTML(bucket.name)}</strong><p class="small muted">${bucketTypes[bucket.provider]} · ${escapeHTML(bucket.region)}</p>`,tag(bucketRoles[roleOf(bucket)],roleOf(bucket) === 'default' ? 'info' : ''),`${gib(bucket.usage)}<p class="small muted">${number.format(bucket.assets)} 项</p>`,bucket.growth === null ? '未采集' : signedGrowth(bucket.growth),tag(healthLabels[bucket.health],bucket.health === 'healthy' ? 'good' : 'warn'),button('详情','bucket',bucket.id)),'没有符合条件的桶')}`;
+    }
+    function instances() {
+      const pending = state.observed !== state.revision;
+      const active = [
+        { name:'网页请求服务', id:'api-01', revision:state.revision },
+        { name:'网页请求服务', id:'api-02', revision:state.observed },
+        { name:'后台任务服务', id:'worker-01', revision:state.observed },
+      ];
+      active.sort((left,right) => left.revision-right.revision);
+      const old = Array.from({ length:19 }, (_, index) => ({ name:'后台任务服务', id:`worker-old-${index+1}`, revision:state.revision-1 }));
+      const rowFor = (instance, oldReport) => {
+        const synced = instance.revision === state.revision;
+        return row(instance.name, tag(oldReport ? '暂无法确认' : synced ? '已同步' : '待同步', oldReport ? '' : synced ? 'good' : 'warn'),
+          `<details class="diagnosis"><summary>查看详情</summary>${details([['服务标识',escapeHTML(instance.id)],['最后记录的版本',`#${instance.revision}`]])}</details>`);
+      };
+      return `<section class="panel row spread"><div class="stack"><h3>${pending ? '部分服务待同步' : '近期有更新的服务已同步'}</h3><p class="muted">当前默认写入 ${escapeHTML(bucketOf(state.defaultId).name)} · ${pending ? '1 项已同步，2 项待同步' : '3 项已同步'}</p></div><div class="actions">${button('刷新状态','observe')}${writable() && state.previousId ? button('切回上一个桶','rollback',state.previousId) : ''}</div></section>
+        ${table('近期有更新的服务',['服务','配置状态','详情'],active.map((instance) => rowFor(instance,false)))}
+        <details class="panel stack" data-inactive-reports ${state.oldReportsOpen ? 'open' : ''}><summary>查看历史记录 · 暂无法确认 ${old.length} 条</summary><p class="muted small">这些记录超过 30 秒未更新，暂时无法确认对应服务是否已采用当前默认桶。列表只显示最近 24 小时的记录，也可能包含服务重启前留下的记录。</p>${list('old-reports','暂无法确认的记录',['服务','配置状态','详情'],old,(instance) => rowFor(instance,true))}</details>`;
+    }
+    function buckets() {
+      const create = route.sub === 'list' && writable() ? button('新建存储','new-bucket','','primary') : '';
+      return `${heading('存储桶')}<div class="section-nav row spread">${subNav('buckets')}${create}</div>${route.sub === 'instances' ? instances() : bucketList()}`;
+    }
+    function policySummary() {
+      const planActions = state.pending && writable() ? `<div class="actions">${button('取消发布计划','cancel-plan','','text')}${button('模拟计划到期','apply-plan','','text')}</div>` : '';
+      const draftStatus = state.dirty ? '有未保存修改' : state.draft ? '草稿已保存' : '暂无草稿';
+      const pending = state.pending ? `待生效 · ${escapeHTML(isoDate(state.pending.when))}` : '暂无待生效计划';
+      return `<div class="panel quota-summary row spread" aria-label="配额策略状态">
+        <div class="title-row">${tag('当前生效','good')}<strong>默认 ${quota(state.active.limit)}</strong><small>版本 ${state.active.id}</small></div>
+        <div class="actions"><small id="draft-state">${draftStatus}</small><small>${pending}</small>${planActions}</div>
+      </div>`;
+    }
+    function quotaEditor() {
+      const edit = state.edit;
+      const scope = state.scope;
+      const plans = edit.plans.map((plan, index) => ({ ...plan, index })).filter((plan) => scope === 'all' || (scope === 'archived') === plan.archived);
+      const ability = !writable() || state.conflict;
+      const canPreview = !!state.draft && !state.dirty && !state.pending && !ability;
+      return `<div class="stack quota-section">${state.conflict ? `<div class="note warn row spread"><span>生效版本已变化，需刷新基线后核对编辑内容。</span>${button('刷新基线','reload-baseline')}</div>` : ''}
+        <section class="panel quota-default">
+          <div class="stack"><h3>全站默认配额</h3><fieldset class="fields" ${ability ? 'disabled' : ''}>${select('限额方式','limitMode',{ limited:'设定上限', unlimited:'不设上限' },edit.limited ? 'limited' : 'unlimited','data-edit')}${edit.limited ? field('默认额度（GiB）','limit',edit.limit,'type="number" min="0" step="0.01" data-edit') : ''}</fieldset></div>
+          <div class="quota-sources stack"><h3>用户额度来源</h3><p>单用户覆盖 <span aria-hidden="true">→</span> 套餐 <span aria-hidden="true">→</span> 全站默认</p></div>
+        </section>
+        <section class="stack"><div class="row spread"><div class="title-row"><h3>套餐</h3>${select('','planScope',{ all:'全部套餐', running:'可分配', archived:'停止分配' },scope,'aria-label="筛选套餐" data-edit')}</div>${writable() ? button('添加套餐','add-plan','','',ability || edit.plans.length >= 100) : ''}</div>
+          <section class="panel flush quota-records" aria-label="套餐">${plans.length ? plans.map((plan) => `<div class="quota-record">
+            <div class="title-row"><strong>${escapeHTML(plan.name)}</strong>${tag(plan.archived ? '停止分配' : '可分配',plan.archived ? '' : 'good')}</div>
+            <span>${quota(plan.quota)}</span>${button(ability ? '查看套餐' : '编辑','edit-plan',plan.index,'text')}
+          </div>`).join('') : '<p class="empty">暂无套餐</p>'}</section></section>
+        ${writable() ? `<div class="sticky-actions row spread"><span id="edit-status" class="small muted">${state.dirty ? '修改未保存' : state.draft ? '草稿已保存' : '当前显示生效策略'}</span><div class="actions">${button('保存草稿','save-draft','',canPreview ? '' : 'primary',ability || (!state.dirty && !!state.draft))}${button('预览影响','preview-settings','',canPreview ? 'primary' : '',!canPreview,state.pending ? '请先处理待生效计划' : '预览已保存草稿')}</div></div>` : ''}</div>`;
+    }
+    function quotaRecords(name, label, rows, renderRow, empty) {
+      const page = paginate(name, rows);
+      return `<section class="panel flush quota-records" aria-label="${label}">${page.controls}${page.rows.length ? page.rows.map(renderRow).join('') : `<p class="empty">${empty}</p>`}</section>`;
+    }
+    function quotaHistory() {
+      const status = { active:'当前生效', archived:'历史版本', cancelled:'已取消', scheduled:'待生效' };
+      return quotaRecords('history','历史版本',state.history,(entry) => `<article class="quota-record">
+        <div><div class="title-row"><strong>版本 ${entry.id}</strong>${tag(status[entry.mode],entry.mode === 'active' ? 'good' : entry.mode === 'scheduled' ? 'warn' : '')}</div><p class="muted reason">${escapeHTML(entry.reason)}</p></div>
+        <div><strong>默认 ${quota(entry.limit)}</strong><br><small>${entry.when ? `${entry.mode === 'cancelled' ? '原定 ' : ''}${escapeHTML(isoDate(entry.when))}` : '无生效时间记录'}</small></div>
+        ${button('查看差异','version',entry.id,'text')}
+      </article>`,'暂无历史版本');
+    }
+    function quotaAudit() {
+      const action = state.filters.audit.action;
+      const rows = state.audit.filter((entry) => !action || entry.action === action);
+      const records = quotaRecords('audit','操作记录',rows,(entry) => `<article class="quota-record">
+        <div><div class="title-row"><strong>${audits[entry.action]}</strong><span class="muted">${escapeHTML(entry.target)}</span></div><p class="muted reason">${escapeHTML(entry.reason)}</p></div>
+        <div>${escapeHTML(entry.actor)}<br><small>${escapeHTML(isoDate(entry.when))}</small></div>
+        ${button('查看详情','audit-detail',entry.id,'text')}
+      </article>`,action ? '没有符合条件的操作记录' : '暂无操作记录');
+      return `${filterBar('audit',select('操作类型','action',{ '':'全部操作', ...audits },action))}${records}`;
+    }
+    function policy() {
+      const content = { edit:quotaEditor, history:quotaHistory, audit:quotaAudit };
+      const actions = button('查看用户配额','user-entry','','text');
+      return `${heading('配额策略',actions)}${policySummary()}${subNav('policy')}${route.sub === 'audit' && !writable() ? '<p class="note">全站配额操作记录仅超级管理员可查看。</p>' : content[route.sub]()}`;
+    }
+    function recycleStats() {
+      const pending = pendingItems();
+      const failed = state.queue.filter((item) => item.state === 'failed').length;
+      return `<section class="panel quota-summary row spread" aria-label="清理概况">
+        <div><strong>${failed}</strong> 项删除待重试 ${failed ? button('查看','failed-queue','','text') : ''}</div>
+        <div><strong>${gib(sum(pending,'size'))}</strong> 回收中的素材仍占空间 <span class="muted small">· ${pending.length} 项仍计入用量</span></div>
+        <div><strong>${gib(sum(state.queue.filter((item) => item.state === 'deleted'),'size'))}</strong> 累计释放空间</div>
+      </section>`;
+    }
+    function selection(item, allowed) {
+      return `<input type="checkbox" data-select="${item.id}" aria-label="选择素材 ${item.id}" ${state.selected.has(item.id) ? 'checked' : ''} ${allowed && writable() ? '' : 'disabled'}>`;
+    }
+    function canBatch(kind, item) {
+      if (state.rules.mode === 'observe' || item.owner !== state.rules.pilot || item.reason !== 'eligible') return false;
+      if (kind === 'existing') return state.rules.include && item.existing && !item.accepted;
+      if (!selectedStatus()) return false;
+      return kind === 'retry' ? item.state === 'failed' : item.state === 'trashed' && item.purge;
+    }
+    function chosen(kind) {
+      const source = kind === 'existing' ? state.preview : state.queue;
+      return source.filter((item) => state.selected.has(item.id) && canBatch(kind,item));
+    }
+    function batchBar() {
+      if (!writable() || !['queue','preview'].includes(route.sub)) return '';
+      if (!state.selected.size) return '';
+      const actions = route.sub === 'preview' ? button('纳入清理范围','batch','existing','primary',!chosen('existing').length) : button('重试删除','batch','retry','',!chosen('retry').length) + button('永久删除','batch','delete','danger',!chosen('delete').length);
+      return `<span class="small muted">已选 ${state.selected.size} 项 · 当前页</span><div class="actions">${button('清除选择','clear-selection','','text')}${actions}</div>`;
+    }
+    function lifecycleRecords(key, label, rows, renderEntry, empty, emptyAction = '') {
+      const page = paginate(key, rows);
+      return `<section class="lifecycle-results panel flush" aria-label="${label}">${page.controls}<div role="list">${page.rows.map(renderEntry).join('')}</div>${rows.length ? '' : `<div class="empty"><p>${empty}</p>${emptyAction}</div>`}</section>`;
+    }
+    function lifecycleEntry(item, allowed, status, tone, explanation, action, label) {
+      return `<article class="lifecycle-entry" role="listitem"><span>${allowed && writable() ? selection(item,true) : ''}</span>
+        <div><strong>临时生成素材</strong><p class="muted small">用户 #${item.owner} · ${escapeHTML(bucketOf(item.bucket).name)} · ${gib(item.size)}</p></div>
+        <div>${tag(status,tone)}<p class="small muted">${escapeHTML(explanation)}</p></div>${button(label,action,item.id,'text')}</article>`;
+    }
+    function candidateList() {
+      const filter = state.filters.preview;
+      const rows = state.preview.filter((item) => (!filter.owner || item.owner === filter.owner) && (!filter.bucket || item.bucket === filter.bucket) && (!filter.reason || item.reason === filter.reason));
+      const next = { eligible:'按当前规则检查通过', not_due:'保留期未满', referenced:'继续保留素材', unknown:'核实前继续保留' };
+      const accounts = Object.fromEntries(state.accounts.map((account) => [account.id, account.name]));
+      return `<p class="note info">查看结果不会更改素材。纳入旧素材前，需要另行核对并确认。</p>
+        ${filterBar('preview',select('检查结果','reason',{ '':'全部',...reasons },filter.reason) + select('存储桶','bucket',{ '':'全部',...Object.fromEntries(state.buckets.map((bucket) => [bucket.id,bucket.name])) },filter.bucket) + select('所属用户','owner',{ '':'全部',...accounts },filter.owner))}
+        ${lifecycleRecords('preview','清理检查结果',rows,(item) => lifecycleEntry(item,canBatch('existing',item),item.accepted ? '已纳入清理范围' : reasons[item.reason],item.reason === 'eligible' ? 'info' : '',next[item.reason],'candidate','查看原因'),'没有符合筛选条件的素材')}`;
+    }
+    function recycleQueue() {
+      const status = state.filters.queue.status;
+      const explanations = { failed:'存储未能确认删除，仍计入用量', deleting:'确认成功后释放容量', notified:'用户可在到期前保留', deleted:'对象已确认删除', restored:'用户已恢复素材', kept:'按用户选择保留' };
+      const rows = state.queue.filter((item) => !status || item.state === status);
+      return `${filterBar('queue',select('处理状态','status',{ '':'全部记录',...queueStates },status))}
+        ${lifecycleRecords('queue','素材清理记录',rows,(item) => {
+          const explanation = item.state === 'trashed' ? (item.reason === 'referenced' ? '仍受引用保护' : item.purge ? '回收站保留期已满' : '12 月 10 日后满足删除期限') : explanations[item.state];
+          return lifecycleEntry(item,canBatch('retry',item) || canBatch('delete',item),queueStates[item.state],item.state === 'failed' ? 'warn' : item.state === 'deleted' ? 'good' : '',explanation,'asset',item.state === 'failed' ? '查看并处理' : '查看详情');
+        },status ? '没有符合筛选条件的清理记录' : '还没有清理记录',status ? '' : button('查看清理检查','go','lifecycle/preview','text'))}`;
+    }
+    function rulesEditor() {
+      const rules = state.ruleEdit;
+      const accounts = Object.fromEntries(state.accounts.map((account) => [account.id, account.name]));
+      return `<form class="stack lifecycle-rules" data-form="rules"><section class="panel stack"><h3>适用范围</h3><fieldset class="fields" ${writable() ? '' : 'disabled'}>${select('规则适用账号','pilot',{ '':'未设置',...accounts },rules.pilot,'data-rule')}${check('允许逐项纳入旧素材','include',rules.include,'data-rule')}</fieldset><p class="muted small">当前规则最多适用于一个账号。</p></section>
+        <section class="panel stack"><h3>保留多久</h3><fieldset class="fields" ${writable() ? '' : 'disabled'}>${field('临时生成素材保留（天）','retention',rules.retention,'type="number" min="2" max="3650" required data-rule')}${field('回收站保留（天）','recycle',rules.recycle,'type="number" min="1" max="365" required data-rule')}</fieldset><p class="muted small">到期通知至少提前 24 小时。</p></section>
+        <section class="panel stack"><h3>到期后怎么处理</h3><fieldset class="fields" ${writable() ? '' : 'disabled'}>${select('清理方式','mode',lifecycleModes,rules.mode,'data-rule')}</fieldset></section>
+        ${writable() ? '<div class="sticky-actions row spread"><span id="rules-status" class="small muted">' + (JSON.stringify(rules) === JSON.stringify(state.rules) ? '当前生效策略' : '修改未保存') + '</span><button id="rules-save" type="submit" class="primary" ' + (JSON.stringify(rules) === JSON.stringify(state.rules) ? 'disabled' : '') + '>查看变更并保存</button></div>' : ''}</form>`;
+    }
+    function lifecycle() {
+      const content = { queue:recycleQueue, preview:candidateList, rules:rulesEditor };
+      const pause = writable() && state.rules.mode !== 'observe' ? button('暂停按规则清理','pause') : '';
+      const status = state.rules.mode === 'observe' ? '按规则清理已关闭' : lifecycleModes[state.rules.mode];
+      return `${heading('素材清理',tag(status,state.rules.mode === 'observe' ? '' : 'info') + pause)}${recycleStats()}${subNav('lifecycle')}${content[route.sub]()}${writable() && route.sub !== 'rules' ? `<div id="batch-bar" class="sticky-actions row spread">${batchBar()}</div>` : ''}`;
+    }
+
+    function users() {
+      const { search, condition } = state.filters.users;
+      const rows = state.accounts.filter((account) => {
+        const matchesSearch = `${account.name} ${account.mail} ${account.id}`.toLowerCase().includes(search.toLowerCase());
+        const matchesCondition = condition === 'over' ? account.used + account.reserved > account.limit : condition === 'grant' ? account.grant : true;
+        return matchesSearch && matchesCondition;
+      });
+      return `${heading('用户管理 · 存储配额',button('返回存储管理','go',state.usersFrom || 'policy/edit'))}
+        ${filterBar('users',field('姓名、邮箱或账号 ID','search',search) + select('配额状态','condition',{ '':'全部', over:'已超额（含预留）', grant:'有临时扩容' },condition))}
+        ${list('users','账号配额',['用户','当前配额','使用情况','操作'],rows,(account) => row(
+          `<strong>${escapeHTML(account.name)}</strong><p class="muted small">${escapeHTML(account.mail)}</p>`,
+          `${gib(account.limit)} · ${escapeHTML(account.plan)}`,`${gib(account.used)} 已用 · ${gib(account.reserved)} 预留`,button('查看配额','user-quota',account.id)), '没有符合条件的账号')}`;
+    }
+
+    const views = { overview, buckets, policy, lifecycle, users };
+    function render() {
+      document.getElementById('default-label').textContent = `当前写入 · ${bucketOf(state.defaultId).name}`;
+      document.getElementById('nav').innerHTML = Object.keys(groups).map((key) => navLink(key)).join('');
+      main.innerHTML = `${writable() ? '' : '<p class="note">普通管理员 · 当前工作区只读</p>'}${views[route.group]()}`;
+    }
+    function notify(text) {
+      clearTimeout(noticeTimer);
+      notice.textContent = text;
+      noticeTimer = setTimeout(() => { notice.textContent = ''; }, 4600);
+    }
+    function keyOf() { return `${route.group}/${route.sub}`; }
+    function navigation() {
+      const [requestedGroup, requestedSub] = location.hash.slice(1).split('/');
+      const group = Object.hasOwn(views,requestedGroup) ? requestedGroup : 'overview';
+      const sub = tabs[group] ? (Object.hasOwn(tabs[group],requestedSub) ? requestedSub : Object.keys(tabs[group])[0]) : '';
+      if (group !== route.group || sub !== route.sub) {
+        state.positions[keyOf()] = window.scrollY;
+        state.selected.clear();
+      }
+      route = { group, sub };
+      render();
+      main.classList.remove('view-motion');
+      requestAnimationFrame(() => {
+        main.classList.add('view-motion');
+        const saved = state.focus[keyOf()];
+        const target = saved && [...main.querySelectorAll('input, select')].find((field) => field.name === saved.name && field.dataset.plan === saved.plan);
+        (target || document.getElementById('view-heading'))?.focus({ preventScroll:true });
+        window.scrollTo(0,state.positions[keyOf()] || 0);
+      });
+    }
+    function go(target) { if (location.hash === `#${target}`) navigation(); else location.hash = target; }
+    function openDialog(title, body, label = '', action = null, config = {}) {
+      if (!panel.open) opener = document.activeElement;
+      panel.className = config.drawer ? `drawer${route.group === 'policy' ? ' quota-drawer' : ''}` : '';
+      backToDetail = config.back;
+      panel.innerHTML = `<header class="dialog-top row spread"><h2 id="dialog-title" tabindex="-1">${escapeHTML(title)}</h2><div class="actions">${config.headerActions ?? ''}${button(backToDetail ? '返回详情' : '关闭','close','','text')}</div></header><div class="dialog-body stack">${body}<p id="dialog-result" role="alert" hidden></p></div>
+        ${label ? `<footer class="dialog-footer actions"><button type="submit" form="dialog-form" class="${config.danger ? 'danger' : 'primary'}" ${config.disabled ? 'disabled' : ''}>${escapeHTML(label)}</button>${button('取消','close')}</footer>` : ''}`;
+      submitDialog = action;
+      if (!panel.open) panel.showModal();
+      document.getElementById('dialog-title').focus();
+    }
+    function closeDialog(target = null) {
+      if (!panel.open || panel.classList.contains('closing')) return;
+      if (!target && backToDetail) {
+        backToDetail();
+        return;
+      }
+      destination = target;
+      panel.classList.add('closing');
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) panel.close();
+      else window.setTimeout(() => panel.close(),168);
+    }
+    function dialogError(text) {
+      const result = document.getElementById('dialog-result');
+      result.textContent = text;
+      result.className = 'note bad';
+      result.hidden = false;
+    }
+    function formBody(content = '') { return `<form id="dialog-form">${content}</form>`; }
+    function finish(text, target) { render(); notify(text); if (panel.open) closeDialog(target); else if (target) go(target); }
+    function addAudit(action,target,reason,before = '',after = '') {
+      state.audit.unshift({ id:state.audit[0].id+1, action, target, reason, before, after, actor:'管理员 #1', when:new Date().toISOString() });
+    }
+
+    function probeRows(bucket) {
+      const failed = bucket.health === 'failed';
+      return [['写入',failed ? '权限被拒绝' : '通过'],['读取与校验',failed ? '未执行' : '通过'],['公开访问',bucket.access === 'public' ? (failed ? '未执行' : '通过') : '不适用'],['删除测试对象',failed ? '未执行' : '通过']];
+    }
+    function dependencyGroups(bucket) {
+      return [['历史素材',bucket.assets],['在途任务与待写入',bucket.inflight],['业务绑定',bucket.presets]];
+    }
+    function bucketLocationNote(bucket) {
+      if (bucket.provider === 'local') return '内置存储由 config.yaml 管理。';
+      if (bucket.role === 'retired') return '已退役 · 配置只读。';
+      if (roleOf(bucket) === 'default') return '默认写入期间，存储位置已锁定。';
+      if (dependencyGroups(bucket).some(([, count]) => count > 0)) return '仍有存储依赖，存储位置已锁定。';
+      return '';
+    }
+    function bucketCapacityCard(bucket, canOperate) {
+      const budget = bucket.budget ?? null;
+      const used = bucket.usage;
+      const remaining = budget === null ? 0 : Math.max(0,budget-used);
+      const video = Math.round(used*70)/100;
+      const videoCount = Math.round(bucket.assets*.7);
+      const categories = bucket.assets ? [
+        ['视频',video,videoCount,'--group-purple'],
+        ['图片',used-video,bucket.assets-videoCount,'--group-blue'],
+      ] : [];
+      if (budget !== null) categories.push(['预算剩余',remaining,null,'--muted']);
+      const total = budget ?? used;
+      const track = Math.max(total,used);
+      const share = (value) => total ? `${number.format(value/total*100)}%` : '—';
+      const marker = budget !== null && used > budget ? `<b style="left:${budget/track*100}%"></b>` : '';
+      const segments = categories.map(([,value,,color]) => `<i style="background:var(${color});width:${track ? value/track*100 : 0}%"></i>`).join('');
+      const legend = categories.map(([label,value,count,color]) => `<span><i style="background:var(${color})"></i>${label}${count === null ? '' : ` <small class="muted">${number.format(count)} 件</small>`}</span><span class="number">${gib(value)}</span><span class="number muted">${share(value)}</span>`).join('');
+      const balance = budget === null ? '预算未设置' : '预算剩余';
+      return `<section class="panel stack" aria-label="存储用量">
+        <div class="row spread"><h3>存储用量</h3>${canOperate ? button(budget === null ? '设置容量预算' : '编辑容量预算','bucket-budget',bucket.id) : ''}</div>
+        <div class="bucket-capacity"><div><span class="muted">已登记用量</span><strong>${gib(used)}</strong><small class="muted">${number.format(bucket.assets)} 件素材</small></div>
+        <div><span class="muted">${balance}</span>${budget === null ? '' : `<strong>${gib(remaining)}</strong><small class="muted">手动预算 ${gib(budget)}</small>`}</div></div>
+        ${track ? `<div class="bucket-meter" aria-hidden="true">${segments}${marker}</div>` : ''}
+        ${legend ? `<div class="bucket-legend"><span class="muted">类型</span><span class="number muted">容量</span><span class="number muted">${budget === null ? '占已登记用量' : '占容量预算'}</span>${legend}</div>` : ''}
+        ${marker ? `<p class="muted small">超出容量预算 ${gib(used-budget)}，竖线标出预算位置。</p>` : ''}
+      </section>`;
+    }
+    function bucketDetail(id, tab = 'summary') {
+      const bucket = bucketOf(id);
+      const canOperate = writable() && bucket.role !== 'retired';
+      const canEdit = canOperate && bucket.provider !== 'local';
+      const optionsMarkup = [['summary','配置摘要'],['health','分项健康'],['deps','依赖'],['alerts','告警']].map(([key,title]) => button(title,'bucket-section',`${id}:${key}`,key === tab ? 'primary' : '')).join('');
+      const summary = details([['用途',tag(bucketRoles[roleOf(bucket)])],['服务商',bucketTypes[bucket.provider]],['桶 / 地域',escapeHTML(`${bucket.bucket || bucket.id} · ${bucket.region}`)],['访问方式',bucket.provider === 'local' ? '应用代理' : bucket.access === 'public' ? '公开读 / CDN' : '私有桶 · 签名'],['直传',bucket.provider === 'local' ? '不适用' : bucket.direct ? '已启用' : '未启用'],['图片处理',`${bucket.presets ? '已绑定' : '未启用'} ${bucket.provider === 'local' ? '' : button('图片服务','image-entry',id,'text')}`],['配置来源',bucket.provider === 'local' ? 'config.yaml · 内置' : '后台配置']]);
+      const health = `<section class="panel stack"><div class="row spread">${tag(healthLabels[bucket.health],bucket.health === 'healthy' ? 'good' : 'warn')}${canOperate ? button('测试连接','probe',id) : ''}</div><small class="muted">${bucket.health === 'unchecked' ? '暂无检测记录' : bucket.health === 'stale' ? '上次检测已过期' : '模拟检测结果'}</small>${bucket.health === 'unchecked' ? '' : details(probeRows(bucket).map(([key,value]) => [key,tag(value,value === '通过' ? 'good' : value === '权限被拒绝' ? 'bad' : '')]))}${details([['登记用量',gib(bucket.usage)],['近 7 天净增长',bucket.growth === null ? '未采集' : gib(bucket.growth)],['失败任务',bucket.failed]])}</section>`;
+      const deps = details(dependencyGroups(bucket).map(([key,value]) => [key,number.format(value)]));
+      const alerts = `<p class="muted">${activeAlerts(bucket).join(' · ') || '暂无告警'}</p>${details([['容量阈值',bucket.threshold ? gib(bucket.threshold) : '已关闭'],['增长阈值',bucket.growthLimit ? gib(bucket.growthLimit) : '已关闭']])}${canOperate ? button('编辑告警阈值','thresholds',id) : ''}`;
+      const locationNote = bucketLocationNote(bucket);
+      const credentials = bucket.provider === 'local' ? '不适用' : '已配置 · ••••';
+      const configuration = `${bucketCapacityCard(bucket,canOperate)}<section class="panel stack" aria-label="基本配置">
+        <div class="row spread"><h3>基本配置</h3>${canEdit ? button('编辑配置','edit-bucket',id,'primary') : ''}</div>
+        ${summary}${locationNote ? `<p class="muted small">${locationNote}</p>` : ''}
+        <div class="row spread"><span>凭证 <span class="muted">${credentials}</span></span>${canEdit ? button('替换凭证','rotate',id,'text') : ''}</div>
+      </section>`;
+      const operations = `${canOperate && bucket.id !== state.defaultId ? button('换桶预检','bucket-switch',`${id}:${tab}`,'text') : ''}${canEdit && bucket.id !== state.defaultId ? button('退役检查','bucket-retire',`${id}:${tab}`,'text') : ''}`;
+      const headerActions = operations ? `<details class="bucket-more"><summary>更多操作 <span aria-hidden="true">▾</span></summary><div class="bucket-menu stack" aria-label="存储桶操作">${operations}</div></details>` : '';
+      openDialog(bucket.name,`<div class="actions" aria-label="桶详情视图">${optionsMarkup}</div>${{ summary:configuration,health,deps,alerts }[tab]}`,'',null,{ drawer:true,headerActions });
+    }
+    function returnToBucket(id, tab, selector) {
+      return () => {
+        bucketDetail(id,tab);
+        panel.querySelector(selector)?.focus();
+      };
+    }
+    function editBucketBudget(id) {
+      const bucket = bucketOf(id);
+      const back = returnToBucket(id,'summary','[data-action="bucket-budget"]');
+      const current = bucket.budget;
+      const title = current === undefined ? '设置容量预算' : '编辑容量预算';
+      const input = field('容量预算','budget',current ?? '','type="number" min="0" step="any" required');
+      const unit = '<label>容量单位<select name="unit"><option value="1">GiB</option><option value="1024">TiB</option></select></label>';
+      const clear = current === undefined ? '' : button('清除预算','clear-bucket-budget',id,'text');
+      openDialog(title,formBody(`<div class="fields">${input}${unit}</div>${clear}`),'保存预算',(data) => {
+        const budget = Number(data.get('budget'))*Number(data.get('unit'));
+        if (!Number.isFinite(budget) || budget <= 0) return dialogError('请输入有效的正数容量。');
+        bucket.budget = budget;
+        back();
+      },{ back });
+    }
+    function editBucket(id) {
+      const bucket = bucketOf(id);
+      if (!writable() || !bucket || bucket.provider === 'local' || bucket.role === 'retired') return;
+      const locationNote = bucketLocationNote(bucket);
+      const content = `<p class="note">正式页面在此打开现有「编辑存储」弹窗。</p>${details([['存储',escapeHTML(bucket.name)],['服务商',bucketTypes[bucket.provider]],['当前用途',bucketRoles[roleOf(bucket)]]])}${locationNote ? `<p class="note">${locationNote}</p>` : ''}`;
+      openDialog('编辑存储',content,'',null,{ back:() => {
+        bucketDetail(id);
+        panel.querySelector('[data-action="edit-bucket"]')?.focus();
+      } });
+    }
+    function switchReview(id, rollback = false, back) {
+      const source = bucketOf(state.defaultId);
+      const target = bucketOf(id);
+      if (!target || source === target || target.role === 'retired' || (rollback && state.previousId !== id)) return;
+      const allowed = target.health !== 'failed';
+      if (allowed) target.health = 'healthy';
+      const revision = state.revision;
+      const expires = Date.now()+5*60*1000;
+      openDialog(rollback ? '回切预检' : '换桶预检',formBody(`${details([['源桶',escapeHTML(source.name)],['目标桶',escapeHTML(target.name)],['目标探针',tag(allowed ? '读写及删除测试通过' : '写入权限验证失败',allowed ? 'good' : 'bad')],['源桶登记素材',`${source.assets} 项 · ${gib(source.usage)}`],['源桶在途写入',`${source.inflight} 项`],['预检有效期',isoDate(expires)]])}<p class="note">新请求将写入目标桶。已接纳任务和历史素材继续使用各自原桶。</p>`),rollback ? '确认回切' : '确认切换',() => {
+        if (!allowed || Date.now() >= expires) return dialogError('请重新预检目标桶。');
+        if (state.revision !== revision) return dialogError('默认版本已更新，请重新预检。');
+        state.previousId = source.id;
+        source.role = source.assets || source.inflight ? 'historical' : 'standby';
+        state.defaultId = target.id;
+        state.revision++;
+        finish(`已提交默认版本 #${state.revision}，可查看实例应用进度。`,'buckets/instances');
+      },{ disabled:!allowed,back });
+    }
+    function retireReview(id, back) {
+      const bucket = bucketOf(id);
+      if (id === state.defaultId || bucket.provider === 'local' || bucket.role === 'retired') return;
+      const allowed = dependencyGroups(bucket).every(([,count]) => count === 0);
+      openDialog(`退役检查 · ${bucket.name}`,formBody(`${details(dependencyGroups(bucket))}<p class="note">退役停止新写入，保留配置、凭证和原对象。</p>${allowed ? field('恢复演练编号','evidence','','required maxlength="160"') : '<p class="note warn">存在有效依赖，暂不能退役。</p>'}`),'确认退役',(data) => {
+        if (!allowed || state.defaultId === id || dependencyGroups(bucket).some(([,count]) => count > 0)) return dialogError('桶依赖已变化，请重新检查。');
+        if (!data.get('evidence').trim()) return dialogError('请登记恢复演练编号。');
+        bucket.role = 'retired';
+        finish('已标记退役。','buckets/list');
+      },{ disabled:!allowed,danger:true,back });
+    }
+
+    function quotaPlanCodeError(code, duplicate) {
+      if (!code) return '请输入套餐代码';
+      if (code.length > 64) return '套餐代码最多 64 个字符';
+      if (/[^a-z0-9_-]/.test(code)) return '套餐代码仅支持小写英文字母、数字、连字符和下划线';
+      if (duplicate) return '套餐代码已存在，停止分配的套餐也会保留代码';
+      return '';
+    }
+    function editQuotaPlan(index = null) {
+      const existing = index !== null;
+      const plan = existing ? state.edit.plans[index] : { key:'', name:'', quota:'', archived:false, existing:false };
+      const readOnly = !writable() || state.conflict;
+      if (readOnly) {
+        openDialog(plan.name,details([['套餐代码',escapeHTML(plan.key)],['配额',quota(plan.quota)],['分配状态',plan.archived ? '停止分配' : '可分配']]),'',null,{ drawer:true });
+        return;
+      }
+      const hint = plan.existing
+        ? '系统用此代码关联用户与套餐，保存草稿后不可修改。'
+        : '系统用此代码关联用户与套餐。请填写 1–64 个字符，仅限小写英文字母、数字、连字符（-）和下划线（_）。代码不可重复，保存草稿后不可修改。';
+      const codeField = `<div class="stack">${field('套餐代码','key',plan.key,`aria-describedby="plan-code-hint" ${plan.existing ? 'readonly' : 'aria-required="true" placeholder="例如 studio"'}`)}<small id="plan-code-hint">${hint}</small><p id="plan-code-error" class="note bad" role="alert" hidden></p></div>`;
+      const fields = `${codeField}${field('套餐名称','name',plan.name,'required')}${field('配额（GiB）','quota',plan.quota,'required type="number" min="0" step="0.01"')}`;
+      function updateCodeError(code) {
+        const duplicate = state.edit.plans.some((item, position) => position !== index && item.key === code);
+        const message = quotaPlanCodeError(code, duplicate);
+        const input = panel.querySelector('input[name="key"]');
+        const error = panel.querySelector('#plan-code-error');
+        error.textContent = message;
+        error.hidden = !message;
+        input.setAttribute('aria-describedby', message ? 'plan-code-hint plan-code-error' : 'plan-code-hint');
+        if (message) input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+        return message;
+      }
+      openDialog(existing ? '编辑套餐' : '添加套餐',formBody(fields),existing ? '应用到编辑区' : '添加到编辑区',(data) => {
+        const key = data.get('key');
+        const name = data.get('name').trim();
+        const limit = data.get('quota');
+        if (updateCodeError(key)) return panel.querySelector('input[name="key"]').focus();
+        if (!name || limit === '' || !Number.isFinite(Number(limit)) || Number(limit) < 0) return dialogError('请填写有效的套餐名称和配额。');
+        const next = { ...plan, key, name, quota:limit };
+        if (existing) state.edit.plans[index] = next;
+        else {
+          state.edit.plans.push(next);
+          state.scope = 'all';
+        }
+        markEdit();
+        finish('套餐已更新到编辑区。');
+      },{ drawer:true });
+      panel.querySelector('input[name="key"]').addEventListener('input', (event) => {
+        if (event.target.hasAttribute('aria-invalid')) updateCodeError(event.target.value);
+      });
+      if (existing) {
+        const label = plan.existing ? (plan.archived ? '恢复分配' : '停止分配') : '移除未保存套餐';
+        const note = plan.existing && !plan.archived ? '<small>已分配的用户保留此套餐。</small>' : '';
+        panel.querySelector('.dialog-body').insertAdjacentHTML('beforeend', `<div class="row">${button(label,'toggle-plan',index,'text')}${note}</div>`);
+      }
+    }
+    function validateEdit(edit) {
+      if (edit.limited && (!edit.limit.trim() || !Number.isFinite(Number(edit.limit)) || Number(edit.limit) < 0)) return '请填写有效的默认额度。';
+      const keys = new Set();
+      for (const { key } of edit.plans) {
+        const error = quotaPlanCodeError(key, keys.has(key));
+        if (error) return error;
+        keys.add(key);
+      }
+      if (edit.plans.some((plan) => !plan.name.trim() || !plan.quota.trim() || !Number.isFinite(Number(plan.quota)) || Number(plan.quota) < 0)) return '请填写套餐名称及有效额度。';
+      return '';
+    }
+    function saveDraft() {
+      openDialog('保存配额草稿',formBody(field('操作原因','reason',state.edit.reason,'required maxlength="300"')),'保存草稿',(data) => {
+        state.edit.reason = data.get('reason');
+        const error = validateEdit(state.edit);
+        if (error || !state.edit.reason.trim() || state.conflict) return dialogError(error || (state.conflict ? '请先刷新生效版本。' : '请输入操作原因。'));
+        state.edit.plans = state.edit.plans.map((plan) => ({ ...plan, existing:true }));
+        state.draft = { ...structuredClone(state.edit), limit:state.edit.limited ? state.edit.limit : '', id:state.nextVersion++, base:state.active.id };
+        state.dirty = false;
+        state.previewResult = null;
+        addAudit('draft',`草稿 #${state.draft.id}`,state.edit.reason,quota(state.active.limit),quota(state.draft.limit));
+        finish('草稿已保存。');
+      });
+    }
+    function previewSettings() {
+      if (!state.draft || state.dirty || state.conflict || state.pending) return;
+      openDialog('预览发布影响',formBody(`${select('生效方式','timing',{ now:'确认后立即生效', later:'定时生效' },state.timing,'data-timing')}${field('定时生效时间（浏览器本地时区）','when',state.when,`type="datetime-local" ${state.timing === 'later' ? 'required' : 'disabled'}`)}<span class="small muted">基线 #${state.active.id} · 草稿 #${state.draft.id}</span>`),'计算影响',(data) => {
+        const scheduled = data.get('timing') === 'later';
+        const when = scheduled ? new Date(data.get('when')).getTime() : null;
+        if (scheduled && !(when > Date.now())) return dialogError('定时发布时间须晚于当前时间。');
+        state.timing = data.get('timing');
+        state.when = data.get('when') || '';
+        state.previewResult = { draft:state.draft.id, base:state.active.id, when, expires:Date.now()+5*60*1000 };
+        publishReview();
+      });
+    }
+    function previewIsValid(preview) {
+      return !!preview && preview.draft === state.draft?.id && preview.base === state.active.id && preview.expires > Date.now() && !state.dirty && !state.pending && !state.conflict && (!preview.when || preview.when > Date.now());
+    }
+    function publishReview() {
+      const preview = state.previewResult;
+      if (!previewIsValid(preview)) return previewSettings();
+      const reduced = state.draft.limit !== '' && (state.active.limit === '' || Number(state.draft.limit) < Number(state.active.limit));
+      const changed = state.active.limit !== state.draft.limit || JSON.stringify(state.active.plans) !== JSON.stringify(state.draft.plans);
+      const impact = `<div class="quota-impact">${metric('受影响用户',changed ? '42 人' : '0 人')}${metric('新增超额',reduced ? '7 人' : '0 人')}${metric('受影响且有在途预留',changed ? '3 人' : '0 人')}</div>`;
+      openDialog('确认发布配额策略',formBody(`${impact}${details([['确认版本',`草稿 #${state.draft.id} · 基线 #${state.active.id}`],['默认额度',`${quota(state.active.limit)} → ${quota(state.draft.limit)}`],['生效时间',preview.when ? escapeHTML(isoDate(preview.when)) : '确认后立即生效'],['预览有效期',escapeHTML(isoDate(preview.expires))]])}${field('操作原因','reason',state.edit.reason,'required maxlength="300"')}`),preview.when ? '确认定时发布' : '确认立即发布',(data) => {
+        if (!previewIsValid(preview)) return dialogError('预览已失效，请重新预览。');
+        const reason = data.get('reason').trim();
+        if (!reason) return dialogError('请输入操作原因。');
+        const next = { id:state.draft.id, mode:preview.when ? 'scheduled' : 'active', when:new Date(preview.when || Date.now()).toISOString(), limit:state.draft.limit, plans:state.draft.plans.map((plan) => ({ ...plan, existing:true })), reason };
+        addAudit('publish',`策略 #${next.id}`,reason,quota(state.active.limit),quota(next.limit));
+        state.history.unshift(next);
+        if (preview.when) state.pending = next;
+        else { state.active.mode = 'archived'; state.active = next; }
+        const applied = state.pending ? state.active : next;
+        state.edit = { limit:applied.limit, limited:applied.limit !== '', plans:structuredClone(applied.plans), reason:'' };
+        state.draft = null;
+        state.previewResult = null;
+        finish(preview.when ? '已创建定时发布计划。' : '策略已生效。');
+      });
+      document.querySelector('.dialog-body').insertAdjacentHTML('beforeend',`<div class="actions">${button('修改生效时间','preview-settings','','text')}${button('模拟预览过期','expire-preview','','text')}${button('模拟并发更新','conflict','','text')}</div>`);
+    }
+    function loadVersion(id) {
+      const entry = state.history.find((version) => String(version.id) === id);
+      if (!entry || !writable()) return;
+      const apply = () => {
+        state.edit = { limit:entry.limit, limited:entry.limit !== '', plans:structuredClone(entry.plans), reason:`参考历史版本 #${entry.id}` };
+        state.dirty = true;
+        state.previewResult = null;
+        finish(`版本 #${entry.id} 已载入编辑区。`,'policy/edit');
+      };
+      if (state.dirty) openDialog('替换当前未保存编辑',formBody(`<p class="note warn">将使用版本 #${entry.id} 的配置覆盖本地编辑。</p>`),'载入到编辑区',apply);
+      else apply();
+    }
+    function versionDetail(id) {
+      const entry = state.history.find((version) => String(version.id) === id);
+      const current = new Map(state.active.plans.map((plan) => [plan.key,plan]));
+      const changes = [];
+      if ((state.active.limit === '') !== (entry.limit === '') || Number(state.active.limit) !== Number(entry.limit)) {
+        changes.push(['默认额度',quota(state.active.limit),quota(entry.limit)]);
+      }
+      const description = (plan) => `${plan.name} · ${quota(plan.quota)} · ${plan.archived ? '停止分配' : '可分配'}`;
+      for (const plan of entry.plans) {
+        const previous = current.get(plan.key);
+        current.delete(plan.key);
+        if (!previous) changes.push([plan.name,'未配置',description(plan)]);
+        else {
+          if (previous.name !== plan.name) changes.push([`${plan.name} · 名称`,previous.name,plan.name]);
+          if (Number(previous.quota) !== Number(plan.quota)) changes.push([`${plan.name} · 额度`,quota(previous.quota),quota(plan.quota)]);
+          if (previous.archived !== plan.archived) changes.push([`${plan.name} · 分配状态`,previous.archived ? '停止分配' : '可分配',plan.archived ? '停止分配' : '可分配']);
+        }
+      }
+      for (const remaining of current.values()) changes.push([remaining.name,description(remaining),'未配置']);
+      const diff = quotaDiff(changes,'当前生效','所选版本','与当前生效版本相同');
+      const load = writable() && entry.id !== state.active.id ? button('载入到编辑区','load-version',id,'primary',state.conflict) : '';
+      openDialog(`版本 ${entry.id} · 与当前生效对比`,`${details([['当前生效版本',`版本 ${state.active.id}`],['操作原因',escapeHTML(entry.reason)]])}${diff}${load}`,'',null,{ drawer:true });
+    }
+    function quotaDiff(changes, beforeLabel, afterLabel, empty) {
+      if (!changes.length) return `<p class="empty">${empty}</p>`;
+      return `<div class="stack">${changes.map(([name,before,after]) => `<section class="panel stack"><h3>${escapeHTML(name)}</h3>${details([[beforeLabel,escapeHTML(before)],[afterLabel,escapeHTML(after)]])}</section>`).join('')}</div>`;
+    }
+
+    function saveRules(next) {
+      const account = state.accounts.find((item) => item.id === next.pilot);
+      if (next.mode !== 'observe' && !account) return notify('启用按规则清理前请选择适用账号。');
+      const deletes = next.mode === 'manual' || next.mode === 'automatic';
+      openDialog('核对规则变更',formBody(`${details([['清理方式',`${lifecycleModes[state.rules.mode]} → ${lifecycleModes[next.mode]}`],['规则适用账号',escapeHTML(account?.name ?? '未设置')],['临时生成素材保留',`${next.retention} 天`],['回收站保留',`${next.recycle} 天`],['允许逐项纳入旧素材',next.include ? '允许' : '关闭']])}${deletes ? check('已完成备份恢复及删除演练','confirmed',false,'required') : ''}`),'确认保存',() => {
+        state.rules = { ...next };
+        state.ruleEdit = { ...next };
+        state.selected.clear();
+        finish('规则已保存。');
+      },{ danger:deletes });
+    }
+    function batchReview(kind, rows = chosen(kind)) {
+      const accepted = rows.filter((item) => canBatch(kind,item));
+      if (!accepted.length) return notify('没有符合批次条件的素材。');
+      const expires = Date.now()+5*60*1000;
+      const titles = { existing:'核对要纳入清理范围的素材', delete:'核对要永久删除的素材', retry:'核对要重试的素材' };
+      const confirmations = { existing:'确认纳入', delete:'确认永久删除', retry:'确认重试' };
+      const risk = kind === 'delete';
+      openDialog(titles[kind],formBody(`${details([['本次范围',`${accepted.length} 项 · ${gib(sum(accepted,'size'))}`],['请在此时间前确认',escapeHTML(isoDate(expires))]])}
+        <details><summary>查看本次素材</summary><ul>${accepted.map((item) => `<li>用户 #${item.owner} · ${escapeHTML(bucketOf(item.bucket).name)} · ${gib(item.size)} · 素材 #${item.id}</li>`).join('')}</ul></details>
+        <p class="note ${risk ? 'bad' : ''}">${risk ? '永久删除无法恢复。系统会重新检查保护条件，确认原文件删除后才释放容量。' : kind === 'retry' ? '系统会重新尝试删除。确认删除前仍计入用量。' : '这些历史素材将按当前试点规则计算保留期限，系统会重新核对保护条件。'}</p>`),confirmations[kind],() => {
+        if (Date.now() >= expires) return dialogError('确认时间已过，请返回列表重新核对。');
+        const valid = accepted.filter((item) => canBatch(kind,item));
+        for (const item of valid) {
+          if (kind === 'existing') item.accepted = true;
+          else {
+            item.state = 'deleting';
+            item.events.push(kind === 'retry' ? '已安排重试' : '已安排永久删除');
+            if (kind === 'retry') item.attempts++;
+          }
+        }
+        state.selected.clear();
+        finish(`${{ existing:'已纳入清理范围', delete:'已安排删除', retry:'已安排重试' }[kind]} ${valid.length} 项 · 跳过 ${accepted.length-valid.length} 项。`);
+      },{ danger:risk });
+    }
+    function assetDetail(id, isCandidate) {
+      const item = (isCandidate ? state.preview : state.queue).find((entry) => entry.id === id);
+      const storage = escapeHTML(bucketOf(item.bucket).name);
+      const timeline = isCandidate || !writable() ? '' : `<section class="panel stack"><h3>清理记录</h3><ul>${[...item.events].reverse().concat(['系统 · '+queueStates[item.state]]).map((event) => `<li>${escapeHTML(event)}</li>`).join('')}</ul></section>`;
+      let action = '';
+      if (isCandidate && canBatch('existing',item)) action = button('纳入清理范围','batch-item',`existing:${id}`,'primary');
+      if (!isCandidate && canBatch('retry',item)) action = button('重试删除','batch-item',`retry:${id}`,'primary');
+      if (!isCandidate && canBatch('delete',item)) action = button('永久删除','batch-item',`delete:${id}`,'danger');
+      const explanations = { eligible:'当前检查通过，仍需复核最新的素材状态。', not_due:'继续保留，等待保留期结束。', referenced:'其他项目或任务仍在使用，继续保留。', unknown:'暂无法确认素材用途，继续保留。' };
+      const next = isCandidate ? explanations[item.reason] : item.state === 'failed' ? '存储未能确认删除，仍计入用量。请核对存储状态，再重试。' : item.state === 'trashed' ? (item.purge ? '回收站保留期已满，按规则决定下一步。' : '保留期内，素材所属用户可从个人回收站恢复。') : '';
+      const meta = `<details><summary>排查信息</summary>${details([['素材编号',id],['用户编号',item.owner],['存储编号',escapeHTML(item.bucket)],...(item.source && item.source !== '—' ? [['检查来源',escapeHTML(item.source)]] : []),...(item.attempts ? [['删除尝试',`${item.attempts} 次`]] : [])])}</details>`;
+      const demo = item.state === 'deleting' && item.events.length ? `<details><summary>演示操作</summary>${button('模拟确认删除成功','settle',id)}</details>` : '';
+      openDialog(isCandidate ? '清理检查详情' : '素材处理详情',`${details([['当前状态',isCandidate ? reasons[item.reason] : queueStates[item.state]],['所在存储',storage],['素材大小',gib(item.size)],['用量',item.state === 'deleted' ? '已释放' : '仍计入占用']])}${next ? `<p class="note">${next}</p>` : ''}<div class="actions">${writable() ? action : ''}${button('查看所属账号','user-entry',item.owner,'text')}</div>${timeline}${meta}${writable() ? demo : ''}`,'',null,{ drawer:true });
+    }
+
+    const actions = {
+      go, close:() => closeDialog(), observe:() => { state.observed = state.revision; finish('实例观测已更新。'); },
+      'overview-refresh':() => {
+        if (state.overviewScenario !== 'unavailable') {
+          state.overviewChecked = new Date().toISOString();
+        }
+        finish(state.overviewScenario === 'unavailable' ? '桶状态仍不可用，其他数据已刷新。' : '概览已刷新。');
+        main.querySelector('[data-action="overview-refresh"]')?.focus({ preventScroll:true });
+      },
+      'overview-scenario':(scenario) => {
+        if (!Object.hasOwn(overviewScenarios, scenario)) return;
+        const role = state.role;
+        state = seed();
+        state.role = role;
+        state.overviewScenario = scenario;
+        if (scenario === 'normal') {
+          for (const bucket of state.buckets) {
+            bucket.health = 'healthy';
+            bucket.growthLimit = 30;
+          }
+          state.queue = state.queue.filter((item) => item.state !== 'failed');
+          state.accounts[0].limit = 30;
+        }
+        if (scenario === 'incident') {
+          bucketOf(state.defaultId).health = 'failed';
+          state.observed = state.revision - 1;
+        }
+        render();
+        main.querySelector('[data-action="overview-scenario"][aria-pressed="true"]')?.focus({ preventScroll:true });
+      },
+      'overview-recycle':() => {
+        state.filters.queue.status = '';
+        state.pages.queue = 1;
+        go('lifecycle/queue');
+      },
+      'overview-users':(condition) => {
+        state.usersFrom = 'overview';
+        state.filters.users = { search:'', condition };
+        state.pages.users = 1;
+        go('users');
+      },
+      'failed-queue':() => { state.filters.queue.status = 'failed'; state.pages.queue = 1; state.selected.clear(); go('lifecycle/queue'); },
+      page:(value) => {
+        const [name,page] = value.split(':');
+        if (name === 'old-reports') state.oldReportsOpen = true;
+        state.pages[name] = Number(page); state.selected.clear(); render();
+        const pager = main.querySelector('.pager');
+        const control = [...(pager?.querySelectorAll('button') ?? [])].find((entry) => entry.dataset.value === `${name}:${Number(page)+1}` && !entry.disabled) || pager?.querySelector('button:not(:disabled)');
+        control?.focus({ preventScroll:true });
+        pager?.previousElementSibling?.scrollTo(0,0);
+      },
+      'clear-filter':(name) => { for (const field of Object.keys(state.filters[name])) state.filters[name][field] = ''; state.pages[name] = 1; state.selected.clear(); render(); main.querySelector('[data-filter] input, [data-filter] select')?.focus(); },
+      bucket:(id) => bucketDetail(id), 'bucket-health':(id) => bucketDetail(id,'health'), 'bucket-section':(value) => bucketDetail(...value.split(':')),
+      'new-bucket':() => openDialog('新建存储','<p class="note">正式页面在此打开现有「新建存储」弹窗。各服务商的配置、测试和保存可在运行中的后台走查。</p>'),
+      'edit-bucket':editBucket,
+      'bucket-budget':editBucketBudget,
+      'clear-bucket-budget':(id) => {
+        delete bucketOf(id).budget;
+        returnToBucket(id,'summary','[data-action="bucket-budget"]')();
+      },
+      'bucket-switch':(value) => {
+        const [id,tab] = value.split(':');
+        switchReview(id,false,returnToBucket(id,tab,'.bucket-more summary'));
+      },
+      'bucket-retire':(value) => {
+        const [id,tab] = value.split(':');
+        retireReview(id,returnToBucket(id,tab,'.bucket-more summary'));
+      },
+      probe:(id) => {
+        if (bucketOf(id).health === 'failed') {
+          openDialog('重新检测桶',formBody('<p class="note warn">检测仍返回写入权限错误。</p>'+check('模拟修复供应商权限','fixed',false)),'复测',(data) => {
+            if (!data.has('fixed')) return dialogError('写入权限仍不可用。');
+            bucketOf(id).health = 'healthy'; render(); bucketDetail(id,'health'); notify('分项健康检查已通过。');
+          });
+        } else { bucketOf(id).health = 'healthy'; render(); bucketDetail(id,'health'); notify('分项健康检查已通过。'); }
+      },
+      rotate:(id) => {
+        const back = returnToBucket(id,'summary','[data-action="rotate"]');
+        openDialog('替换桶凭证',formBody(field('AccessKey ID','key','','required autocomplete="off"')+field('Secret','secret','','type="password" required autocomplete="new-password"')),'测试并替换',() => {
+          back();
+          notify(`已更新 ${bucketOf(id).name} 的凭证。`);
+        },{ back });
+      },
+      thresholds:(id) => {
+        const bucket = bucketOf(id);
+        openDialog('桶告警阈值',formBody(field('容量阈值（GiB，0 关闭）','capacity',bucket.threshold,'required type="number" min="0" step="0.01"')+field('7 天增长阈值（GiB，0 关闭）','growth',bucket.growthLimit,'required type="number" min="0" step="0.01"')),'保存阈值',(data) => { bucket.threshold = Number(data.get('capacity')); bucket.growthLimit = Number(data.get('growth')); render(); bucketDetail(id,'alerts'); notify('告警阈值已保存。'); });
+      },
+      switch:(id) => switchReview(id), rollback:(id) => switchReview(id,true), retire:retireReview,
+      'add-plan':() => editQuotaPlan(),
+      'edit-plan':(value) => editQuotaPlan(Number(value)),
+      'toggle-plan':(value) => {
+        const index = Number(value);
+        const plan = state.edit.plans[index];
+        if (plan.existing) plan.archived = !plan.archived;
+        else state.edit.plans.splice(index,1);
+        markEdit();
+        finish('套餐状态已更新到编辑区。');
+      },
+      'save-draft':saveDraft, 'preview-settings':previewSettings,
+      'cancel-plan':() => openDialog('取消定时发布',formBody(`<p class="note">计划 #${state.pending.id} · 当前生效版本 #${state.active.id}</p>`+field('操作原因','reason','','required maxlength="300"')),'确认取消',(data) => { const reason = data.get('reason').trim(); if (!reason) return dialogError('请输入操作原因。'); state.pending.mode = 'cancelled'; addAudit('cancel',`策略 #${state.pending.id}`,reason); state.pending = null; finish('定时发布已取消。'); }),
+      'apply-plan':() => {
+        if (!state.pending) return;
+        state.active.mode = 'archived';
+        state.active = state.pending;
+        state.active.mode = 'active';
+        state.pending = null;
+        state.previewResult = null;
+        if (state.dirty || state.draft) state.conflict = true;
+        else state.edit = { limit:state.active.limit, limited:state.active.limit !== '', plans:structuredClone(state.active.plans), reason:'' };
+        finish(`定时发布已生效 · #${state.active.id}`);
+      },
+      'expire-preview':() => { state.previewResult.expires = 0; dialogError('预览已过期，请重新计算影响。'); },
+      conflict:() => { state.active.mode = 'archived'; state.active = { ...state.active, id:state.nextVersion++, mode:'active', reason:'其他管理员已发布' }; state.history.unshift(state.active); state.conflict = true; state.dirty = true; finish('检测到并发发布。编辑内容已保留。'); },
+      'reload-baseline':() => { state.conflict = false; state.dirty = true; state.previewResult = null; finish(`已刷新至基线 #${state.active.id}，请核对后保存草稿。`); },
+      version:versionDetail, 'load-version':loadVersion,
+      'audit-detail':(id) => {
+        const entry = state.audit.find((record) => String(record.id) === id);
+        const fieldName = { draft:'默认额度', publish:'默认额度', cancel:'发布计划', entitlement:'用户额度', delegation:'配额管理权限' }[entry.action];
+        const changes = entry.before !== entry.after ? [[fieldName,entry.before || '无记录',entry.after || '无记录']] : [];
+        const diff = quotaDiff(changes,'调整前','调整后','暂无可展示的字段变化');
+        openDialog(`${audits[entry.action]} · ${entry.target}`,`${details([['操作者',escapeHTML(entry.actor)],['时间',escapeHTML(isoDate(entry.when))],['原因',escapeHTML(entry.reason)]])}${diff}<details><summary>原始数据</summary><pre>${escapeHTML(JSON.stringify(entry,null,2))}</pre></details>`,'',null,{ drawer:true });
+      },
+      'user-entry':(owner) => {
+        state.usersFrom = route.sub ? keyOf() : route.group;
+        if (owner) {
+          state.filters.users = { search:owner, condition:'' };
+          state.pages.users = 1;
+        }
+        if (panel.open) closeDialog('users');
+        else go('users');
+      },
+      'user-quota':(id) => {
+        const account = state.accounts.find((entry) => entry.id === id);
+        const balance = account.limit - account.used - account.reserved;
+        openDialog(`${account.name} · 存储配额`,details([
+          ['额度来源',escapeHTML(account.plan) + (account.grant ? ' + 临时扩容' : '')],
+          ['已用',gib(account.used)],['在途预留',gib(account.reserved)],['当前额度',gib(account.limit)],
+          [balance < 0 ? '已超出' : '可用',gib(Math.abs(balance))],
+        ]) + '<p class="note">正式页面从用户详情进入，按当前权限管理套餐、长期单独额度、临时扩容和操作记录。</p>','',null,{ drawer:true });
+      },
+      'image-entry':(id) => openDialog('图片服务',`<p>系统设置 → 图片服务</p><p class="muted">所选存储 ${escapeHTML(bucketOf(id).name)}</p>`),
+      pause:() => openDialog('暂停按规则清理',formBody('<p class="note warn">暂停后，规则不再触发新的到期通知、移入回收站或永久删除。用户自行发起的清理以及已经开始的删除可能继续。</p>'),'确认暂停',() => { state.rules.mode = 'observe'; state.ruleEdit.mode = 'observe'; state.selected.clear(); finish('已暂停按规则清理，仍可查看清理检查。'); },{ danger:true }),
+      candidate:(id) => assetDetail(id,true), asset:(id) => assetDetail(id,false), batch:batchReview,
+      'batch-item':(value) => { const [kind,id] = value.split(':'); batchReview(kind,(kind === 'existing' ? state.preview : state.queue).filter((item) => item.id === id)); },
+      'clear-selection':() => { state.selected.clear(); render(); },
+      settle:(id) => { const item = state.queue.find((entry) => entry.id === id); if (item.state !== 'deleting') return; item.state = 'deleted'; item.events.push(`对象确认删除，释放 ${gib(item.size)}`); const bucket = bucketOf(item.bucket); bucket.usage = Math.max(0,bucket.usage-item.size); bucket.assets = Math.max(0,bucket.assets-1); render(); assetDetail(id,false); notify(`已确认释放 ${gib(item.size)}。`); },
+    };
+    const readActions = new Set(['go','close','observe','failed-queue','page','clear-filter','bucket','bucket-health','bucket-section','version','edit-plan','candidate','asset','user-entry','user-quota','image-entry','overview-refresh','overview-scenario','overview-recycle','overview-users']);
+
+    function markEdit() {
+      state.dirty = true;
+      state.previewResult = null;
+      document.getElementById('edit-status')?.replaceChildren('修改未保存');
+      document.getElementById('draft-state')?.replaceChildren('有未保存修改');
+      const save = main.querySelector('[data-action="save-draft"]');
+      const preview = main.querySelector('[data-action="preview-settings"]');
+      if (save && !state.conflict) { save.disabled = false; save.classList.add('primary'); }
+      if (preview) { preview.disabled = true; preview.classList.remove('primary'); }
+    }
+
+    function closeBucketMenu(menu) {
+      if (menu.classList.contains('closing')) return;
+      const finishClosing = () => {
+        menu.open = false;
+        menu.classList.remove('closing');
+      };
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) finishClosing();
+      else {
+        menu.classList.add('closing');
+        window.setTimeout(finishClosing,126);
+      }
+    }
+    document.addEventListener('click',(event) => {
+      const menu = panel.querySelector('.bucket-more[open]');
+      if (menu && event.target.closest('.bucket-more summary')) {
+        event.preventDefault();
+        closeBucketMenu(menu);
+      } else if (menu && !menu.contains(event.target)) closeBucketMenu(menu);
+      const action = event.target.closest('button[data-action]');
+      if (!action || action.disabled || !Object.hasOwn(actions,action.dataset.action)) return;
+      if (!writable() && !readActions.has(action.dataset.action)) return;
+      actions[action.dataset.action](action.dataset.value);
+    });
+    document.addEventListener('submit',(event) => {
+      const form = event.target;
+      if (form.id === 'dialog-form') { event.preventDefault(); if (writable()) submitDialog?.(new FormData(form)); return; }
+      if (form.dataset.filter) {
+        event.preventDefault();
+        const key = form.dataset.filter;
+        state.filters[key] = Object.fromEntries([...new FormData(form)].map(([name,value]) => [name,value.trim()]));
+        state.pages[key] = 1;
+        state.selected.clear();
+        render();
+        main.querySelector('[data-filter] input, [data-filter] select')?.focus();
+      }
+      if (form.dataset.form === 'rules') { event.preventDefault(); if (writable()) saveRules(state.ruleEdit); }
+    });
+    document.addEventListener('input',(event) => {
+      const field = event.target;
+      if (!writable()) return;
+      if (field.matches('input[data-edit]') && field.name === 'limit') { state.edit.limit = field.value; markEdit(); }
+      if (field.matches('[data-rule]')) {
+        state.ruleEdit[field.name] = field.type === 'checkbox' ? field.checked : field.value;
+        const changed = JSON.stringify(state.ruleEdit) !== JSON.stringify(state.rules);
+        document.getElementById('rules-save').disabled = !changed;
+        document.getElementById('rules-status').textContent = changed ? '修改未保存' : '当前生效策略';
+      }
+      if (field.matches('#dialog-form [name="reason"]') && document.getElementById('dialog-title').textContent !== '取消定时发布') state.edit.reason = field.value;
+    });
+    document.addEventListener('change',(event) => {
+      const field = event.target;
+      if (field.id === 'role') { state.role = field.value; state.selected.clear(); render(); return; }
+      if (field.name === 'planScope' && field.hasAttribute('data-edit')) { state.scope = field.value; render(); main.querySelector('[name="planScope"]')?.focus(); return; }
+      if (!writable()) return;
+      if (field.name === 'limitMode') { state.edit.limited = field.value === 'limited'; markEdit(); render(); main.querySelector('[name="limitMode"]')?.focus(); }
+      if (field.dataset.select) {
+        if (field.checked) state.selected.add(field.dataset.select); else state.selected.delete(field.dataset.select);
+        document.getElementById('batch-bar').innerHTML = batchBar();
+      }
+      if (field.hasAttribute('data-timing')) {
+        const when = panel.querySelector('[name="when"]'); when.disabled = field.value !== 'later'; when.required = field.value === 'later';
+        if (!when.disabled && !when.value) { const tomorrow = new Date(Date.now()+86400000); tomorrow.setMinutes(tomorrow.getMinutes()-tomorrow.getTimezoneOffset()); when.value = tomorrow.toISOString().slice(0,16); }
+      }
+    });
+    main.addEventListener('toggle',(event) => {
+      if (event.target.isConnected && event.target.matches('[data-inactive-reports]')) {
+        state.oldReportsOpen = event.target.open;
+      }
+    },true);
+    main.addEventListener('focusin',(event) => {
+      if (event.target.matches('[data-edit], [data-plan], [data-rule]')) state.focus[keyOf()] = { name:event.target.name, plan:event.target.dataset.plan };
+    });
+    panel.addEventListener('cancel',(event) => {
+      event.preventDefault();
+      const menu = panel.querySelector('.bucket-more[open]');
+      if (menu) {
+        menu.querySelector('summary').focus();
+        closeBucketMenu(menu);
+      } else closeDialog();
+    });
+    panel.addEventListener('close',() => {
+      if (destination) go(destination);
+      else if (opener?.isConnected) opener.focus();
+      else document.getElementById('view-heading')?.focus({ preventScroll:true });
+      destination = null;
+      opener = null;
+    });
+    document.getElementById('theme').addEventListener('click',(event) => {
+      const dark = document.documentElement.dataset.theme !== 'dark';
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      event.currentTarget.textContent = dark ? '浅色' : '深色';
+      event.currentTarget.setAttribute('aria-pressed',String(dark));
+    });
+    document.getElementById('reset').addEventListener('click',() => { state = seed(); document.getElementById('role').value = 'root'; go('overview'); notify('演示已重置。'); });
+    window.addEventListener('hashchange',navigation);
+    navigation();
+  </script>
+</body>
+</html>

@@ -41,8 +41,12 @@ import MarketingDetail from "@/pages/marketing/detail";
 import MarketingList from "@/pages/marketing";
 import PayReturn from "@/pages/pay/return";
 import Profile from "@/pages/profile";
+import StorageManagement from "@/pages/storage";
+import { STORAGE_MANAGEMENT_PATH, storageManagementHref } from "@/api/storage-cleanup";
 import { useMeStore } from "@/store/me";
+import { registerErrorAction } from "@/utils/requests/error-actions";
 import { getToken } from "@/utils/storage/token";
+import { storageUsageLabel } from "@/utils/storage/usage";
 import CLIPage from "@/pages/cli";
 import CLIDocsPage from "@/pages/cli/docs";
 import CLIAuthorize from "@/pages/cli/authorize";
@@ -123,6 +127,7 @@ export const router = createBrowserRouter([
               { path: "conversations/new", element: <Navigate to="/" replace /> },
               { path: "conversations/:id", element: <Conversation /> },
               { path: "profile", element: <Profile /> },
+              { path: STORAGE_MANAGEMENT_PATH, element: <StorageManagement /> },
               /** 命令行（CLI）：自己那页，用户与后台共用同一个组件 */
               { path: "cli", element: <CLIPage /> },
               { path: "cli/docs", element: <CLIDocsPage /> },
@@ -217,3 +222,31 @@ export const router = createBrowserRouter([
     ],
   },
 ]);
+
+registerErrorAction(40018, (data) => {
+  const { pathname, search, hash } = router.state.location;
+  const returnTo = `${pathname}${search}${hash}`;
+  const { required_bytes: required, available_bytes: available } =
+    (data as { required_bytes?: unknown; available_bytes?: unknown } | undefined) ?? {};
+  const requiredBytes = typeof required === "string" && /^\d+$/.test(required) ? required : null;
+  const availableBytes =
+    typeof available === "string" && /^\d+$/.test(available) ? available : null;
+  const difference =
+    requiredBytes && availableBytes ? BigInt(requiredBytes) - BigInt(availableBytes) : 0n;
+  const shortage = difference > 0n ? difference.toString() : undefined;
+  const description = shortage
+    ? `还差 ${storageUsageLabel({ used_bytes: shortage, asset_count: 0, unknown_size_count: 0 }).value} 空间`
+    : undefined;
+  return {
+    label: "清理空间",
+    message: shortage ? "存储空间不足" : undefined,
+    description,
+    onClick: () =>
+      void router.navigate(storageManagementHref({ view: "candidate" }), {
+        state:
+          pathname === STORAGE_MANAGEMENT_PATH
+            ? router.state.location.state
+            : { returnTo, shortage, requiredBytes },
+      }),
+  };
+});

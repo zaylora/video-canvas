@@ -324,6 +324,9 @@ func (r *CanvasShareRepository) CreateCanvas(ctx context.Context, canvas *model.
 }
 
 func (r *CanvasShareRepository) retire(ctx context.Context, owner, canvas uint64) error {
+	if err := suppressProjectRecovery(r.db.WithContext(ctx)); err != nil {
+		return err
+	}
 	if err := r.db.WithContext(ctx).Where("canvas_id = ?", canvas).Delete(&model.CanvasViewer{}).Error; err != nil {
 		return err
 	}

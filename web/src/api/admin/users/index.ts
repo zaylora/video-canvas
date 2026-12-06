@@ -1,4 +1,5 @@
 import service from "@/utils/requests/service";
+import type { RequestExtraConfig } from "@/utils/requests/service";
 import type {
   AdjustCreditsRequest,
   BatchCreditsRequest,
@@ -25,7 +26,7 @@ import type {
 /** 契约见 docs/design/用户管理/接口契约.md 第 3 节；前缀 /api/v1 由 axios baseURL 提供 */
 const P = "/admin/users";
 
-const withId = (id: number) => `${P}/${id}`;
+const withId = (id: number | string) => `${P}/${encodeURIComponent(String(id))}`;
 
 /** 去掉空值，免得把 `status=` 之类的空参数发给后端 */
 const clean = (params: Record<string, unknown>) =>
@@ -38,12 +39,15 @@ const cursorPage = <T>(page: CursorPage<T> | null | undefined): CursorPage<T> =>
 });
 
 /**
- * 用户列表（后端分页，按 id 倒序）
- * @param params 搜索词、状态、角色与分页
+ * 用户列表（后端分页，默认按 ID 倒序）
+ * @param params 搜索词、状态、角色、配额筛选、排序与分页
  * @returns 当前页用户与满足条件的总数；list 缺失时补成空数组
  */
-export const listUsers = async (params: ListUsersParams = {}): Promise<UserPage> => {
-  const page = await service.get<UserPage | null>(P, clean({ ...params }));
+export const listUsers = async (
+  params: ListUsersParams = {},
+  options?: RequestExtraConfig,
+): Promise<UserPage> => {
+  const page = await service.get<UserPage | null>(P, clean({ ...params }), options);
   return {
     list: page?.list ?? [],
     total: page?.total ?? 0,
@@ -57,8 +61,11 @@ export const listUsers = async (params: ListUsersParams = {}): Promise<UserPage>
  * @param id 用户 ID
  * @returns 用户详情，recent_audits 缺失时补成空数组
  */
-export const getUser = async (id: number): Promise<UserDetail> => {
-  const detail = await service.get<UserDetail>(withId(id), undefined);
+export const getUser = async (
+  id: number | string,
+  options?: RequestExtraConfig,
+): Promise<UserDetail> => {
+  const detail = await service.get<UserDetail>(withId(id), undefined, options);
   return { ...detail, recent_audits: detail.recent_audits ?? [] };
 };
 

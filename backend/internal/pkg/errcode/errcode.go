@@ -79,22 +79,26 @@ var (
 
 // 生成任务 / 积分 / 素材 / AI 配置模块 4xxxx
 var (
-	ErrInsufficientCredits = New(40001, "积分不足", http.StatusPaymentRequired)
-	ErrTooManyTasks        = New(40002, "排队中的任务已达上限，请等前面的任务完成后再试", http.StatusTooManyRequests)
-	ErrModelUnavailable    = New(40003, "模型不可用或已下线", http.StatusBadRequest)
-	ErrTaskNotFound        = New(40004, "任务不存在", http.StatusNotFound)
-	ErrTaskNotCancelable   = New(40005, "任务已结束，无法取消", http.StatusConflict)
-	ErrTaskInput           = New(40006, "生成参数不合法", http.StatusBadRequest) // 字段级错误写进 Msg
-	ErrAssetNotFound       = New(40007, "素材不存在", http.StatusNotFound)
-	ErrAssetInvalid        = New(40008, "素材不合法", http.StatusBadRequest)
-	ErrAssetTooLarge       = New(40009, "素材超过大小限制", http.StatusRequestEntityTooLarge)
-	ErrConfigInvalid       = New(40010, "配置校验未通过", http.StatusBadRequest) // 错误列表写进 Msg
-	ErrConfigNotFound      = New(40011, "配置不存在", http.StatusNotFound)
-	ErrSecretNotSet        = New(40013, "凭证尚未设置", http.StatusConflict)
-	ErrWSTicketInvalid     = New(40014, "连接凭证无效或已过期", http.StatusUnauthorized)
-	ErrGenerationBudget    = New(40015, "生成报价超过本次积分上限", http.StatusPaymentRequired)
-	ErrAssetDeleteConflict = New(40016, "素材仍被画布引用，请确认后重试", http.StatusConflict)
-	ErrAssetDeleteFailed   = New(40017, "素材删除失败，请稍后重试", http.StatusBadGateway)
+	ErrInsufficientCredits         = New(40001, "积分不足", http.StatusPaymentRequired)
+	ErrTooManyTasks                = New(40002, "排队中的任务已达上限，请等前面的任务完成后再试", http.StatusTooManyRequests)
+	ErrModelUnavailable            = New(40003, "模型不可用或已下线", http.StatusBadRequest)
+	ErrTaskNotFound                = New(40004, "任务不存在", http.StatusNotFound)
+	ErrTaskNotCancelable           = New(40005, "任务已结束，无法取消", http.StatusConflict)
+	ErrTaskInput                   = New(40006, "生成参数不合法", http.StatusBadRequest) // 字段级错误写进 Msg
+	ErrAssetNotFound               = New(40007, "素材不存在", http.StatusNotFound)
+	ErrAssetInvalid                = New(40008, "素材不合法", http.StatusBadRequest)
+	ErrAssetTooLarge               = New(40009, "素材超过大小限制", http.StatusRequestEntityTooLarge)
+	ErrConfigInvalid               = New(40010, "配置校验未通过", http.StatusBadRequest) // 错误列表写进 Msg
+	ErrConfigNotFound              = New(40011, "配置不存在", http.StatusNotFound)
+	ErrSecretNotSet                = New(40013, "凭证尚未设置", http.StatusConflict)
+	ErrWSTicketInvalid             = New(40014, "连接凭证无效或已过期", http.StatusUnauthorized)
+	ErrGenerationBudget            = New(40015, "生成报价超过本次积分上限", http.StatusPaymentRequired)
+	ErrAssetDeleteConflict         = New(40016, "素材仍被画布引用，请确认后重试", http.StatusConflict)
+	ErrAssetDeleteFailed           = New(40017, "素材删除失败，请稍后重试", http.StatusBadGateway)
+	ErrStorageQuotaExceeded        = New(40018, "存储空间不足，请前往个人中心查看配额", http.StatusConflict)
+	ErrStorageQuotaConflict        = New(40019, "配额配置或预览已变更，请刷新后重试", http.StatusConflict)
+	ErrProjectStorageQuotaExceeded = New(40020, "项目存储空间不足，请联系项目管理员", http.StatusConflict)
+	ErrStorageLifecycleConflict    = New(40022, "素材状态或回收策略已变更，请刷新后重试", http.StatusConflict)
 )
 
 // 协议插件 / 渠道 / 模型删除 5xxxx
@@ -133,6 +137,7 @@ var (
 	ErrStorageNotChecked      = New(51010, "最近一次连接测试未通过，不能设为默认存储", http.StatusConflict)
 	ErrStorageIsDefault       = New(51011, "默认存储不能删除，请先把其他存储设为默认", http.StatusConflict)
 	ErrStorageSecretUnset     = New(51012, "存储密钥尚未设置", http.StatusConflict)
+	ErrStoragePreflight       = New(51017, "换桶预检已失效，请重新检测和确认", http.StatusConflict)
 	ErrUploadIntentNotFound   = New(51021, "上传申请不存在或已过期", http.StatusNotFound)
 	ErrUploadSizeMismatch     = New(51022, "上传的文件大小与申请不一致", http.StatusBadRequest)
 	ErrUploadDirectDisabled   = New(51023, "当前存储未开启浏览器直传", http.StatusConflict)

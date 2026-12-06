@@ -1,5 +1,5 @@
 import { Loader2, Stethoscope } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -10,6 +10,7 @@ import {
   updateStorage,
 } from "@/api/admin/storage";
 import type { StoragePreset, StorageView } from "@/api/admin/storage/type.d";
+import { ConfirmDialog } from "@/components/admin-ui/confirm-dialog";
 import {
   FormSection,
   FormSectionHeader,
@@ -110,9 +111,12 @@ export function StorageForm({
   const [form, setForm] = useState<StorageFormState>(() =>
     storage ? storageFormFromView(storage) : emptyStorageForm(presets),
   );
-  const [baseline] = useState(() => JSON.stringify(form));
+  const [baseline] = useState(form);
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const inFlight = useRef(false);
   const [secretOpen, setSecretOpen] = useState(false);
   const probe = useStorageProbe();
 
@@ -121,7 +125,7 @@ export function StorageForm({
 
   const update = (next: StorageFormState) => {
     setForm(next);
-    onDirtyChange(JSON.stringify(next) !== baseline);
+    onDirtyChange(JSON.stringify(next) !== JSON.stringify(baseline));
   };
   const patch = (partial: Partial<StorageFormState>) => {
     if (
@@ -191,14 +195,26 @@ export function StorageForm({
     onConflict();
   };
 
+  const testing = probe.state.kind === "running";
+  const updateBody = storage && buildUpdateBody(form, storage.version);
+  const operationalChange =
+    updateBody &&
+    JSON.stringify(updateBody) !==
+      JSON.stringify({
+        ...buildUpdateBody(baseline, updateBody.version),
+        name: updateBody.name,
+      });
+
   const save = async () => {
-    setSubmitted(true);
-    if (Object.keys(errors).length > 0 || saving) return;
+    if (readOnly || inFlight.current || testing || Object.keys(errors).length > 0) return;
+    inFlight.current = true;
+    setSaveFailed(false);
     setSaving(true);
     try {
-      const view = storage
-        ? await updateStorage(storage.id, buildUpdateBody(form, storage.version))
-        : await createStorage(buildCreateBody(form));
+      const view =
+        storage && updateBody
+          ? await updateStorage(storage.id, updateBody)
+          : await createStorage(buildCreateBody(form));
       if (view.check && !view.check.ok) {
         toast.warning("已保存，但测试未通过：修复前不能设为默认");
       } else {
@@ -207,14 +223,24 @@ export function StorageForm({
       onDirtyChange(false);
       onSaved();
     } catch (error) {
+      setSaveFailed(true);
       if (storage && isStorageVersionConflict(error)) await resync(true);
       else if (storage && isStorageFieldLocked(error)) await resync(false);
     } finally {
+      inFlight.current = false;
       if (aliveRef.current) setSaving(false);
     }
   };
 
-  const testing = probe.state.kind === "running";
+  const requestSave = () => {
+    setSubmitted(true);
+    if (readOnly || reviewing || inFlight.current || testing || Object.keys(errors).length) return;
+    if (operationalChange) {
+      setSaveFailed(false);
+      setReviewing(true);
+    } else void save();
+  };
+
   const draftFailed =
     probe.state.kind === "done" && probe.state.source === "draft" && !probe.state.result.ok;
   const errorCount = Object.keys(errors).length;
@@ -231,7 +257,7 @@ export function StorageForm({
         className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!readOnly) void save();
+          requestSave();
         }}
       >
         {readOnly && <ReadOnlyNotice what="修改存储配置" className="mb-5" />}
@@ -320,6 +346,19 @@ export function StorageForm({
           )}
         </div>
       </DialogFooter>
+
+      {storage && (
+        <ConfirmDialog
+          open={reviewing}
+          title="确认更新存储配置？"
+          description={`正在修改「${storage.name}」的存储设置。生效后可能影响素材访问或上传，请核对连接参数和访问权限。修改位置字段不会迁移已有文件。`}
+          confirmLabel="确认保存配置"
+          busy={saving}
+          error={saveFailed ? "保存未确认。请核对提示后重试或返回编辑。" : undefined}
+          onConfirm={() => void save()}
+          onCancel={() => setReviewing(false)}
+        />
+      )}
 
       {storage && (
         <SecretDialog

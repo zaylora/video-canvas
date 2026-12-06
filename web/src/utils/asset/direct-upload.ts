@@ -17,6 +17,7 @@ export type UploadPlan =
   | {
       /** 走原有 POST /assets 中转 */
       kind: "proxy";
+      intentId?: number;
     }
   | {
       /** 浏览器直传，成功后要调登记接口 */
@@ -77,7 +78,8 @@ export function buildDirectRequest(intent: UploadIntent, file: File): DirectRequ
 export function planUpload(intent: UploadIntent | null | undefined, file: File): UploadPlan {
   if (!intent || intent.mode !== "direct" || !intent.intent_id) return { kind: "proxy" };
   const request = buildDirectRequest(intent, file);
-  return request ? { kind: "direct", intentId: intent.intent_id, request } : { kind: "proxy" };
+  if (request) return { kind: "direct", intentId: intent.intent_id, request };
+  return intent.proxy_supported ? { kind: "proxy", intentId: intent.intent_id } : { kind: "proxy" };
 }
 
 /** sendDirect 的可选项 */

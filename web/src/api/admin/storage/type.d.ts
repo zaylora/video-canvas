@@ -1,3 +1,5 @@
+import type { StorageUsage } from "@/api/storage-usage";
+
 /**
  * 存储配置管理接口的类型，契约见 docs/design/存储配置设计/存储配置设计.md 第 8.3 节。
  * 与 admin-ai 一样直接沿用后端 snake_case 字段与数字 id，不做映射。
@@ -30,6 +32,8 @@ export interface StorageCheck {
 
 /** 管理端的存储视图。Secret 只写不读，只告诉前端有没有设置 */
 export interface StorageView {
+  /** 退役时间，活跃配置为空。 */
+  retired_at?: string | null;
   /** 存储 ID */
   id: number;
   /** 显示名称 */
@@ -72,6 +76,8 @@ export interface StorageView {
   is_default: boolean;
   /** 已有多少素材存放在这套存储里 */
   asset_count: number;
+  storage_usage?: StorageUsage;
+  budget_bytes?: string;
   /** 已有素材引用：定位字段不可修改 */
   locked: boolean;
   /** 最近一次连接测试；没测过为 null */
@@ -82,6 +88,11 @@ export interface StorageView {
   updated_at: string;
   /** 创建时间（ISO 时间串） */
   created_at: string;
+}
+
+export interface StorageBudget {
+  budget_bytes: string;
+  version: number;
 }
 
 /** 预设里的一个地域 */
@@ -216,6 +227,8 @@ export interface StorageSecretRequest {
 
 /** 删除预检的结果 */
 export interface StorageDeleteCheck {
+  /** 退役检查的各类依赖数量。 */
+  dependencies?: StorageDependencies;
   /** 是否可以删除 */
   deletable: boolean;
   /** 不可删除的原因；可删除时为空串 */
@@ -239,6 +252,11 @@ export interface StoragePage {
 export interface ListStoragesParams {
   /** 关键字：名称 / 服务商 / 桶 / endpoint */
   q?: string;
+  /** 服务商筛选 */
+  provider?: StorageProvider;
+  /** 使用方式筛选 */
+  purpose?: "default" | "historical" | "standby" | "retired";
+  scope?: "other";
   page?: number;
   page_size?: number;
 }
@@ -257,3 +275,4 @@ export type StorageOption = Pick<
   | "local_dir"
   | "is_default"
 >;
+import type { StorageDependencies } from "./operations.d";

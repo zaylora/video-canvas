@@ -35,6 +35,13 @@ func (s *AssetService) References(ctx context.Context, userID, id uint64) (*mode
 // Delete 删除当前用户上传的音频素材。存在引用时必须提交与最新完整引用快照匹配的 token。
 // 对象删除成功后才在一个数据库事务中清素材行和资产库归属，失败时保留素材行供安全重试。
 func (s *AssetService) Delete(ctx context.Context, userID, id uint64, confirmationToken string) error {
+	if queue, ok := s.lifecycle.(assetCleanupQueue); ok {
+		err := queue.QueueLegacyAudioCleanup(ctx, userID, id)
+		if errors.Is(err, repository.ErrStorageLifecycleConflict) {
+			return errcode.ErrStorageLifecycleConflict.WithMsg("素材受保护或正在处理，请在个人中心的管理空间核对状态")
+		}
+		return lifecycleError(err)
+	}
 	// 1. 只允许当前用户上传音频，官方音色、生成产物、非音频和他人素材统一按不存在处理。
 	asset, err := s.loadDeletableAudio(ctx, userID, id)
 	if err != nil {

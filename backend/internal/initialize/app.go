@@ -57,12 +57,15 @@ type App struct {
 	canvasBus           *ws.CanvasCollaborationBus
 	canvasCollaboration *repository.CanvasCollaborationRepository
 	virtualHumans       *service.VirtualHumanService
-	taskQueue           *queue.Runtime            // 生成任务队列（River）：本实例是否执行任务由 ai.worker.enabled 决定，但入队和后台操作总是可用
-	queueConn           *pgxpool.Pool             // 队列用来 LISTEN 新任务通知的专用连接池，退出时关闭
-	skills              *agentsvc.SkillService    // Agent 技能库；后台周期清理过期暂存和待删除的版本
-	agent               *agentRuntime             // 画布 Agent 的桥和运行进程；agent.enabled=false 时为 nil
-	runnerStop          func()                    // 停止 plugin-runner 子进程的监督并结束进程；非 spawn 模式为 nil
-	assets              *service.AssetService     // 素材服务；后台定期用它清理过期未登记的直传对象
+	taskQueue           *queue.Runtime         // 生成任务队列（River）：本实例是否执行任务由 ai.worker.enabled 决定，但入队和后台操作总是可用
+	queueConn           *pgxpool.Pool          // 队列用来 LISTEN 新任务通知的专用连接池，退出时关闭
+	skills              *agentsvc.SkillService // Agent 技能库；后台周期清理过期暂存和待删除的版本
+	agent               *agentRuntime          // 画布 Agent 的桥和运行进程；agent.enabled=false 时为 nil
+	runnerStop          func()                 // 停止 plugin-runner 子进程的监督并结束进程；非 spawn 模式为 nil
+	assets              *service.AssetService  // 素材服务；后台定期用它清理过期未登记的直传对象
+	storageOps          *repository.StorageConfigRepository
+	storageRegistry     *storage.Registry
+	storageLifecycle    *service.StorageLifecycleService
 	loginLogs           *service.LoginLogCleaner  // 登录记录清理器；后台每天清理超过保留天数的记录
 	cliDevices          *service.CLIDeviceCleaner // 命令行设备授权清理器；后台每天清理过期的设备码
 	observe             *agentsvc.ObserveService  // Agent 运行观测；后台每天清理超过 30 天的工具参数和结果
@@ -133,6 +136,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 	// 素材存储：存储配置在数据库里（后台“存储配置”管理），密钥复用 AI 配置的加密存储（ai_secrets），
 	// 所以 AI 配置服务要先建。Registry 按 id 解析存储并缓存客户端；写入用默认存储，读取按素材记录的 storage_id。
 	storageRepo := repository.NewStorageConfigRepository(db)
+	storageRepo.EnableQuotaReferences()
 	storageSvc := service.NewStorageConfigService(storageRepo, aiCfgSvc, aiChannelRepo, nil, cfg.Storage)
 	if err := bootstrapStorage(db, storageSvc, cfg.Storage); err != nil {
 		closeRedis(rdb)
@@ -140,14 +144,21 @@ func NewApp(cfg *config.Config) (*App, error) {
 		return nil, err
 	}
 	storeRegistry := storage.NewRegistry(storageSvc, 30*time.Second)
+	storeRegistry.UseAuthoritativeConfig(storageSvc.ConfigVersion)
 	storageSvc.SetInvalidator(storeRegistry)
 	assetRepo := repository.NewAssetRepository(db)
+	assetRepo.EnableLifecycleHistory()
 	assetSvc := service.NewAssetService(assetRepo, storeRegistry, cfg.Storage) // 同时是 provider.AssetStore 和 provider.AssetSaver
 	assetSvc.SetCanvasReferences(collaborationRepo)
 	assetSvc.SetAssetReferences(canvasProjectRepo)
 	dramaAssetRepo := repository.NewDramaRepository(db)
 	assetSvc.SetDramaAssetReferences(dramaAssetRepo, canvasProjectRepo)
-	assetSvc.SetUploadIntents(repository.NewUploadIntentRepository(db)) // 开启浏览器直传
+	storageQuota := repository.NewStorageQuotaRepository(db, cfg.Storage.QuotaEnforced)
+	lifecycleRepo := repository.NewStorageLifecycleRepository(db)
+	lifecycleSvc := service.NewStorageLifecycleService(lifecycleRepo, storeRegistry)
+	assetSvc.SetLifecycleVisibility(lifecycleRepo)
+	assetSvc.SetUploadIntents(repository.NewQuotaUploadIntentRepository(db, storageQuota))
+	assetSvc.SetQuotaWrites(storageQuota)
 	// 图片处理服务：给素材所在存储配置的云厂商缩略图 / 视频封面；素材服务通过它解析 /files?v=thumb|poster
 	processorSvc := service.NewImageProcessorService(repository.NewImageProcessorRepository(db), storageRepo, storeRegistry, service.NewHTTPProcessorFetcher())
 	assetSvc.SetVariantResolver(processorSvc)
@@ -189,6 +200,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 
 	// 生成任务：提交 / 对账 / 取消 / 积分事务
 	taskRepo := repository.NewGenerationTaskRepository(db)
+	taskRepo.SetStorageQuota(storageQuota, cfg.Storage.MaxResult)
 	taskSvc := service.NewGenerationTaskService(service.GenerationTaskDeps{
 		Repo:        taskRepo,
 		Registry:    aiCfgSvc,
@@ -433,6 +445,8 @@ func NewApp(cfg *config.Config) (*App, error) {
 		Health:              handler.NewHealthHandler(db, rdb),
 		User:                handler.NewUserHandler(userSvc),
 		Me:                  handler.NewMeHandler(meSvc),
+		StorageQuota:        handler.NewStorageQuotaHandler(service.NewStorageQuotaService(storageQuota)),
+		StorageLifecycle:    handler.NewStorageLifecycleHandler(lifecycleSvc),
 		CanvasProject:       handler.NewCanvasProjectHandler(canvasProjectSvc),
 		ProjectCreditUsage:  handler.NewProjectCreditUsageHandler(service.NewProjectCreditUsageService(repository.NewProjectCreditUsageRepository(db, cfg.Canvas.CollaborationEnabled))),
 		Drama:               handler.NewDramaHandler(dramaSvc),
@@ -468,8 +482,9 @@ func NewApp(cfg *config.Config) (*App, error) {
 		WS:             handler.NewWSHandler(ticketStore, hub, cfg.Server.AllowedOrigins),
 		Asset:          handler.NewAssetHandler(assetSvc),
 		AssetLibrary: handler.NewAssetLibraryHandler(service.NewAssetLibraryService(service.AssetLibraryDeps{
-			Folders: repository.NewAssetFolderRepository(db), Items: repository.NewAssetLibraryRepository(db),
-			Assets: assetRepo, Canvases: canvasProjectRepo, Views: assetSvc,
+			Folders: repository.NewAssetFolderRepository(db).EnableLifecycleVisibility(),
+			Items:   repository.NewAssetLibraryRepository(db).EnableLifecycleVisibility(),
+			Assets:  assetRepo, Canvases: canvasProjectRepo, Views: assetSvc,
 		})),
 		VirtualHuman: handler.NewVirtualHumanHandler(virtualHumans),
 		Files:        handler.NewFilesHandler(assetSvc),
@@ -520,6 +535,9 @@ func NewApp(cfg *config.Config) (*App, error) {
 		queueConn:           queueConn,
 		runnerStop:          runnerStop,
 		assets:              assetSvc,
+		storageOps:          storageRepo,
+		storageRegistry:     storeRegistry,
+		storageLifecycle:    lifecycleSvc,
 		loginLogs:           service.NewLoginLogCleaner(userRepo),
 		cliDevices:          service.NewCLIDeviceCleaner(cliDeviceRepo, nil),
 		observe:             observeSvc,
@@ -667,9 +685,27 @@ func (a *App) Run(ctx context.Context) error {
 		defer close(cleanDone)
 		a.cleanupUploads(cleanCtx)
 	}()
+	storageObservationDone := make(chan struct{})
+	go func() {
+		defer close(storageObservationDone)
+		a.observeStorageInstances(cleanCtx)
+	}()
+	storageObservationCleanupDone := make(chan struct{})
+	go func() {
+		defer close(storageObservationCleanupDone)
+		a.cleanupStorageInstances(cleanCtx)
+	}()
+	lifecycleDone := make(chan struct{})
+	go func() {
+		defer close(lifecycleDone)
+		a.runStorageLifecycle(cleanCtx)
+	}()
 	defer func() {
 		cleanCancel()
 		<-cleanDone
+		<-storageObservationDone
+		<-storageObservationCleanupDone
+		<-lifecycleDone
 	}()
 
 	// 登录记录清理：同样先于关库停止
@@ -787,6 +823,7 @@ const uploadCleanupInterval = 5 * time.Minute
 // cleanupUploads 周期性删除“申请了直传却一直没登记”的对象与意图，直到 ctx 取消。
 // 多实例同时跑也安全：删除不存在的对象与意图都不算错误。
 func (a *App) cleanupUploads(ctx context.Context) {
+	a.sampleStorageUsage(ctx)
 	ticker := time.NewTicker(uploadCleanupInterval)
 	defer ticker.Stop()
 	for {
@@ -794,6 +831,10 @@ func (a *App) cleanupUploads(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			a.sampleStorageUsage(ctx)
+			if err := a.assets.CleanupQuotaWrites(ctx, 50); err != nil {
+				logger.Error("清理未登记的素材写入失败", zap.Error(err))
+			}
 			if err := repository.NewCanvasShareRepository(a.db).SweepStages(ctx, a.assets.DeleteStagedObject); err != nil {
 				logger.Error("回收过期画布交付对象失败", zap.Error(err))
 			}
@@ -806,6 +847,14 @@ func (a *App) cleanupUploads(ctx context.Context) {
 			} else if n > 0 {
 				logger.Info("已清理过期未登记的直传对象", zap.Int("count", n))
 			}
+		}
+	}
+}
+
+func (a *App) sampleStorageUsage(ctx context.Context) {
+	if a.storageOps != nil {
+		if err := a.storageOps.SampleStorageUsage(ctx); err != nil {
+			logger.Error("采集存储桶业务容量失败", zap.Error(err))
 		}
 	}
 }

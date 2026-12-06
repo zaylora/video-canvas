@@ -28,7 +28,14 @@ type AssetFolderTx interface {
 
 // AssetFolderRepository 资产库文件夹表（asset_folders）的数据访问。
 type AssetFolderRepository struct {
-	db *gorm.DB
+	db        *gorm.DB
+	lifecycle bool
+}
+
+// EnableLifecycleVisibility 从资产库列表和计数中隐藏回收素材。
+func (r *AssetFolderRepository) EnableLifecycleVisibility() *AssetFolderRepository {
+	r.lifecycle = true
+	return r
 }
 
 // NewAssetFolderRepository 创建文件夹仓储。
@@ -41,15 +48,19 @@ var _ AssetFolderTx = (*AssetFolderRepository)(nil)
 // WithTx 在一个事务里执行 fn：fn 返回错误整体回滚，否则提交。回调里只能用传入的 tx。
 func (r *AssetFolderRepository) WithTx(ctx context.Context, fn func(tx AssetFolderTx) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(&AssetFolderRepository{db: tx})
+		return fn(&AssetFolderRepository{db: tx, lifecycle: r.lifecycle})
 	})
 }
 
 // ListWithCount 返回用户全部文件夹及各自的素材数，按创建时间、id 升序（新建的排在后面）。
 func (r *AssetFolderRepository) ListWithCount(ctx context.Context, userID uint64) ([]model.AssetFolderCount, error) {
 	var rows []model.AssetFolderCount
+	visible := ""
+	if r.lifecycle {
+		visible = " AND " + visibleLibraryAsset
+	}
 	err := r.db.WithContext(ctx).Table("asset_folders AS f").
-		Select("f.*, (SELECT count(*) FROM asset_library_items i WHERE i.user_id = f.user_id AND i.folder_id = f.id) AS item_count").
+		Select("f.*, (SELECT count(*) FROM asset_library_items i WHERE i.user_id = f.user_id AND i.folder_id = f.id"+visible+") AS item_count").
 		Where("f.user_id = ?", userID).Order("f.created_at ASC, f.id ASC").Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -110,7 +121,11 @@ func (r *AssetFolderRepository) Rename(ctx context.Context, userID, id uint64, n
 // CountItems 统计这个文件夹里该用户的素材数。
 func (r *AssetFolderRepository) CountItems(ctx context.Context, userID, folderID uint64) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&model.AssetLibraryItem{}).Where("user_id = ? AND folder_id = ?", userID, folderID).Count(&n).Error
+	query := r.db.WithContext(ctx).Table("asset_library_items AS i").Where("i.user_id = ? AND i.folder_id = ?", userID, folderID)
+	if r.lifecycle {
+		query = query.Where(visibleLibraryAsset)
+	}
+	err := query.Count(&n).Error
 	return n, err
 }
 
@@ -163,18 +178,28 @@ type LibraryItemFilter struct {
 
 // AssetLibraryRepository 资产库归属表（asset_library_items）的数据访问。
 type AssetLibraryRepository struct {
-	db *gorm.DB
+	db        *gorm.DB
+	lifecycle bool
 }
+
+const visibleLibraryAsset = `NOT EXISTS (SELECT 1 FROM storage_lifecycle_items
+	WHERE asset_id=i.asset_id AND state IN ('trashed','deleting','deleted'))`
 
 // NewAssetLibraryRepository 创建资产库归属仓储。
 func NewAssetLibraryRepository(db *gorm.DB) *AssetLibraryRepository {
 	return &AssetLibraryRepository{db: db}
 }
 
+// EnableLifecycleVisibility 从资产库列表和计数中隐藏回收素材。
+func (r *AssetLibraryRepository) EnableLifecycleVisibility() *AssetLibraryRepository {
+	r.lifecycle = true
+	return r
+}
+
 // WithTx 在一个事务里执行素材归属写操作；回调内只使用绑定事务的仓储。
 func (r *AssetLibraryRepository) WithTx(ctx context.Context, fn func(*AssetLibraryRepository) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(&AssetLibraryRepository{db: tx})
+		return fn(&AssetLibraryRepository{db: tx, lifecycle: r.lifecycle})
 	})
 }
 
@@ -266,6 +291,9 @@ func (r *AssetLibraryRepository) List(ctx context.Context, userID uint64, f Libr
 	db := r.db.WithContext(ctx).Table("asset_library_items AS i").
 		Joins("JOIN assets a ON a.id = i.asset_id").
 		Select("i.*").Where("i.user_id = ?", userID)
+	if r.lifecycle {
+		db = db.Where(visibleLibraryAsset)
+	}
 	switch f.Scope {
 	case LibraryScopeRoot:
 		db = db.Where("i.folder_id IS NULL")

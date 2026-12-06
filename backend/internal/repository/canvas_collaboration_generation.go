@@ -358,6 +358,9 @@ func collaborationTaskPatch(tx *gorm.DB, task *model.GenerationTask, project *mo
 	if task.Status != model.TaskSucceeded {
 		return terminalGenerationPatch(task, fields)
 	}
+	if task.OutputOwnerID == project.UserID {
+		return terminalGenerationPatch(task, fields)
+	}
 	if len(task.CollaborationMedia) == 0 {
 		return collaborationIdlePatch(fields), nil
 	}

@@ -1,79 +1,88 @@
+import type { ReactNode } from "react";
+
+import type { BucketOperations } from "@/api/admin/storage/operations.d";
 import type { StoragePreset, StorageView } from "@/api/admin/storage/type.d";
-import {
-  DescriptionDetails,
-  DescriptionItem,
-  DescriptionList,
-  DescriptionTerm,
-} from "@/components/admin-ui/description-list";
 import { Notice } from "@/components/admin-ui/notice";
-import { Tag } from "@/components/admin-ui/tag";
-import { Card, CardContent } from "@/components/ui/card";
-import { GLASS_PANEL } from "@/components/admin-ui/glass";
-import { formatCount, providerLabel, storageLocation } from "@/utils/admin/storage-rules";
+import { Skeleton } from "@/components/ui/skeleton";
 
-import { PROVIDER_META } from "./provider-meta";
-import { StorageStatus } from "./storage-status";
+import {
+  BucketConnection,
+  BucketRegisteredUsage,
+  BucketStorageIdentity,
+} from "./storage-row-values";
 
-/**
- * 默认存储卡片：先回答“现在新文件写到哪”这一个问题，只读角色也能一眼确认。
- * @param storage 当前默认存储
- * @param presets 服务商预设（取服务商显示名）
- */
 export function DefaultStorageCard({
   storage,
   presets,
+  bucket,
+  loading,
+  failed,
+  metricsLoading,
+  metricsFailed,
+  report,
+  children,
 }: {
-  storage: StorageView;
+  storage: StorageView | null;
   presets: StoragePreset[];
+  bucket?: BucketOperations;
+  loading: boolean;
+  failed: boolean;
+  metricsLoading: boolean;
+  metricsFailed: boolean;
+  report?: ReactNode;
+  children?: ReactNode;
 }) {
-  const Icon = PROVIDER_META[storage.provider].icon;
-  const where = storageLocation(storage);
   return (
-    <Card className={GLASS_PANEL} data-slot="default-storage-card">
-      <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-4">
-        <span className="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-lg">
-          <Icon className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <div className="mt-0.5 flex flex-wrap items-center gap-2 font-medium">
-            {storage.name}
-            <Tag>{providerLabel(storage.provider, presets)}</Tag>
-            {storage.builtin && <Tag>内置</Tag>}
-          </div>
-        </div>
-        <DescriptionList className="ml-auto grid-cols-3 gap-x-8 md:grid-cols-3 2xl:grid-cols-3">
-          <DescriptionItem>
-            <DescriptionTerm>位置</DescriptionTerm>
-            <DescriptionDetails className="flex-col items-start gap-0">
-              <span className="font-mono text-xs">{where.primary}</span>
-              {where.secondary && (
-                <span className="text-muted-foreground text-xs font-normal">{where.secondary}</span>
-              )}
-            </DescriptionDetails>
-          </DescriptionItem>
-          <DescriptionItem>
-            <DescriptionTerm>素材数</DescriptionTerm>
-            <DescriptionDetails className="font-mono tabular-nums">
-              {formatCount(storage.asset_count)}
-            </DescriptionDetails>
-          </DescriptionItem>
-          <DescriptionItem>
-            <DescriptionTerm>连通</DescriptionTerm>
-            <DescriptionDetails>
-              <StorageStatus storage={storage} />
-            </DescriptionDetails>
-          </DescriptionItem>
-        </DescriptionList>
-      </CardContent>
-    </Card>
-  );
-}
-
-/** 默认存储是本地磁盘时的橙色提示条：本地地址上游 AI 平台访问不到，生产建议对象存储 */
-export function LocalDefaultNotice() {
-  return (
-    <Notice tone="warning" title="当前默认是本地磁盘。">
-      上游 AI 平台无法访问本地地址，生产环境建议改用对象存储。
-    </Notice>
+    <section
+      aria-label="当前写入"
+      className="min-w-0 space-y-4 rounded-xl border p-5"
+      data-slot="default-storage-card"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-medium">当前写入</h3>
+        {children}
+      </div>
+      {storage ? (
+        <>
+          <dl className="grid grid-cols-2 gap-4 @min-[40rem]/storage:grid-cols-3">
+            <div className="col-span-2 min-w-0 @min-[40rem]/storage:col-span-1">
+              <dt className="mb-1 text-xs text-muted-foreground">写入位置</dt>
+              <dd>
+                <BucketStorageIdentity storage={storage} presets={presets} prominent />
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="mb-1 text-xs text-muted-foreground">已登记用量</dt>
+              <dd>
+                <BucketRegisteredUsage storage={storage} bucket={bucket} prominent />
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="mb-1 text-xs text-muted-foreground">最近连接检测</dt>
+              <dd>
+                <BucketConnection
+                  storage={storage}
+                  bucket={bucket}
+                  loading={metricsLoading}
+                  failed={metricsFailed}
+                />
+              </dd>
+            </div>
+          </dl>
+          {storage.provider === "local" && (
+            <Notice tone="warning" title="当前写入本地磁盘。">
+              多实例部署请核对共享目录和读取条件。上游 AI 平台无法访问本地地址。
+            </Notice>
+          )}
+        </>
+      ) : loading ? (
+        <Skeleton className="h-20" aria-label="正在读取当前写入位置" />
+      ) : (
+        <p role="status" className="text-sm text-muted-foreground">
+          {failed ? "无法读取当前写入位置，请刷新。" : "尚未找到当前写入位置。"}
+        </p>
+      )}
+      {report}
+    </section>
   );
 }

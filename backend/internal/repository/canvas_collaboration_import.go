@@ -191,7 +191,12 @@ func (imports collaborationImports) resolve(tx *gorm.DB, project *model.CanvasPr
 	query := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ?", id)
 	err := query.Where("user_id = ? OR (user_id = 0 AND source = ?)", actor, model.AssetSourceOfficial).Take(&asset).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) && actor != project.UserID {
-		return existingCollaborationAsset(tx, project, id)
+		err = tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ? AND user_id = ? AND canvas_upload_id = ? AND canvas_upload_epoch = ? AND canvas_upload_actor = ?",
+			id, project.UserID, project.ID, project.CollaborationEpoch, actor).Take(&asset).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return existingCollaborationAsset(tx, project, id)
+		}
+		return &asset, translate(err)
 	}
 	if err != nil {
 		return nil, translate(err)

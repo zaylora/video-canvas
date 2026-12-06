@@ -3,6 +3,7 @@ package ws_test
 import (
 	"context"
 	"encoding/base64"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -138,17 +139,19 @@ func TestNewTicketStore_rdb为nil时降级为内存(t *testing.T) {
 	}
 }
 
-// testRedis 连本机 Redis，连不上就跳过。
 func testRedis(t *testing.T) *redis.Client {
 	t.Helper()
-	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:6379", DialTimeout: 500 * time.Millisecond})
+	address := os.Getenv("TEST_REDIS_ADDR")
+	if address == "" {
+		t.Skip("未设置 TEST_REDIS_ADDR")
+	}
+	rdb := redis.NewClient(&redis.Options{Addr: address, DialTimeout: 500 * time.Millisecond})
+	t.Cleanup(func() { _ = rdb.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := rdb.Ping(ctx).Err(); err != nil {
-		_ = rdb.Close()
-		t.Skipf("连不上 Redis（127.0.0.1:6379），跳过：%v", err)
+		t.Fatalf("连不上 TEST_REDIS_ADDR 指定的 Redis：%v", err)
 	}
-	t.Cleanup(func() { _ = rdb.Close() })
 	return rdb
 }
 

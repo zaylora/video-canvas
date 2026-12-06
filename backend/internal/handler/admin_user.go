@@ -25,6 +25,7 @@ func (h *AdminUserHandler) List(c *gin.Context) {
 	if !BindQuery(c, &req) {
 		return
 	}
+	req.ActorID = actorID(c)
 	items, total, q, err := h.svc.List(c.Request.Context(), &req)
 	if err != nil {
 		response.Fail(c, err)

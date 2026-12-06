@@ -198,12 +198,10 @@ function VoiceDeleteSession({
       const referenceCount = references.length;
       recordDeletedAudio(assetId);
       onDeleted?.(assetId, referenceCount);
-      toast.success(
-        referenceCount > 0 ? `音色已删除，${referenceCount} 处引用已失效` : "音色已删除",
-      );
+      toast.success("已提交删除，可在「我的空间 → 回收站」查看释放记录");
       onClose();
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 409 || String(error.code) === "40016")) {
+      if (error instanceof ApiError && String(error.code) === "40016") {
         await refreshAfterConflict(error);
         return;
       }
@@ -225,7 +223,7 @@ function VoiceDeleteSession({
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {phase === "confirming" && (
           <p className="bg-status-warning/10 text-status-warning mb-4 rounded-xl px-3.5 py-3 text-xs leading-5">
-            删除请求检测到该音色仍被引用。确认后会再次请求删除，并将这些引用标记为失效。
+            该音色仍被引用。可以查看使用位置，处理引用后再提交删除。
           </p>
         )}
         {phase === "loading" || phase === "refreshing" ? (

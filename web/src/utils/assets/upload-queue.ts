@@ -1,5 +1,6 @@
 import type { AssetDto, UploadOptions } from "@/api/asset/type";
 import type { LibraryItemDto } from "@/api/asset-library/type";
+import { ApiError } from "@/utils/requests/request";
 
 /** 同时上传的文件数上限：多选一大批时不把带宽和浏览器连接数占满 */
 export const UPLOAD_CONCURRENCY = 3;
@@ -18,6 +19,7 @@ export type UploadTask = {
   percent: number;
   /** 失败原因，其余状态为 null */
   error: string | null;
+  quotaError?: { data: unknown };
 };
 
 /** 上传队列用到的外部能力：由调用方注入，测试时换成假的 */
@@ -133,7 +135,14 @@ export function createUploadQueue(
       if (alive(id)) await register(task, asset);
     } catch (error) {
       if (alive(id) && !deps.isAborted(error)) {
-        patch(id, { status: "failed", error: reasonOf(error) });
+        patch(id, {
+          status: "failed",
+          error: reasonOf(error),
+          quotaError:
+            error instanceof ApiError && error.code === 40018
+              ? { data: error.body?.data }
+              : undefined,
+        });
       }
     }
     pump();
@@ -170,7 +179,7 @@ export function createUploadQueue(
     retry: (id) => {
       const task = tasks.find((item) => item.id === id);
       if (!task || task.status !== "failed") return;
-      patch(id, { status: "queued", percent: 0, error: null });
+      patch(id, { status: "queued", percent: 0, error: null, quotaError: undefined });
       pump();
     },
   };

@@ -7,6 +7,7 @@ import {
   Library,
   Music2,
   Pencil,
+  Pin,
   Trash2,
   Unlink,
   UserRound,
@@ -170,6 +171,7 @@ const CHIP =
  * @param onAddToLibrary 菜单里的「加入资产库…」，已在库里时不出现
  * @param onOpenCanvas 菜单里的「在画布中打开」，来源画布存在时才可点
  * @param onDelete 菜单里的「删除」，不传就没有这一项
+ * @param onKeep 菜单里的「保留素材」，取消到期回收
  * @param select 选择模式：给了就变成可勾选的卡片，预览与 ⋯ 菜单都收起（此时上面三个回调可省略）
  * @param natural 按素材真实画幅显示（资产页瀑布流）
  */
@@ -179,6 +181,7 @@ export function HistoryAssetCard({
   onAddToLibrary,
   onOpenCanvas,
   onDelete,
+  onKeep,
   select,
   natural,
 }: {
@@ -188,6 +191,7 @@ export function HistoryAssetCard({
   onAddToLibrary?: () => void;
   onOpenCanvas?: (canvasId: string) => void;
   onDelete?: () => void;
+  onKeep?: () => void;
   select?: CardSelect;
 }) {
   const { asset, canvas } = item;
@@ -237,34 +241,43 @@ export function HistoryAssetCard({
           {[item.modelLabel, formatAssetDay(item.createdAt)].filter(Boolean).join(" · ")}
         </span>
       </span>
-      {!select && onAddToLibrary && onOpenCanvas && (!inLibrary || canvas || onDelete) && (
-        <CardMenu>
-          {!inLibrary && (
-            <DropdownMenuItem onClick={onAddToLibrary}>
-              <FolderPlus />
-              加入资产库…
-            </DropdownMenuItem>
-          )}
-          {canvas &&
-            (canvas.deleted ? (
-              <DropdownMenuItem disabled>
-                <Unlink />
-                已删除的画布
+      {!select &&
+        onAddToLibrary &&
+        onOpenCanvas &&
+        (!inLibrary || canvas || onDelete || onKeep) && (
+          <CardMenu>
+            {!inLibrary && (
+              <DropdownMenuItem onClick={onAddToLibrary}>
+                <FolderPlus />
+                加入资产库…
               </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem onClick={() => onOpenCanvas(canvas.id)}>
-                <ExternalLink />
-                在画布中打开
+            )}
+            {canvas &&
+              (canvas.deleted ? (
+                <DropdownMenuItem disabled>
+                  <Unlink />
+                  已删除的画布
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem onClick={() => onOpenCanvas(canvas.id)}>
+                  <ExternalLink />
+                  在画布中打开
+                </DropdownMenuItem>
+              ))}
+            {onDelete && (
+              <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                <Trash2 />
+                隐藏生成记录
               </DropdownMenuItem>
-            ))}
-          {onDelete && (
-            <DropdownMenuItem variant="destructive" onClick={onDelete}>
-              <Trash2 />
-              删除
-            </DropdownMenuItem>
-          )}
-        </CardMenu>
-      )}
+            )}
+            {onKeep && (
+              <DropdownMenuItem onClick={onKeep}>
+                <Pin />
+                保留素材
+              </DropdownMenuItem>
+            )}
+          </CardMenu>
+        )}
     </motion.div>
   );
 }
@@ -286,6 +299,7 @@ export function LibraryAssetCard({
   onRename,
   onRemove,
   onDeleteAsset,
+  onManageStorage,
   onEnroll,
   humanName,
   filingLabel,
@@ -300,6 +314,7 @@ export function LibraryAssetCard({
   onRemove?: () => void;
   /** 永久删除用户上传音频，调用方负责确认影响范围。 */
   onDeleteAsset?: () => void;
+  onManageStorage?: () => void;
   /** 加入真人库（只有图片、且还不在真人库里时才传） */
   onEnroll?: () => void;
   /** 图片已在真人库里时所属真人的名字，显示成角标 */
@@ -366,9 +381,12 @@ export function LibraryAssetCard({
             <FolderInput />
             移动到…
           </DropdownMenuItem>
+          {onManageStorage && (
+            <DropdownMenuItem onClick={onManageStorage}>查看存储与使用情况</DropdownMenuItem>
+          )}
           <DropdownMenuItem variant="destructive" onClick={onRemove}>
             <Trash2 />
-            删除
+            移出资产库
           </DropdownMenuItem>
           {onDeleteAsset && (
             <DropdownMenuItem variant="destructive" onClick={onDeleteAsset}>

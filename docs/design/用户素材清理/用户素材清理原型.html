@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>用户素材清理 · 存储清理中心</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f6f7f9;
+        --surface: #fff;
+        --text: #171b25;
+        --muted: #546073;
+        --line: #dfe4ec;
+        --primary: #20344e;
+        --on-primary: #fff;
+        --blue: #386be5;
+        --purple: #8158da;
+        --cyan: #008193;
+        --green: #27754a;
+        --warn: #875400;
+        --danger: #b42318;
+        --motion: cubic-bezier(.2, 0, 0, 1);
+      }
+      :root.dark {
+        color-scheme: dark;
+        --bg: #141820;
+        --surface: #1d2330;
+        --text: #f4f6fb;
+        --muted: #a9b5c8;
+        --line: #384354;
+        --primary: #d7e6ff;
+        --on-primary: #15253d;
+        --blue: #86aaff;
+        --purple: #bd9bff;
+        --cyan: #5bc8d5;
+        --green: #78d3a1;
+        --warn: #f2c175;
+        --danger: #ffa39a;
+      }
+      *, *::before, *::after { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 Geist, "Geist Variable", "PingFang SC", "Microsoft YaHei", sans-serif; }
+      [hidden] { display: none !important; }
+      h1, h2, p, dl { margin: 0; }
+      h1 { margin-top: 3px; font-size: clamp(28px, 4vw, 38px); line-height: 1.2; }
+      h2 { font-size: 17px; }
+      button, select { font: inherit; }
+      button, select {
+        min-height: 40px;
+        padding: 7px 12px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--surface);
+        color: var(--text);
+        cursor: pointer;
+        transition: background-color 120ms var(--motion), border-color 120ms var(--motion);
+      }
+      button:hover, select:hover { border-color: var(--muted); }
+      :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+      button.primary, .view-nav [aria-current="page"], #scenes [aria-pressed="true"] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+      button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
+      button.danger:hover { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
+      .demo { background: var(--surface); border-bottom: 1px solid var(--line); }
+      .demo-inner, .shell { width: min(1080px, calc(100% - 40px)); margin-inline: auto; }
+      .demo-inner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding-block: 12px; }
+      .demo-inner > strong { color: var(--muted); font-size: 12px; }
+      .demo-inner > .toolbar:last-child { margin-inline-start: auto; }
+      .toolbar, .actions, .filters, .view-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .shell { padding-block: 20px 64px; }
+      #feedback { margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--blue) 11%, var(--surface)); }
+      #feedback:empty { display: none; }
+      .top { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 8px 0 22px; }
+      .eyebrow, .metric-label, .meter-label, .entry p, .history-entry p, .info-strip p, .panel-head p { color: var(--muted); }
+      .eyebrow, .metric-label, .meter-label, .entry p, .history-entry p { font-size: 13px; }
+      .panel { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+      .panel + .panel { margin-top: 16px; }
+      .panel-head, .info-strip { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 22px; }
+      .panel-head p, .info-strip p { margin-top: 4px; }
+      .info-strip + .info-strip { border-top: 1px solid var(--line); }
+      .summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 2px 22px 18px; }
+      .metric-value { font-size: clamp(23px, 5vw, 36px); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+      .meter-wrap { padding: 0 22px 22px; }
+      .meter-label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+      .meter { display: flex; height: 12px; overflow: hidden; border-radius: 99px; background: var(--line); }
+      .image { --category: var(--blue); }
+      .video { --category: var(--purple); }
+      .audio { --category: var(--cyan); }
+      .text { --category: var(--green); }
+      .meter span, .dot { background: var(--category); }
+      .legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+      .legend-item { display: flex; align-items: center; gap: 6px; }
+      .dot { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; }
+      .badge { display: inline-block; width: fit-content; padding: 3px 8px; border-radius: 99px; background: var(--bg); color: var(--muted); font-size: 12px; }
+      .badge.good { --tone: var(--green); }
+      .badge.warn { --tone: var(--warn); }
+      .badge.bad { --tone: var(--danger); }
+      .badge.good, .badge.warn, .badge.bad { color: var(--tone); background: color-mix(in srgb, var(--tone) 11%, var(--surface)); }
+      .view-nav { margin-bottom: 14px; }
+      .filters, .notice { padding: 13px 18px; border-bottom: 1px solid var(--line); }
+      .filters label { display: flex; gap: 6px; align-items: center; }
+      .notice { background: color-mix(in srgb, var(--blue) 6%, var(--surface)); border-radius: 16px 16px 0 0; }
+      .entry, .history-entry { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 18px; min-height: 74px; }
+      .entry.selectable { grid-template-columns: 20px 44px minmax(0, 1fr) minmax(0, 1fr) auto; }
+      .entry + .entry, .history-entry + .history-entry { border-top: 1px solid var(--line); }
+      .entry input { width: 17px; height: 17px; margin: 0; accent-color: var(--blue); }
+      .entry strong, .entry p, .history-entry p { overflow-wrap: anywhere; }
+      .entry-state p { margin-top: 4px; }
+      .file-icon { display: grid; place-items: center; height: 40px; border-radius: 9px; font-size: 11px; font-weight: 700; color: var(--category); background: color-mix(in srgb, var(--category) 13%, var(--surface)); }
+      .history-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 165px) auto auto; }
+      .batch { position: sticky; bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 18px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
+      .empty-state { display: grid; justify-items: center; gap: 12px; padding: 32px 16px; color: var(--muted); }
+      dialog { width: min(540px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 0; overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text); }
+      dialog::backdrop { background: rgb(12 19 30 / .42); }
+      dialog.drawer-dialog { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(440px, 100%); height: 100dvh; max-height: 100dvh; max-width: 100%; border-radius: 16px 0 0 16px; }
+      dialog .panel-head { align-items: start; border-bottom: 1px solid var(--line); }
+      #dialog-title { overflow-wrap: anywhere; }
+      .dialog-body { display: grid; gap: 12px; padding: 18px 22px; overflow-wrap: anywhere; }
+      .dialog-body ul { margin: 0; padding-inline-start: 22px; }
+      .preview { margin: 0; padding: 14px; border-radius: 10px; background: var(--bg); font: inherit; white-space: pre-wrap; }
+      .dialog-foot { justify-content: end; padding: 12px 22px 18px; }
+      .dialog-foot:empty { display: none; }
+      .impact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .impact { padding: 12px; border-radius: 10px; background: var(--bg); }
+      .impact dt { color: var(--muted); font-size: 13px; }
+      .impact dd { margin: 4px 0 0; font-weight: 700; }
+      @media (max-width: 768px) {
+        .demo-inner, .shell { width: calc(100% - 24px); }
+        .demo-inner > .toolbar:last-child { margin-inline-start: 0; }
+        .legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .entry { grid-template-columns: 38px minmax(0, 1fr) auto; }
+        .entry.selectable { grid-template-columns: 18px 38px minmax(0, 1fr) auto; }
+        .entry-state { grid-column: 2; grid-row: 2; }
+        .selectable .entry-state { grid-column: 3; }
+        .entry > button { grid-column: -2; grid-row: 1 / 3; }
+        .history-entry { grid-template-columns: minmax(0, 1fr) auto; }
+        .info-strip { flex-wrap: wrap; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #screen > .top { animation: enter 180ms var(--motion); }
+        dialog[open] { animation: enter 240ms var(--motion); }
+        dialog.drawer-dialog[open] { animation-name: drawer-enter; }
+        @keyframes enter { from { opacity: 0; transform: translateY(5px); } }
+        @keyframes drawer-enter { from { transform: translateX(16px); opacity: 0; } }
+      }
+      @media (prefers-reduced-motion: reduce) { button, select { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <header class="demo" aria-label="原型演示控制">
+      <div class="demo-inner">
+        <strong>交互原型 · 模拟数据</strong>
+        <nav id="scenes" class="toolbar" aria-label="演示场景"></nav>
+        <div class="toolbar">
+          <button data-action="advance">推进 1 天</button>
+          <button data-action="receipt">模拟远端删除结果</button>
+          <button data-action="theme" aria-pressed="false">深色模式</button>
+          <button data-action="reset">重置</button>
+        </div>
+      </div>
+    </header>
+    <main class="shell">
+      <p id="feedback" role="status"></p>
+      <div id="screen"></div>
+    </main>
+    <dialog id="overlay" aria-labelledby="dialog-title"></dialog>
+    <script>
+      const screen = document.querySelector('#screen');
+      const overlay = document.querySelector('#overlay');
+      const feedback = document.querySelector('#feedback');
+      const labels = { image: '图片', video: '视频', audio: '音频', text: '文本' };
+      const states = {
+        active: '正在使用', candidate: '可清理', protected: '恢复保护中', held: '管理员保护',
+        unknown: '正在核对使用情况', trash: '回收站', deleting: '正在删除', retry: '等待重试',
+        blocked: '需管理员处理', deleted: '已释放',
+      };
+      const scenes = { personal: '个人存储', projects: '画布与短剧', library: '素材库', admin: '管理端' };
+      const sections = { candidate: '可清理素材', all: '全部素材', trash: '回收站', record: '删除记录' };
+      const baseline = { image: 180, video: 340, audio: 52, text: 32 };
+      const quota = 1024;
+      const startDate = Date.UTC(2026, 11, 4);
+      const dayMs = 86400000;
+      let demo;
+
+      function reset() {
+        demo = {
+          scene: 'personal', page: 'overview', day: 0, selected: new Set(), filter: 'all',
+          source: 'all', sort: 'size', projectScope: '', adminTab: 'summary', logs: [], pending: null,
+          projects: [
+            { id: 'canvas', title: '夜行城市', kind: '画布', deleted: null },
+            { id: 'drama', title: '雨季来信', kind: '短剧', deleted: null },
+          ],
+          assets: [
+            { id: 'cover', name: '城市夜景-原片.png', kind: 'image', size: 60, source: '上传原件', weak: '收藏夹「灵感」' },
+            { id: 'sample', name: '转场测试-02.mp4', kind: 'video', size: 88, source: '生成结果', copy: '林夏的独立副本' },
+            { id: 'voice', name: '旧版旁白.wav', kind: 'audio', size: 18, source: '上传原件', failOnce: true },
+            { id: 'draft', name: '场景笔记.txt', kind: 'text', size: 2, source: '上传原件', preview: '夜景试拍\n镜头从街角招牌移向车站，远处的霓虹灯倒映在路面。', versioned: true, state: 'trash', due: 5 },
+            { id: 'still', name: '街角构图.png', kind: 'image', size: 32, source: '生成结果', refs: ['canvas'] },
+            { id: 'episode', name: '第一集试拍.mp4', kind: 'video', size: 72, source: '生成结果', refs: ['drama'] },
+            { id: 'shared', name: '城市空镜.mp4', kind: 'video', size: 42, source: '生成结果', refs: ['canvas', 'drama'] },
+            { id: 'held', name: '品牌标识.png', kind: 'image', size: 8, source: '上传原件', state: 'held' },
+            { id: 'unknown', name: '旧项目片段.mp4', kind: 'video', size: 22, source: '生成结果', state: 'unknown' },
+          ],
+        };
+      }
+
+      const date = (day) => new Date(startDate + day * dayMs).toLocaleDateString('zh-CN', { timeZone: 'UTC' });
+      const size = (amount) => `${amount.toLocaleString('zh-CN')} MiB`;
+      const sum = (items) => items.reduce((total, item) => total + item.size, 0);
+      const assetById = (id) => demo.assets.find((asset) => asset.id === id);
+      const projectById = (id) => demo.projects.find((project) => project.id === id);
+      const liveRefs = (asset) => (asset.refs || []).map(projectById).filter((project) => project.deleted === null);
+      const recoverable = (project) => project.deleted !== null && demo.day < project.deleted + 7;
+      const recoveryRefs = (asset) => (asset.refs || []).map(projectById).filter(recoverable);
+      const counted = (asset) => asset.state !== 'deleted';
+
+      function status(asset) {
+        if (asset.state) return asset.state;
+        if (liveRefs(asset).length) return 'active';
+        if (recoveryRefs(asset).length) return 'protected';
+        return 'candidate';
+      }
+
+      function reason(asset) {
+        const current = status(asset);
+        if (current === 'active') return `用于${liveRefs(asset).map((project) => `《${project.title}》`).join('、')}`;
+        if (current === 'protected') {
+          const deadline = Math.max(...recoveryRefs(asset).map((project) => project.deleted + 7));
+          return `为项目恢复保留至 ${date(deadline)}`;
+        }
+        const messages = {
+          held: '管理员已标记保留', unknown: '历史关联正在核对', trash: `预计 ${date(asset.due)} 到期`,
+          deleting: '等候远程确认，仍计入已用', retry: '远程存储暂时不可用，仍计入已用',
+          blocked: '对象历史版本待管理员处理，仍计入已用', deleted: '远端已确认，容量已结算',
+        };
+        if (current !== 'candidate') return messages[current];
+        if (asset.refs?.length) return '来源项目恢复期已结束，未发现其他使用位置';
+        return asset.source === '上传原件' ? '未发现项目引用，可由本人清理' : '生成结果未加入项目';
+      }
+
+      function countUsage() {
+        const categories = Object.fromEntries(Object.keys(labels).map((kind) => [kind,
+          baseline[kind] + sum(demo.assets.filter((asset) => counted(asset) && asset.kind === kind)),
+        ]));
+        const used = Object.values(categories).reduce((total, value) => total + value, 0);
+        const candidates = demo.assets.filter((asset) => status(asset) === 'candidate');
+        const awaiting = demo.assets.filter((asset) => ['trash', 'deleting', 'retry', 'blocked'].includes(status(asset)));
+        return { categories, used, candidates, awaiting };
+      }
+
+      function addLog(asset, action) {
+        demo.logs.unshift({ id: asset.id, action, day: demo.day, state: status(asset) });
+      }
+
+      function lifeAction(action, assets) {
+        const allowed = {
+          trash: ['candidate'], purge: ['candidate', 'trash'], restore: ['trash'], retry: ['retry'],
+        }[action];
+        if (!allowed || !assets.length || assets.some((asset) => !asset || !allowed.includes(status(asset)))) return false;
+        for (const asset of assets) {
+          if (action === 'trash') {
+            asset.state = 'trash';
+            asset.due = demo.day + 7;
+          } else if (action === 'restore') {
+            delete asset.state;
+            delete asset.due;
+          } else {
+            asset.state = 'deleting';
+          }
+          addLog(asset, { trash: '移入回收站', restore: '恢复素材', purge: '提交永久删除', retry: '重试原删除任务' }[action]);
+        }
+        return true;
+      }
+
+      function advance() {
+        demo.day += 1;
+        for (const asset of demo.assets.filter((item) => item.state === 'trash' && item.due <= demo.day)) {
+          asset.state = 'deleting';
+          addLog(asset, '回收站到期，提交删除');
+        }
+      }
+
+      function settle() {
+        const queue = demo.assets.filter((asset) => asset.state === 'deleting');
+        for (const asset of queue) {
+          if (asset.versioned) {
+            asset.state = 'blocked';
+          } else if (asset.failOnce) {
+            asset.failOnce = false;
+            asset.state = 'retry';
+          } else {
+            asset.state = 'deleted';
+          }
+          addLog(asset, { blocked: '永久删除待核对', retry: '远程删除失败', deleted: '远端删除确认' }[asset.state]);
+        }
+        return queue.length;
+      }
+
+      const button = (text, action, value = '', style = '') => `<button type="button" class="button ${style}" data-action="${action}" data-value="${value}">${text}</button>`;
+      const pill = (text, tone = '') => `<span class="badge ${tone}">${text}</span>`;
+      function statePill(asset) {
+        const current = status(asset);
+        return pill(states[current], { candidate: 'good', protected: 'warn', retry: 'bad', blocked: 'bad', deleted: 'good' }[current] || '');
+      }
+      const header = (parent, title, actions = '') => `<header class="top"><div><p class="eyebrow">${parent}</p><h1>${title}</h1></div><div class="actions">${actions}</div></header>`;
+      const empty = (message, action = '') => `<div class="empty-state"><p>${message}</p>${action}</div>`;
+
+      function capacityCard() {
+        const { categories, used } = countUsage();
+        const percent = Math.round(used / quota * 100);
+        const segments = Object.entries(categories).map(([kind, value]) => `<span class="${kind}" style="width:${value / Math.max(used, quota) * 100}%"></span>`).join('');
+        const legend = Object.entries(categories).map(([kind, value]) => `<div class="legend-item"><i class="dot ${kind}"></i><span>${labels[kind]} <strong>${size(value)}</strong></span></div>`).join('');
+        return `<section class="panel capacity" aria-labelledby="capacity-heading">
+          <div class="panel-head"><div><h2 id="capacity-heading">存储用量</h2><p>${date(demo.day)} 更新</p></div>${pill(percent >= 90 ? '空间接近上限' : '空间充足', percent >= 90 ? 'warn' : 'good')}</div>
+          <div class="summary"><div><span class="metric-label">已用空间</span><div class="metric-value">${size(used)}</div></div><div><span class="metric-label">可用空间</span><div class="metric-value">${size(Math.max(0, quota - used))}</div></div></div>
+          <div class="meter-wrap"><div class="meter-label"><span>总空间 1 GiB</span><strong>${percent}% 已用</strong></div><div class="meter" aria-hidden="true">${segments}</div><div class="legend">${legend}</div></div>
+        </section>`;
+      }
+
+      function overview() {
+        const { candidates, awaiting } = countUsage();
+        return header('个人中心', '存储') + capacityCard() + `<section class="panel info-strip">
+          <div><h2>管理空间</h2><p>${candidates.length} 项可清理 · ${size(sum(candidates))}　/　${awaiting.length} 项待释放 · ${size(sum(awaiting))}</p><p>待释放空间仍计入已用空间。</p></div>
+          ${button('管理空间', 'page', 'candidate', 'primary')}
+        </section>`;
+      }
+
+      function assetRow(asset, selectable = false) {
+        const checked = demo.selected.has(asset.id) ? 'checked' : '';
+        const selection = selectable ? `<input type="checkbox" data-select="${asset.id}" aria-label="选择 ${asset.name}" ${checked}>` : '';
+        return `<article class="entry ${selectable ? 'selectable' : ''}">
+          ${selection}<span class="file-icon ${asset.kind}" aria-hidden="true">${asset.name.split('.').at(-1).toUpperCase()}</span>
+          <div class="entry-main"><strong>${asset.name}</strong><p>${labels[asset.kind]} · ${size(asset.size)} · ${asset.source}</p></div>
+          <div class="entry-state">${statePill(asset)}<p>${reason(asset)}</p></div>
+          ${button('详情', 'asset', asset.id)}
+        </article>`;
+      }
+
+      function option(value, label, current) {
+        return `<option value="${value}" ${value === current ? 'selected' : ''}>${label}</option>`;
+      }
+
+      function listAssets(page) {
+        const select = page === 'candidate';
+        const filterable = select || page === 'all';
+        const items = demo.assets.filter((asset) => {
+          const current = status(asset);
+          if (!counted(asset) || (select && current !== 'candidate') || (page === 'trash' && current !== 'trash')) return false;
+          if (demo.projectScope && !asset.refs?.includes(demo.projectScope)) return false;
+          return !filterable || (demo.filter === 'all' || asset.kind === demo.filter) &&
+            (demo.source === 'all' || asset.source === demo.source);
+        }).sort((first, second) => demo.sort === 'name' ? first.name.localeCompare(second.name, 'zh-CN') : second.size - first.size);
+        const filters = filterable ? `<div class="filters">
+          <label>类型 <select data-filter="filter">${option('all', '全部', demo.filter)}${Object.entries(labels).map(([kind, label]) => option(kind, label, demo.filter)).join('')}</select></label>
+          <label>来源 <select data-filter="source">${['all', '上传原件', '生成结果'].map((source) => option(source, source === 'all' ? '全部' : source, demo.source)).join('')}</select></label>
+          <label>排序 <select data-filter="sort">${option('size', '容量从大到小', demo.sort)}${option('name', '按名称', demo.sort)}</select></label>
+          ${demo.projectScope ? `<span>项目：${projectById(demo.projectScope).title}</span>${button('清除项目筛选', 'clear-scope')}` : ''}
+        </div>` : '<p class="notice">到期前可以恢复。进入永久删除流程后，可在删除记录查看进度和实际释放量。</p>';
+        return `<section class="panel">${filters}
+          ${items.length ? items.map((asset) => assetRow(asset, select)).join('') : empty('暂无符合条件的素材', filterable ? button('重置筛选', 'clear-scope') : '')}
+          ${select ? '<div id="selection-bar" class="batch" hidden></div>' : ''}
+        </section>`;
+      }
+
+      function deletionHistory() {
+        if (!demo.logs.length) return `<section class="panel">${empty('暂无删除记录')}</section>`;
+        return `<section class="panel">${demo.logs.map((record) => {
+          const asset = assetById(record.id);
+          const released = record.state === 'deleted' ? asset.size : 0;
+          return `<article class="history-entry"><div><strong>${record.action}</strong><p>${date(record.day)} · ${asset.name}</p></div><div><p>素材大小 ${size(asset.size)}</p><p>本次释放 ${size(released)}</p></div>${pill(states[record.state])}${button('当前详情', 'asset', asset.id)}</article>`;
+        }).join('')}</section>`;
+      }
+
+      function workspace() {
+        const nav = Object.entries(sections).map(([id, title]) => `<button data-action="page" data-value="${id}" aria-current="${demo.page === id ? 'page' : 'false'}">${title}</button>`).join('');
+        return header('个人中心 / 存储', '管理空间', button('返回存储', 'page', 'overview')) +
+          `<nav class="view-nav" aria-label="管理空间">${nav}</nav>${demo.page === 'record' ? deletionHistory() : listAssets(demo.page)}`;
+      }
+
+      function projects() {
+        return header('创作项目', '画布与短剧') + `<section class="panel">${demo.projects.map((project) => {
+          const description = project.deleted === null ? '正在使用' : recoverable(project) ? `可恢复至 ${date(project.deleted + 7)}` : '恢复期已结束';
+          const action = project.deleted === null ? button(`删除${project.kind}`, 'project-impact', project.id) :
+            `${recoverable(project) ? button('恢复项目', 'project-restore', project.id) : ''}${button('查看关联素材', 'project-assets', project.id)}`;
+          return `<article class="info-strip"><div><h2>《${project.title}》</h2><p>${project.kind} · ${description}</p></div><div class="actions">${action}</div></article>`;
+        }).join('')}</section>`;
+      }
+
+      function library() {
+        const copy = demo.assets.find((asset) => asset.copy);
+        return header('创作素材', '素材库') + `<section class="panel">${demo.assets.filter((asset) => ['active', 'candidate', 'protected', 'held', 'unknown'].includes(status(asset))).map((asset) => assetRow(asset)).join('')}</section>
+          <div class="info-strip panel"><div><strong>${copy.copy}</strong><p>${copy.name} · ${size(copy.size)} · 副本可用</p></div>${pill('独立计量')}</div>`;
+      }
+
+      function admin() {
+        if (demo.adminTab === 'workbench') {
+          const blocked = demo.assets.filter((asset) => asset.state === 'blocked');
+          return header('后台 / 存储管理', '对账与异常', button('返回用户卡片', 'admin-tab', 'summary')) + `<section class="panel">
+            <div class="panel-head"><div><h2>示例账户 · 存储对账</h2><p>筛选范围为当前用户及其所在存储实例</p></div></div>
+            <article class="info-strip"><div><strong>远端缺失</strong><p>复核对象身份、权限及历史删除任务。</p></div>${pill('待核对', 'warn')}</article>
+            <article class="info-strip"><div><strong>管理前缀内的孤儿对象</strong><p>待复查上传意图和生成记录。</p></div>${pill('观察中')}</article>
+            ${blocked.map((asset) => assetRow(asset)).join('')}
+          </section>`;
+        }
+        return header('后台 / 用户管理', '用户存储') + `<section class="panel info-strip"><div><h2>示例账户</h2><p>已用 ${size(countUsage().used)} · 总空间 1 GiB</p></div>${button('查看存储详情', 'admin-drawer', '', 'primary')}</section>`;
+      }
+
+      function render() {
+        document.querySelector('#scenes').innerHTML = Object.entries(scenes).map(([id, label]) =>
+          `<button type="button" data-action="scene" data-value="${id}" aria-pressed="${demo.scene === id}">${label}</button>`).join('');
+        if (demo.scene === 'projects') screen.innerHTML = projects();
+        else if (demo.scene === 'library') screen.innerHTML = library();
+        else if (demo.scene === 'admin') screen.innerHTML = admin();
+        else screen.innerHTML = demo.page === 'overview' ? overview() : workspace();
+        renderSelection();
+      }
+
+      function renderSelection() {
+        const bar = document.querySelector('#selection-bar');
+        if (!bar) return;
+        const items = [...demo.selected].map(assetById);
+        bar.hidden = !items.length;
+        bar.innerHTML = `<strong>已选 ${items.length} 项 · ${size(sum(items))}</strong>${button('移入回收站', 'batch-trash', '', 'primary')}`;
+      }
+
+      function openOverlay(title, body, actions = '', drawer = false) {
+        overlay.className = drawer ? 'drawer-dialog' : 'center-dialog';
+        overlay.innerHTML = `<header class="panel-head"><h2 id="dialog-title">${title}</h2>${button('关闭', 'close')}</header><div class="dialog-body">${body}</div><footer class="dialog-foot actions">${actions}</footer>`;
+        if (!overlay.open) overlay.showModal();
+        overlay.querySelector('button').focus();
+      }
+
+      function showAsset(id) {
+        const asset = assetById(id);
+        const current = status(asset);
+        const available = {
+          candidate: button('移入回收站', 'ask-trash', id, 'primary') + button('立即永久删除', 'ask-purge', id, 'danger'),
+          trash: button('恢复', 'restore', id, 'primary') + button('立即永久删除', 'ask-purge', id, 'danger'),
+          retry: button('重试删除', 'retry', id, 'primary'),
+        };
+        const body = `${statePill(asset)}<p>${labels[asset.kind]} · ${size(asset.size)} · ${asset.source}</p><p>${reason(asset)}</p>
+          ${asset.preview && ['candidate', 'trash'].includes(current) ? `<pre class="preview" aria-label="示例文本预览">${asset.preview}</pre>` : ''}
+          ${asset.refs?.length ? `<p>来源项目：${asset.refs.map((project) => `《${projectById(project).title}》`).join('、')}</p>` : ''}
+          ${asset.weak && current !== 'deleted' ? `<p>${asset.weak} · ${['trash', 'deleting', 'retry', 'blocked'].includes(current) ? '归档暂时隐藏' : '已归档'}</p>` : ''}
+          ${asset.copy ? '<p>接收人的独立副本继续可用。</p>' : ''}`;
+        openOverlay(asset.name, body, available[current] || '', true);
+      }
+
+      function confirmAssets(action, assets) {
+        const permanent = action === 'purge';
+        demo.pending = { action, ids: assets.map((asset) => asset.id) };
+        const names = assets.map((asset) => `<li>${asset.name} · ${size(asset.size)}${asset.weak ? ` · ${asset.weak}` : ''}</li>`).join('');
+        const summary = permanent ? '提交后无法恢复。远端确认删除后扣减用量。' : '默认保留 7 天，期间可恢复，仍计入已用空间。';
+        const weakNotice = assets.some((asset) => asset.weak) ? `<p>${permanent ? '关联的收藏和文件夹条目将一并移除。' : '关联的收藏和文件夹条目将暂时隐藏。'}</p>` : '';
+        openOverlay(permanent ? '永久删除素材？' : '移入回收站', `<strong>${assets.length} 项 · ${size(sum(assets))}</strong><ul>${names}</ul><p>${summary}</p>${weakNotice}`,
+          button('取消', 'close') + button(permanent ? '确认永久删除' : '确认移入', 'confirm-assets', '', permanent ? 'danger' : 'primary'));
+      }
+
+      function showProject(id) {
+        const project = projectById(id);
+        const items = demo.assets.filter((asset) => asset.refs?.includes(id));
+        const stillUsed = items.filter((asset) => liveRefs(asset).some((referenced) => referenced.id !== id));
+        const protectedItems = items.filter((asset) => !stillUsed.includes(asset));
+        openOverlay(`删除《${project.title}》${project.kind}？`, `<p>项目可恢复至 ${date(demo.day + 7)}。素材继续计入已用空间。</p>
+          <dl class="impact-grid"><div class="impact"><dt>其他项目仍在使用</dt><dd>${stillUsed.length} 项</dd></div><div class="impact"><dt>本项目恢复保护</dt><dd>${protectedItems.length} 项 · ${size(sum(protectedItems))}</dd></div></dl>`,
+          button('取消', 'close') + button(`删除${project.kind}`, 'project-delete', id, 'danger'));
+      }
+
+      function navigate(scene, page = 'overview', projectScope = '') {
+        Object.assign(demo, { scene, page, projectScope, filter: 'all', source: 'all', sort: 'size' });
+        demo.selected.clear();
+      }
+
+      function finish(message = '') {
+        if (overlay.open) overlay.close();
+        render();
+        feedback.textContent = message;
+      }
+
+      const actions = {
+        scene: (id) => { navigate(id); finish(); },
+        page: (id) => { navigate('personal', id); finish(); },
+        close: () => overlay.close(),
+        reset: () => { reset(); finish('已重置演示。'); },
+        advance: () => { advance(); finish(`演示日期已推进至 ${date(demo.day)}。`); },
+        receipt: () => { const total = settle(); finish(total ? `已处理 ${total} 条远端结果，可在删除记录查看。` : '暂无等待远端确认的素材。'); },
+        theme: (_, control) => {
+          const dark = document.documentElement.classList.toggle('dark');
+          control.setAttribute('aria-pressed', String(dark));
+          control.textContent = dark ? '浅色模式' : '深色模式';
+        },
+        asset: showAsset,
+        'ask-trash': (id) => confirmAssets('trash', [assetById(id)]),
+        'ask-purge': (id) => confirmAssets('purge', [assetById(id)]),
+        'batch-trash': () => confirmAssets('trash', [...demo.selected].map(assetById)),
+        'confirm-assets': () => {
+          const { action, ids } = demo.pending;
+          const applied = lifeAction(action, ids.map(assetById));
+          demo.pending = null;
+          if (applied) demo.selected.clear();
+          finish(applied ? (action === 'trash' ? `${ids.length} 项已移入回收站，已用空间未变。` : '已提交远端删除，等待确认。') : '素材状态已变化，请重新核对。');
+        },
+        restore: (id) => finish(lifeAction('restore', [assetById(id)]) ? '素材已恢复。' : '素材状态已变化。'),
+        retry: (id) => finish(lifeAction('retry', [assetById(id)]) ? '已重试原删除任务。' : '素材状态已变化。'),
+        'project-impact': showProject,
+        'project-delete': (id) => { projectById(id).deleted = demo.day; finish('项目已删除。可在 7 天内恢复。'); },
+        'project-restore': (id) => {
+          const project = projectById(id);
+          if (!recoverable(project)) return finish('项目恢复期已结束。');
+          project.deleted = null;
+          finish('项目已恢复，素材引用已还原。');
+        },
+        'project-assets': (id) => { navigate('personal', 'all', id); finish(); },
+        'clear-scope': () => { navigate('personal', demo.page); finish(); },
+        'admin-tab': (id) => { demo.adminTab = id; finish(); },
+        'admin-drawer': () => {
+          const { used, candidates, awaiting } = countUsage();
+          openOverlay('示例账户 · 存储详情', `<p>已用 ${size(used)} / 1 GiB</p><p>可清理 ${size(sum(candidates))} · 待释放 ${size(sum(awaiting))}</p>`, button('进入对账与异常', 'admin-tab', 'workbench', 'primary'), true);
+        },
+      };
+
+      document.addEventListener('click', (event) => {
+        const control = event.target.closest('[data-action]');
+        if (control) actions[control.dataset.action](control.dataset.value, control);
+      });
+      document.addEventListener('change', (event) => {
+        const control = event.target;
+        if (control.dataset.select) {
+          if (control.checked) demo.selected.add(control.dataset.select);
+          else demo.selected.delete(control.dataset.select);
+          renderSelection();
+        }
+        if (control.dataset.filter) {
+          const key = control.dataset.filter;
+          demo[key] = control.value;
+          demo.selected.clear();
+          render();
+          screen.querySelector(`[data-filter="${key}"]`)?.focus();
+        }
+      });
+      reset();
+      render();
+    </script>
+  </body>
+</html>

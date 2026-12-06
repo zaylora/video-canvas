@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { AssetDto, UploadOptions } from "@/api/asset/type";
 import type { LibraryItemDto } from "@/api/asset-library/type";
 import { createUploadQueue, type UploadDeps } from "@/utils/assets/upload-queue";
+import { ApiError } from "@/utils/requests/request";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -97,6 +98,19 @@ describe("createUploadQueue：资产库上传", () => {
     uploads[0]!.reject("weird");
     await tick();
     expect(queue.getState()[0]!.error).toBe("上传失败");
+  });
+
+  test("上传失败卡保留配额错误数据，重试时清除", async () => {
+    const { queue, uploads } = harness();
+    const data = { required_bytes: "3072", available_bytes: "1024" };
+    queue.add([file("a.png")], null);
+    uploads[0]!.reject(
+      new ApiError("空间不足", 40018, 409, { code: 40018, msg: "空间不足", data }),
+    );
+    await tick();
+    expect(queue.getState()[0]?.quotaError).toEqual({ data });
+    queue.retry(queue.getState()[0]!.id);
+    expect(queue.getState()[0]?.quotaError).toBeUndefined();
   });
 
   test("登记失败时重试只重新登记，不再重传文件", async () => {

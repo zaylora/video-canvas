@@ -121,7 +121,10 @@ func TestAdminManagementRealServices(t *testing.T) {
 		}
 	}
 	apply("image_processor", processorKey, map[string]any{"action": "delete"}, "executed")
-	apply("storage", storeKey, map[string]any{"action": "delete"}, "executed")
+	apply("storage", storeKey, map[string]any{"action": "delete"}, "failed")
+	if err := db.First(&model.StorageConfig{}, store.ID).Error; err != nil {
+		t.Fatalf("旧的 Agent 删除入口必须保留待退役存储：%v", err)
+	}
 	// 普通管理员仍不能对其他管理员发积分；查询工具不能扩大用户管理的业务权限。
 	if err := users.Update(ctx, actor.ID, map[string]any{"role": model.RoleAdmin}); err != nil {
 		t.Fatal(err)

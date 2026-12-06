@@ -128,6 +128,16 @@ func (h *MeHandler) Stats(c *gin.Context) {
 	response.OK(c, v)
 }
 
+// StorageUsage 返回当前登录用户登记的素材用量（GET /me/storage）。
+func (h *MeHandler) StorageUsage(c *gin.Context) {
+	v, err := h.svc.StorageUsage(c.Request.Context(), currentUserID(c))
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, v)
+}
+
 // Activity 返回热力图数据（GET /me/activity?tz=&year=）。
 func (h *MeHandler) Activity(c *gin.Context) {
 	var req model.MeActivityReq

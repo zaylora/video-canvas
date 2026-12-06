@@ -184,6 +184,14 @@ func TestAdminStorageHandler_ListQuery(t *testing.T) {
 			t.Errorf("参数没传对：%+v", got)
 		}
 	})
+	t.Run("厂商和用途随分页传给服务", func(t *testing.T) {
+		env := newStorageAdminEnv()
+		w, _ := env.do(t, http.MethodGet, storageBase+"?provider=r2&purpose=historical&page=2&scope=other", nil)
+		got := env.svc.listReq
+		if w.Code != http.StatusOK || got.Provider != "r2" || got.Purpose != "historical" || got.Page != 2 || got.Scope != "other" {
+			t.Fatalf("实际 %d 请求 %+v", w.Code, got)
+		}
+	})
 	t.Run("关键字超长 400", func(t *testing.T) {
 		env := newStorageAdminEnv()
 		w, resp := env.do(t, http.MethodGet, storageBase+"?q="+strings.Repeat("a", 65), nil)

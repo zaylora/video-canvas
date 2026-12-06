@@ -38,6 +38,7 @@ type StorageConfigRepo interface {
 	SetDefault(ctx context.Context, id uint64) error
 	// AssetCounts 返回每套存储被多少素材引用。
 	AssetCounts(ctx context.Context) (map[uint64]int64, error)
+	AssetUsages(ctx context.Context, ids []uint64) (map[uint64]model.StorageUsage, error)
 	// CountRefs 返回素材数与未过期的未完成上传意图数，存储不存在返回 ErrNotFound。
 	CountRefs(ctx context.Context, id uint64, now time.Time) (assets, intents int64, err error)
 	// Delete 事务内重新统计引用后删除存储与它的密钥：仍被引用返回 ErrInUse，不存在返回 ErrNotFound。
@@ -132,32 +133,35 @@ type StorageCheck struct {
 
 // StorageView 是管理端的存储视图。密钥只写不读：只告诉调用方有没有设置（secret_set），AccessKey ID 脱敏展示。
 type StorageView struct {
-	ID            uint64        `json:"id"`
-	Name          string        `json:"name"`
-	Provider      string        `json:"provider"`
-	Builtin       bool          `json:"builtin"`
-	LocalDir      string        `json:"local_dir,omitempty"` // 仅内置本地存储
-	AccountID     string        `json:"account_id"`
-	Endpoint      string        `json:"endpoint"`
-	Region        string        `json:"region"`
-	Bucket        string        `json:"bucket"`
-	PathPrefix    string        `json:"path_prefix"`
-	Addressing    string        `json:"addressing"`
-	UseSSL        bool          `json:"use_ssl"`
-	AccessKeyID   string        `json:"access_key_id"` // 已脱敏
-	SecretSet     bool          `json:"secret_set"`
-	PublicBaseURL string        `json:"public_base_url"`
-	Access        string        `json:"access"` // private（签名）/ public（公开域名或 CDN）
-	SignedTTLSec  int           `json:"signed_ttl_sec"`
-	DirectUpload  bool          `json:"direct_upload"`
-	DirectMethod  string        `json:"direct_method"` // 跟着服务商预设走；本地存储为空
-	IsDefault     bool          `json:"is_default"`
-	AssetCount    int64         `json:"asset_count"`
-	Locked        bool          `json:"locked"` // 已有素材引用：定位字段不可修改
-	Check         *StorageCheck `json:"check"`  // 没测过为 nil
-	Version       int           `json:"version"`
-	UpdatedAt     time.Time     `json:"updated_at"`
-	CreatedAt     time.Time     `json:"created_at"`
+	BudgetBytes   int64              `json:"budget_bytes,string"`
+	ID            uint64             `json:"id"`
+	Name          string             `json:"name"`
+	Provider      string             `json:"provider"`
+	Builtin       bool               `json:"builtin"`
+	LocalDir      string             `json:"local_dir,omitempty"` // 仅内置本地存储
+	AccountID     string             `json:"account_id"`
+	Endpoint      string             `json:"endpoint"`
+	Region        string             `json:"region"`
+	Bucket        string             `json:"bucket"`
+	PathPrefix    string             `json:"path_prefix"`
+	Addressing    string             `json:"addressing"`
+	UseSSL        bool               `json:"use_ssl"`
+	AccessKeyID   string             `json:"access_key_id"` // 已脱敏
+	SecretSet     bool               `json:"secret_set"`
+	PublicBaseURL string             `json:"public_base_url"`
+	Access        string             `json:"access"` // private（签名）/ public（公开域名或 CDN）
+	SignedTTLSec  int                `json:"signed_ttl_sec"`
+	DirectUpload  bool               `json:"direct_upload"`
+	DirectMethod  string             `json:"direct_method"` // 跟着服务商预设走；本地存储为空
+	IsDefault     bool               `json:"is_default"`
+	RetiredAt     *time.Time         `json:"retired_at"`
+	AssetCount    int64              `json:"asset_count"`
+	StorageUsage  model.StorageUsage `json:"storage_usage"`
+	Locked        bool               `json:"locked"` // 已有素材引用：定位字段不可修改
+	Check         *StorageCheck      `json:"check"`  // 没测过为 nil
+	Version       int                `json:"version"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+	CreatedAt     time.Time          `json:"created_at"`
 }
 
 // StorageCreateInput 是新建存储（以及测试一份未保存的配置）的参数。
@@ -196,10 +200,11 @@ type StorageUpdateInput struct {
 
 // StorageDeleteCheck 回答“这套存储能不能删”，以及不能删的原因。
 type StorageDeleteCheck struct {
-	Deletable      bool   `json:"deletable"`
-	Reason         string `json:"reason"`
-	AssetCount     int64  `json:"asset_count"`
-	PendingUploads int64  `json:"pending_uploads"`
+	Deletable      bool                       `json:"deletable"`
+	Reason         string                     `json:"reason"`
+	AssetCount     int64                      `json:"asset_count"`
+	PendingUploads int64                      `json:"pending_uploads"`
+	Dependencies   *model.StorageDependencies `json:"dependencies,omitempty"`
 }
 
 // maskAccessKey 脱敏 AccessKey ID：只留首 4 位和末 3 位，太短的全部遮掉。
@@ -218,8 +223,8 @@ func (s *StorageConfigService) view(row *model.StorageConfig, assets int64, secr
 		ID: row.ID, Name: row.Name, Provider: row.Provider, Builtin: row.Builtin, AccountID: row.AccountID,
 		Endpoint: row.Endpoint, Region: row.Region, Bucket: row.Bucket, PathPrefix: row.PathPrefix, Addressing: row.Addressing,
 		UseSSL: row.UseSSL, SecretSet: secretSet, PublicBaseURL: row.PublicBaseURL, Access: "private", SignedTTLSec: row.SignedTTLSec,
-		DirectUpload: row.DirectUpload, IsDefault: row.IsDefault, AssetCount: assets, Locked: assets > 0,
-		Version: row.Version, UpdatedAt: row.UpdatedAt, CreatedAt: row.CreatedAt,
+		DirectUpload: row.DirectUpload, IsDefault: row.IsDefault, RetiredAt: row.RetiredAt, AssetCount: assets, Locked: assets > 0,
+		Version: row.Version, UpdatedAt: row.UpdatedAt, CreatedAt: row.CreatedAt, BudgetBytes: row.BudgetBytes,
 	}
 	if row.AccessKeyID != "" {
 		v.AccessKeyID = maskAccessKey(row.AccessKeyID)
@@ -263,11 +268,22 @@ func (s *StorageConfigService) List(ctx context.Context, req *model.ListStorageR
 			defaultRow = &rows[i]
 		}
 	}
-	found := pagination.Paginate(rows, pagination.AdminQuery(req.Page, req.PageSize), func(r model.StorageConfig) bool {
-		return pagination.MatchKeyword(req.Q, r.Name, r.Provider, r.Bucket, r.Endpoint)
+	counts, err := s.repo.AssetCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := pagination.Paginate(rows, pagination.AdminQuery(req.Page, req.PageSize), func(row model.StorageConfig) bool {
+		return matchesStorageList(req, row, counts[row.ID] > 0)
 	})
 	pageRows := found.List
-	counts, err := s.repo.AssetCounts(ctx)
+	ids := make([]uint64, 0, len(pageRows)+1)
+	for _, row := range pageRows {
+		ids = append(ids, row.ID)
+	}
+	if defaultRow != nil {
+		ids = append(ids, defaultRow.ID)
+	}
+	usage, err := s.repo.AssetUsages(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +293,9 @@ func (s *StorageConfigService) List(ctx context.Context, req *model.ListStorageR
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, *s.view(&pageRows[i], counts[pageRows[i].ID], set))
+		view := s.view(&pageRows[i], counts[pageRows[i].ID], set)
+		view.StorageUsage = usage[view.ID]
+		out = append(out, *view)
 	}
 	page := &StoragePage{Result: pagination.Result[StorageView]{List: out, Total: found.Total, Page: found.Page, PageSize: found.PageSize}}
 	if defaultRow != nil {
@@ -286,8 +304,24 @@ func (s *StorageConfigService) List(ctx context.Context, req *model.ListStorageR
 			return nil, err
 		}
 		page.Default = s.view(defaultRow, counts[defaultRow.ID], set)
+		page.Default.StorageUsage = usage[defaultRow.ID]
 	}
 	return page, nil
+}
+
+func matchesStorageList(req *model.ListStorageReq, row model.StorageConfig, hasAssets bool) bool {
+	purpose := req.Purpose
+	if req.Scope == "other" {
+		if row.IsDefault || (row.RetiredAt != nil && purpose != "retired") {
+			return false
+		}
+		if purpose == "default" {
+			purpose = ""
+		}
+	}
+	return (req.Provider == "" || req.Provider == row.Provider) &&
+		(purpose == "" || purpose == storagePurpose(row, hasAssets)) &&
+		pagination.MatchKeyword(req.Q, row.Name, row.Provider, row.Bucket, row.Endpoint)
 }
 
 // StorageOption 是下拉和绑定判定用的存储精简视图：不含密钥状态、素材数、测试结果。
@@ -312,6 +346,9 @@ func (s *StorageConfigService) Options(ctx context.Context) ([]StorageOption, er
 	}
 	out := make([]StorageOption, 0, len(rows))
 	for _, r := range rows {
+		if r.RetiredAt != nil {
+			continue
+		}
 		o := StorageOption{ID: r.ID, Name: r.Name, Provider: r.Provider, Bucket: r.Bucket, Region: r.Region,
 			Endpoint: r.Endpoint, PathPrefix: r.PathPrefix, PublicBaseURL: r.PublicBaseURL, IsDefault: r.IsDefault}
 		if r.Builtin {
@@ -341,6 +378,11 @@ func (s *StorageConfigService) viewOf(ctx context.Context, row *model.StorageCon
 		return nil, err
 	}
 	v := s.view(row, assets, set)
+	usage, err := s.repo.AssetUsages(ctx, []uint64{row.ID})
+	if err != nil {
+		return nil, err
+	}
+	v.StorageUsage = usage[row.ID]
 	v.Locked = assets+intents > 0
 	return v, nil
 }

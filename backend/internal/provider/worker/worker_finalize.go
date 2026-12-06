@@ -222,13 +222,14 @@ func (w *Worker) downloadOne(ctx context.Context, t *model.GenerationTask, snap 
 		fileName = fmt.Sprintf("task-%d-%d%s", t.ID, out.index+1, fileExt(out.Mime, dl.ContentType, out.URL))
 	}
 	asset, url, err := w.saver.SaveGenerated(ctx, provider.SaveGeneratedInput{
-		UserID:   t.UserID,
-		TaskID:   t.ID,
-		Kind:     kind,
-		MimeType: mime,
-		FileName: fileName,
-		Body:     dl.Body,
-		MaxBytes: w.opts.MaxDownloadBytes,
+		UserID:    t.UserID,
+		TaskID:    t.ID,
+		OutputKey: fmt.Sprintf("url:%d", out.index),
+		Kind:      kind,
+		MimeType:  mime,
+		FileName:  fileName,
+		Body:      dl.Body,
+		MaxBytes:  w.opts.MaxDownloadBytes,
 	})
 	if err != nil {
 		return model.TaskOutput{}, fmt.Errorf("保存：%w", err)

@@ -16,6 +16,9 @@ import (
 // SetDefault 把一套存储设为默认：之后新上传和新生成的素材写入它，已有素材不动。
 // 最近一次测试没通过（或没测过）的对象存储不允许设为默认，避免把全站新素材写进一个用不了的存储。
 func (s *StorageConfigService) SetDefault(ctx context.Context, actorID, id uint64) error {
+	if _, managed := s.repo.(storageOperationRepo); managed {
+		return errcode.ErrStoragePreflight.WithMsg("请到存储配置完成换桶预检和确认")
+	}
 	// 1. 校验存储可用
 	row, err := s.repo.GetByID(ctx, id)
 	if err != nil {
@@ -47,6 +50,9 @@ func (s *StorageConfigService) DeleteCheck(ctx context.Context, id uint64) (*Sto
 	if err != nil {
 		return nil, storageNotFound(err)
 	}
+	if ops, ok := s.repo.(storageOperationRepo); ok {
+		return storageRetirementCheck(ctx, ops, row)
+	}
 	assets, intents, err := s.repo.CountRefs(ctx, id, s.now())
 	if err != nil {
 		return nil, storageNotFound(err)
@@ -63,12 +69,35 @@ func (s *StorageConfigService) DeleteCheck(ctx context.Context, id uint64) (*Sto
 	return c, nil
 }
 
+func storageRetirementCheck(ctx context.Context, ops storageOperationRepo, row *model.StorageConfig) (*StorageDeleteCheck, error) {
+	counts, err := ops.StorageDependencies(ctx, row.ID)
+	if err != nil {
+		return nil, err
+	}
+	result := &StorageDeleteCheck{Deletable: true, AssetCount: counts.Assets, PendingUploads: counts.Uploads, Dependencies: &counts}
+	switch {
+	case row.RetiredAt != nil:
+		result.Reason = "此存储已退役"
+	case row.Builtin:
+		result.Reason = "内置存储不能退役"
+	case row.IsDefault:
+		result.Reason = "请先切换默认存储"
+	case counts.Total() > 0:
+		result.Reason = "请先处理仍指向此桶的依赖"
+	}
+	result.Deletable = result.Reason == ""
+	return result, nil
+}
+
 func usedReason(assets, intents int64) string {
 	return fmt.Sprintf("被 %d 个素材和 %d 个进行中的上传引用，无法删除", assets, intents)
 }
 
 // Delete 删除一套存储（连同它的密钥）。桶里的文件不会被清理。
 func (s *StorageConfigService) Delete(ctx context.Context, actorID, id uint64) error {
+	if _, managed := s.repo.(storageOperationRepo); managed {
+		return errcode.ErrStorageInvalid.WithMsg("请到存储配置完成退役检查")
+	}
 	// 1. 内置与默认存储不能删
 	row, err := s.repo.GetByID(ctx, id)
 	if err != nil {
@@ -83,6 +112,9 @@ func (s *StorageConfigService) Delete(ctx context.Context, actorID, id uint64) e
 
 	// 2. 仓储在事务里再次检查引用后删除；仍被引用时把数量写进提示
 	if err := s.repo.Delete(ctx, id, s.now()); err != nil {
+		if errors.Is(err, repository.ErrStorageIsDefault) {
+			return errcode.ErrStorageIsDefault
+		}
 		if errors.Is(err, repository.ErrInUse) {
 			assets, intents, _ := s.repo.CountRefs(ctx, id, s.now())
 			return errcode.ErrStorageInUse.WithMsg(usedReason(assets, intents))

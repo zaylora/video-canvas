@@ -79,8 +79,10 @@ type AssetService struct {
 	cfg    config.Storage
 	now    func() time.Time
 
-	redirects            redirectCache        // /files 跳转的签名结果缓存
-	intents              UploadIntentRepo     // 浏览器直传的上传意图；没有开启直传能力时为 nil
+	redirects            redirectCache    // /files 跳转的签名结果缓存
+	intents              UploadIntentRepo // 浏览器直传的上传意图；没有开启直传能力时为 nil
+	quotaWrites          assetQuotaWrites
+	lifecycle            assetLifecycleVisibility
 	variants             AssetVariantResolver // 缩略图 / 封面的处理服务解析；没有配置时变体一律回退
 	avatars              AvatarLocator        // 头像反查（头像不在 assets 表里）；为 nil 时 /files/avatars/... 一律 404
 	canvasReferences     *repository.CanvasCollaborationRepository
@@ -213,6 +215,9 @@ func (s *AssetService) View(ctx context.Context, userID, id uint64) (*model.Asse
 //
 // 官方音色的文件在公网地址上（PublicURL / ThumbnailURL），直接原样给出，不经过 /files。
 func (s *AssetService) ViewOf(ctx context.Context, a *model.Asset) (*model.AssetView, error) {
+	if err := s.checkLifecycleVisibility(ctx, a.ID); err != nil {
+		return nil, err
+	}
 	if a.PublicURL != "" {
 		v := assetView(a, a.PublicURL)
 		v.ThumbnailURL = a.ThumbnailURL
@@ -275,6 +280,12 @@ func (s *AssetService) Get(ctx context.Context, userID, assetID uint64) (*model.
 		}
 		return official, nil
 	}
+	if err := s.checkLifecycleVisibility(ctx, a.ID); err != nil {
+		if errors.Is(err, errcode.ErrAssetNotFound) {
+			return nil, provider.ErrAssetNotFound
+		}
+		return nil, err
+	}
 	return a, nil
 }
 
@@ -314,7 +325,6 @@ func (s *AssetService) Open(ctx context.Context, userID, assetID uint64) (*provi
 	if err != nil {
 		return nil, err
 	}
-
 	// 1.5 官方音色：文件在公网地址上，按 URL 取内容，不查存储配置
 	if a.PublicURL != "" {
 		body, err := fetchPublicAsset(ctx, a)
@@ -365,6 +375,18 @@ func (s *AssetService) SaveGenerated(ctx context.Context, in provider.SaveGenera
 	if in.Kind != "" && in.Kind != "image" && in.Kind != "video" && in.Kind != "audio" {
 		return nil, "", fmt.Errorf("不支持的产物种类 %q", in.Kind)
 	}
+	ctx, owner, err := s.generationStorageContext(ctx, in.UserID, in.TaskID)
+	if err != nil {
+		return nil, "", err
+	}
+	actor := in.UserID
+	in.UserID = owner
+	if saved, err := s.findSavedGenerationOutput(ctx, in); err != nil || saved != nil {
+		if saved == nil {
+			return nil, "", err
+		}
+		return saved, s.fileURL(saved.StorageKey), nil
+	}
 	max := in.MaxBytes
 	if max <= 0 {
 		max = s.cfg.MaxResult
@@ -372,7 +394,6 @@ func (s *AssetService) SaveGenerated(ctx context.Context, in provider.SaveGenera
 	if max <= 0 {
 		max = defaultMaxResult
 	}
-
 	// 2. 走统一入库流程；平台声明的 MimeType 只在嗅探不出类型时兜底（如冷门的 mp4 变体）
 	taskID := in.TaskID
 	name := sanitizeAssetFileName(in.FileName)
@@ -380,6 +401,7 @@ func (s *AssetService) SaveGenerated(ctx context.Context, in provider.SaveGenera
 		UserID:       in.UserID,
 		Source:       model.AssetSourceGenerated,
 		TaskID:       &taskID,
+		OutputKey:    in.OutputKey,
 		KeyPrefix:    "g",
 		FileName:     name,
 		Body:         in.Body,
@@ -388,14 +410,38 @@ func (s *AssetService) SaveGenerated(ctx context.Context, in provider.SaveGenera
 		FallbackMime: in.MimeType,
 	})
 	if err != nil {
+		if errors.Is(err, repository.ErrDuplicate) {
+			if saved, lookupErr := s.findSavedGenerationOutput(ctx, in); lookupErr == nil && saved != nil {
+				return saved, s.fileURL(saved.StorageKey), nil
+			}
+		}
 		var re *assetReadError
 		if errors.As(err, &re) {
 			// 下载中断属于可重试的暂时性错误，原样透传给 worker 走退避重试
 			return nil, "", fmt.Errorf("读取生成产物失败: %w", re.err)
 		}
+		if actor != owner {
+			err = redactStorageQuotaError(err, errcode.ErrProjectStorageQuotaExceeded)
+		}
 		return nil, "", err
 	}
 	return asset, url, nil
+}
+
+type savedGenerationOutputs interface {
+	GetGeneratedOutput(context.Context, uint64, uint64, string) (*model.Asset, error)
+}
+
+func (s *AssetService) findSavedGenerationOutput(ctx context.Context, in provider.SaveGeneratedInput) (*model.Asset, error) {
+	repo, ok := s.repo.(savedGenerationOutputs)
+	if s.quotaWrites == nil || !ok || in.TaskID == 0 || in.OutputKey == "" {
+		return nil, nil
+	}
+	asset, err := repo.GetGeneratedOutput(ctx, in.UserID, in.TaskID, in.OutputKey)
+	if errors.Is(err, repository.ErrNotFound) {
+		return nil, nil
+	}
+	return asset, err
 }
 
 // OfficialVoicePage 是官方音色的一页：素材视图 + 总数，供资产页「官方音色」列表用。
@@ -433,8 +479,9 @@ type assetIngest struct {
 	UserID       uint64
 	Source       string  // upload / generated / official
 	TaskID       *uint64 // 生成产物对应的任务
-	KeyPrefix    string  // 对象 key 首段前缀：u（用户上传）/ g（生成产物）/ o（官方素材）
-	FileName     string  // 已清洗的展示文件名，可为空
+	OutputKey    string
+	KeyPrefix    string // 对象 key 首段前缀：u（用户上传）/ g（生成产物）/ o（官方素材）
+	FileName     string // 已清洗的展示文件名，可为空
 	Body         io.Reader
 	MaxBytes     int64
 	Kind         string // 期望的种类（生成产物用），为空不限制
@@ -515,7 +562,7 @@ func (s *AssetService) ingest(ctx context.Context, p assetIngest) (*model.Asset,
 
 	// 6. 取当前默认存储：本次写入、记录 storage_id、失败清理都用这一份，不会中途再取，
 	//    所以写入过程中管理员切换默认存储，也不会出现“文件在 A、记录指向 B”
-	h, err := s.stores.Default(ctx)
+	h, err := s.writeTarget(ctx)
 	if err != nil {
 		return nil, "", fmt.Errorf("获取默认存储失败: %w", err)
 	}
@@ -529,19 +576,21 @@ func (s *AssetService) ingest(ctx context.Context, p assetIngest) (*model.Asset,
 		name = "unnamed" + mimeExt(mime)
 	}
 	asset := &model.Asset{
-		UserID:     p.UserID,
-		Kind:       kind,
-		StorageID:  h.ID,
-		StorageKey: key,
-		MimeType:   mime,
-		ByteSize:   n,
-		Width:      meta.Width,
-		Height:     meta.Height,
-		DurationMs: meta.DurationMs,
-		Source:     p.Source,
-		TaskID:     p.TaskID,
-		FileName:   name,
-		Sha256:     sum,
+		UserID:                 p.UserID,
+		Kind:                   kind,
+		StorageID:              h.ID,
+		ExpectedStorageVersion: h.Version,
+		StorageKey:             key,
+		MimeType:               mime,
+		ByteSize:               n,
+		Width:                  meta.Width,
+		Height:                 meta.Height,
+		DurationMs:             meta.DurationMs,
+		Source:                 p.Source,
+		TaskID:                 p.TaskID,
+		GenerationOutputKey:    p.OutputKey,
+		FileName:               name,
+		Sha256:                 sum,
 	}
 	return s.storeIngestedAsset(ctx, h.Storage, f, asset, p.Stage)
 }
@@ -556,15 +605,16 @@ func (s *AssetService) storeIngestedAsset(ctx context.Context, store storage.Sto
 		}
 	}
 	key := asset.StorageKey
-	if err := store.Put(ctx, key, file, asset.ByteSize, asset.MimeType); err != nil {
-		s.cleanup(ctx, store, key)
+	if err := s.writeQuotaObject(ctx, asset, store, func(work context.Context) error {
+		return store.Put(work, key, file, asset.ByteSize, asset.MimeType)
+	}); err != nil {
 		return nil, "", fmt.Errorf("写入存储失败: %w", err)
 	}
 	if stage != nil {
 		return asset, "", nil
 	}
 	if err := s.repo.Create(ctx, asset); err != nil {
-		s.cleanup(ctx, store, key)
+		s.discardQuotaObject(ctx, store, asset.StorageID, key)
 		return nil, "", fmt.Errorf("保存素材记录失败: %w", err)
 	}
 	url := s.fileURL(key)
@@ -729,6 +779,9 @@ func (s *AssetService) lookupFile(ctx context.Context, key string) (*model.Asset
 		if errors.Is(err, repository.ErrNotFound) {
 			return nil, nil, errcode.ErrAssetNotFound
 		}
+		return nil, nil, err
+	}
+	if err := s.checkLifecycleVisibility(ctx, a.ID); err != nil {
 		return nil, nil, err
 	}
 	h, err := s.stores.Get(ctx, a.StorageID)

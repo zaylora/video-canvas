@@ -165,6 +165,21 @@ func (s *S3Storage) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// CheckPermanentDeletion 验证目标桶存在且删除不会仅留下版本删除标记。
+func (s *S3Storage) CheckPermanentDeletion(ctx context.Context) error {
+	if err := s.CheckBucket(ctx); err != nil {
+		return err
+	}
+	versioning, err := s.client.GetBucketVersioning(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("storage: 无法验证版本控制: %w", err)
+	}
+	if versioning.Status != "" {
+		return errors.New("storage: 无法确认版本化对象已永久删除")
+	}
+	return nil
+}
+
 // Copy 用服务端 CopyObject 在同一个桶里复制对象，OSS / COS / S3 / R2 都支持，内容不经过后端。
 // 单次 CopyObject 上限 5GB，超过时服务商会报错，调用方应退回读出再写入。
 func (s *S3Storage) Copy(ctx context.Context, srcKey, dstKey string) error {

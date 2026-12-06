@@ -37,14 +37,16 @@ func (s *AssetService) PrepareDramaVideo(ctx context.Context, userID uint64, pat
 		return nil, fmt.Errorf("计算成片哈希失败：%w", err)
 	}
 	// 2. 先上传到不可猜测的独立对象；不创建生成任务或资产库归属，来源沿用 upload。
-	h, err := s.stores.Default(ctx)
+	h, err := s.writeTarget(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("获取成片存储失败：%w", err)
 	}
 	key := fmt.Sprintf("u%d/%s/%s.mp4", userID, s.now().Format("200601"), newAssetUUID())
-	if err := h.Storage.Put(ctx, key, f, info.Size(), "video/mp4"); err != nil {
-		s.cleanup(ctx, h.Storage, key)
+	asset := &model.Asset{UserID: userID, Kind: "video", StorageID: h.ID, StorageKey: key, MimeType: "video/mp4", ByteSize: info.Size(), Width: meta.Width, Height: meta.Height, DurationMs: meta.DurationMs, Source: model.AssetSourceUpload, FileName: "成片.mp4", Sha256: hex.EncodeToString(hash.Sum(nil))}
+	if err := s.writeQuotaObject(ctx, asset, h.Storage, func(work context.Context) error {
+		return h.Storage.Put(work, key, f, info.Size(), "video/mp4")
+	}); err != nil {
 		return nil, fmt.Errorf("写入成片存储失败：%w", err)
 	}
-	return &model.Asset{UserID: userID, Kind: "video", StorageID: h.ID, StorageKey: key, MimeType: "video/mp4", ByteSize: info.Size(), Width: meta.Width, Height: meta.Height, DurationMs: meta.DurationMs, Source: model.AssetSourceUpload, FileName: "成片.mp4", Sha256: hex.EncodeToString(hash.Sum(nil))}, nil
+	return asset, nil
 }

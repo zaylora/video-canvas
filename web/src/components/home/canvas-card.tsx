@@ -7,16 +7,7 @@ import { Loader2, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 
 import type { CanvasListItemDto } from "@/api/canvas/type";
 import { CanvasCover } from "@/components/home/canvas-cover";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ProjectDeleteDialog } from "@/components/home/project-cleanup";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,12 +47,13 @@ const COVER_TRANSITION = {
   transitionTimingFunction: `cubic-bezier(${EASE_OUT.join(",")})`,
 };
 
-/** 卡片右上角的「⋯」：目前只有删除，删除不能撤销，所以要先确认 */
 function CardActions({
+  id,
   title,
   onDelete,
   onShare,
 }: {
+  id: string;
   title: string;
   onDelete: () => void;
   onShare?: () => void;
@@ -91,28 +83,14 @@ function CardActions({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除「{title}」？</AlertDialogTitle>
-            <AlertDialogDescription>
-              画布里的节点和连线会一起删除，删除后无法恢复。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                setConfirmOpen(false);
-                onDelete();
-              }}
-            >
-              删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ProjectDeleteDialog
+        open={confirmOpen}
+        setOpen={setConfirmOpen}
+        kind="canvas"
+        id={id}
+        title={title}
+        onDelete={onDelete}
+      />
     </>
   );
 }
@@ -196,6 +174,7 @@ export function CanvasCard({
       </Link>
       <div className={cn(variant === "panel" && "absolute inset-x-0 top-0")}>
         <CardActions
+          id={canvas.id}
           onShare={
             onTransferred &&
             (() =>

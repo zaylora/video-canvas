@@ -238,6 +238,28 @@ func (h *AssetHandler) CompleteUpload(c *gin.Context) {
 	response.OK(c, view)
 }
 
+// CancelUploadIntent 取消当前账号尚未完成的直传申请。
+func (h *AssetHandler) CancelUploadIntent(c *gin.Context) {
+	if id, ok := pathID(c); ok {
+		respondStorageQuota(c, nil, h.svc.CancelUploadIntent(c.Request.Context(), currentUserID(c), id))
+	}
+}
+
+// ProxyUploadIntent 通过服务器传输同一个已预留的上传意图。
+func (h *AssetHandler) ProxyUploadIntent(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok || !limitAssetUpload(c, h.svc.MaxUpload()) {
+		return
+	}
+	file, err := readAssetUpload(c)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	view, err := h.svc.ProxyUploadIntent(c.Request.Context(), currentUserID(c), id, file.Body)
+	respondStorageQuota(c, view, err)
+}
+
 // uploadReadErr 把读取 multipart 的错误翻译成业务错误：超过请求体上限是 413，其余是 400。
 func uploadReadErr(err error) error {
 	var mbe *http.MaxBytesError

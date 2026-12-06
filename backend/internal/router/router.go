@@ -12,10 +12,12 @@ import (
 
 // Handlers 汇总所有 handler，新增模块时在这里加字段并注册路由。
 type Handlers struct {
-	Health        *handler.HealthHandler
-	User          *handler.UserHandler
-	Me            *handler.MeHandler // 个人中心：资料、头像、改密码、统计、热力图、积分流水
-	CanvasProject *handler.CanvasProjectHandler
+	Health           *handler.HealthHandler
+	User             *handler.UserHandler
+	Me               *handler.MeHandler // 个人中心：资料、头像、改密码、统计、热力图、积分流水
+	StorageQuota     *handler.StorageQuotaHandler
+	StorageLifecycle *handler.StorageLifecycleHandler
+	CanvasProject    *handler.CanvasProjectHandler
 
 	ProjectCreditUsage *handler.ProjectCreditUsageHandler
 
@@ -152,6 +154,16 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		me.DELETE("/avatar", h.Me.DeleteAvatar)
 		me.PUT("/password", h.Me.ChangePassword)
 		me.GET("/stats", h.Me.Stats)
+		if h.StorageQuota == nil {
+			me.GET("/storage", h.Me.StorageUsage)
+		} else {
+			me.GET("/storage", h.StorageQuota.Me)
+			me.GET("/storage/assets", h.StorageQuota.PersonalInventory)
+			registerStorageQuota(auth, h.StorageQuota, h.AdminRole)
+		}
+		if h.StorageLifecycle != nil {
+			registerStorageLifecycle(me, auth, h.StorageLifecycle, h.AdminRole)
+		}
 		me.GET("/activity", h.Me.Activity) // ?tz=Asia/Shanghai&year=2026
 		me.GET("/period-summary", h.Me.PeriodSummary)
 		me.GET("/period-usage", h.Me.PeriodUsage)
@@ -170,6 +182,7 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 			canvas.PUT("/:id/collaboration/member/:member/library", collab.MemberLibrary)
 			canvas.POST("/:id/collaboration/library", collab.CopyToLibrary)
 			canvas.POST("/:id/collaboration/media/drafts/:draftId", collab.StageMediaDraft)
+			canvas.POST("/:id/collaboration/media/uploads", collab.UploadProjectMedia)
 			canvas.POST("/:id/collaboration/media/drafts/:draftId/attach", collab.AttachMediaDraft)
 			canvas.POST("/:id/collaboration/compose", collab.SubmitCompose)
 			canvas.GET("/:id/collaboration/compose/:jobId", collab.GetComposeJob)
@@ -271,10 +284,12 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		auth.POST("/assets", h.Asset.Upload)
 		auth.POST("/assets/upload-intents", h.Asset.CreateUploadIntent)          // 申请上传：直传凭证，或告知走后端中转
 		auth.POST("/assets/upload-intents/:id/complete", h.Asset.CompleteUpload) // 直传完成后登记素材
-		auth.GET("/assets/generated", h.AssetLibrary.ListGenerated)              // 生成历史；静态段优先于 /assets/:id
-		auth.DELETE("/assets/generated/:id", h.AssetLibrary.HideGenerated)       // 从生成历史删除：只隐藏，不删素材
-		auth.GET("/assets/official", h.Asset.ListOfficial)                       // 官方参考音色列表；静态段优先于 /assets/:id
-		auth.POST("/assets/audio-availability", h.Asset.AudioAvailability)       // 批量检查用户是否仍可读音色；每次最多 200 个 ID
+		auth.POST("/assets/upload-intents/:id/cancel", h.Asset.CancelUploadIntent)
+		auth.POST("/assets/upload-intents/:id/proxy", h.Asset.ProxyUploadIntent)
+		auth.GET("/assets/generated", h.AssetLibrary.ListGenerated)        // 生成历史；静态段优先于 /assets/:id
+		auth.DELETE("/assets/generated/:id", h.AssetLibrary.HideGenerated) // 从生成历史删除：只隐藏，不删素材
+		auth.GET("/assets/official", h.Asset.ListOfficial)                 // 官方参考音色列表；静态段优先于 /assets/:id
+		auth.POST("/assets/audio-availability", h.Asset.AudioAvailability) // 批量检查用户是否仍可读音色；每次最多 200 个 ID
 		auth.GET("/assets/:id/references", h.Asset.References)
 		auth.DELETE("/assets/:id", h.Asset.Delete)
 		auth.GET("/assets/:id", h.Asset.Get)
@@ -529,6 +544,9 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		storages.GET("", h.AdminStorage.List)
 		storages.GET("/presets", h.AdminStorage.Presets)
 		storages.GET("/options", h.AdminStorage.Options)
+		storages.GET("/overview", h.AdminStorage.Overview)
+		storages.POST("/switch/preview", superOnly, h.AdminStorage.PreviewSwitch)
+		storages.POST("/switch/confirm", superOnly, h.AdminStorage.ConfirmSwitch)
 		storages.POST("/test", superOnly, h.AdminStorage.Test)
 		storages.POST("", superOnly, h.AdminStorage.Create)
 		storages.PUT("/default", superOnly, h.AdminStorage.SetDefault)
@@ -536,6 +554,10 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		storages.PUT("/:id", superOnly, h.AdminStorage.Update)
 		storages.PUT("/:id/secret", superOnly, h.AdminStorage.ReplaceSecret)
 		storages.POST("/:id/check", superOnly, h.AdminStorage.Check)
+		storages.POST("/:id/health", superOnly, h.AdminStorage.CheckBucket)
+		storages.POST("/:id/retire", superOnly, h.AdminStorage.RetireBucket)
+		storages.PUT("/:id/alerts", superOnly, h.AdminStorage.SetBucketAlerts)
+		storages.PUT("/:id/budget", superOnly, h.AdminStorage.SetBucketBudget)
 		storages.GET("/:id/delete-check", superOnly, h.AdminStorage.DeleteCheck)
 		storages.DELETE("/:id", superOnly, h.AdminStorage.Delete)
 

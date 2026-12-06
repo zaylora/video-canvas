@@ -197,6 +197,7 @@ function projectCollaborationEdges(
 export type CanvasEditorProps = {
   canvas: CanvasDetailDto;
   graphAdapter: CanvasGraphAdapter;
+  uploadAsset?: typeof import("@/api/asset").uploadAsset;
   view?: { onLocalViewChange: () => void; isFollowing: () => boolean };
   /** 打开时本地草稿的对账结果：restored 是已用草稿恢复，conflict 是草稿基于的版本已过期 */
   recovery: Recovery | null;
@@ -276,6 +277,7 @@ export const CanvasEditor = memo(function CanvasEditor(
 const EditableCanvasEditor = memo(function EditableCanvasEditor({
   canvas,
   graphAdapter,
+  uploadAsset,
   view,
   recovery,
   onConflict,
@@ -903,6 +905,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     setNodes: setMenuNodes,
     setEdges,
     defaultModels,
+    uploadAsset,
   });
 
   const isPanning = activeTool === "pan";
@@ -968,6 +971,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     addNodeAt,
     origin: viewportCenter,
     openAssetPicker: openFillPicker,
+    uploadAsset,
   });
   /**
    * 文件拖进画布：拖进的是文件才接，内部拖拽（素材拖进提示词等）不管；

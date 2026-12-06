@@ -215,17 +215,17 @@ func (r *DramaRepository) UpdateProject(ctx context.Context, userID, id uint64, 
 
 // DeleteProject 软删同一用户的项目、画布与各集。角色数据内嵌在画布 payload 里，随画布一起软删，没有需要另行清理的角色卡。
 func (r *DramaRepository) DeleteProject(ctx context.Context, userID, id uint64) error {
-	if err := r.db.WithContext(ctx).Where("user_id = ? AND drama_id = ?", userID, id).Delete(&model.CanvasProject{}).Error; err != nil {
-		return err
-	}
-	if err := r.db.WithContext(ctx).Where("user_id = ? AND drama_id = ?", userID, id).Delete(&model.DramaEpisode{}).Error; err != nil {
-		return err
-	}
-	// 剧本结构、人物表、地点表没有软删，跟着项目一起清掉
-	if err := r.DeleteDramaScript(ctx, userID, id); err != nil {
-		return err
-	}
-	return r.db.WithContext(ctx).Where("user_id = ? AND id = ?", userID, id).Delete(&model.DramaProject{}).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		deletedAt := time.Now().UTC().Truncate(time.Microsecond)
+		project := tx.Model(&model.DramaProject{}).Where("user_id = ? AND id = ?", userID, id).UpdateColumn("deleted_at", deletedAt)
+		if project.Error != nil {
+			return project.Error
+		}
+		if project.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		return setDramaChildDeletion(tx, userID, id, nil, &deletedAt)
+	})
 }
 
 // Episodes 读取同用户同项目的集，集号升序。

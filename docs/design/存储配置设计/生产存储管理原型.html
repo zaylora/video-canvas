@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>生产存储管理 · 连镜</title>
+  <style>
+    :root {
+      color-scheme:light; --background:oklch(1 0 0); --foreground:oklch(.145 0 0);
+      --primary:oklch(.205 0 0); --primary-foreground:oklch(.985 0 0);
+      --muted:oklch(.97 0 0); --muted-foreground:oklch(.556 0 0); --border:oklch(.922 0 0);
+      --canvas-bg:oklch(.975 0 0); --sidebar:oklch(.985 0 0); --ring:oklch(.708 0 0);
+      --status-running:oklch(.58 .15 250); --status-success:oklch(.6 .15 155);
+      --status-warning:oklch(.7 .16 70); --destructive:oklch(.577 .245 27.325);
+      --ease:cubic-bezier(.2,0,0,1); --radius:.625rem;
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--foreground); background:var(--canvas-bg); font:14px/1.6 "Geist Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    h1,h2,h3,p { margin:0; } h1 { font-size:29px; font-weight:650; letter-spacing:-.035em; } h2 { font-size:17px; } h3 { font-size:14px; }
+    button,input,select { font:inherit; color:inherit; } button,select { cursor:pointer; }
+    button { display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:6px 12px; border:1px solid var(--border); border-radius:8px; background:var(--background); white-space:nowrap; transition:background 120ms var(--ease), transform 120ms var(--ease); }
+    button:hover:not(:disabled) { background:var(--muted); } button:active:not(:disabled) { transform:scale(.96); }
+    button:disabled { opacity:.45; cursor:not-allowed; } button.primary { background:var(--primary); color:var(--primary-foreground); border-color:transparent; }
+    button.primary:hover:not(:disabled) { background:color-mix(in oklch,var(--primary),var(--background) 16%); }
+    button.danger { color:var(--destructive); } button.link { border-color:transparent; background:transparent; padding-inline:6px; text-decoration:underline; text-underline-offset:3px; }
+    :focus-visible { outline:2px solid var(--ring); outline-offset:2px; } strong,output,.number { font-variant-numeric:tabular-nums; }
+    input:not([type=checkbox]),select { width:100%; min-height:36px; padding:6px 9px; background:var(--background); border:1px solid var(--border); border-radius:8px; }
+    input[type=checkbox] { accent-color:var(--primary); } label { display:grid; gap:4px; } label.check { display:flex; align-items:center; gap:8px; }
+    .workspace { display:grid; grid-template-columns:216px minmax(0,1fr); min-height:100vh; }
+    aside { background:var(--sidebar); padding:24px 14px; border-right:1px solid var(--border); }
+    .brand { display:flex; align-items:center; gap:10px; padding:0 8px 24px; font-size:18px; font-weight:650; }
+    .mark { display:grid; place-items:center; width:32px; height:32px; border-radius:9px; background:var(--primary); color:var(--primary-foreground); font-size:15px; }
+    nav { display:grid; gap:4px; } nav button { justify-content:flex-start; border-color:transparent; background:transparent; }
+    nav button[aria-current=page] { background:var(--muted); border-color:var(--border); font-weight:650; }
+    .nav-label { padding:14px 12px 3px; color:var(--muted-foreground); font-size:12px; }
+    .topbar { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px clamp(16px,3vw,38px); min-height:61px; background:var(--background); border-bottom:1px solid var(--border); }
+    .topbar select,.toolbar select,.toolbar input { width:auto; max-width:100%; } .topbar label { display:flex; align-items:center; gap:8px; }
+    .row,.toolbar,.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .between { justify-content:space-between; }
+    .page { max-width:1260px; margin:auto; padding:26px clamp(16px,3vw,38px) 44px; display:grid; gap:16px; }
+    .heading { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; padding:4px 0 3px; }
+    .small,.muted,small { color:var(--muted-foreground); } .small,small { font-size:12px; } .stack { display:grid; gap:11px; }
+    .cards,.columns,.fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; } .cards { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .panel { background:var(--background); border:1px solid var(--border); border-radius:var(--radius); padding:15px 17px; min-width:0; }
+    .panel.flush { padding:0; overflow:hidden; } .panel-heading { padding:13px 16px; border-bottom:1px solid var(--border); }
+    .metric { display:block; margin:3px 0; font-size:24px; letter-spacing:-.035em; line-height:1.25; }
+    .badge { display:inline-flex; align-items:center; gap:5px; border-radius:99px; padding:2px 8px; border:1px solid var(--border); white-space:nowrap; font-size:12px; }
+    .badge::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--ring); }
+    .badge.good::before { background:var(--status-success); } .badge.warn::before { background:var(--status-warning); }
+    .badge.bad::before { background:var(--destructive); } .badge.info::before { background:var(--status-running); }
+    .notice { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 15px; border:1px solid var(--border); border-radius:var(--radius); background:var(--sidebar); }
+    .notice.warn { border-left:3px solid var(--status-warning); } .notice.bad { border-left:3px solid var(--destructive); }
+    .notice.info { border-left:3px solid var(--status-running); }
+    .table-scroll { overflow-x:auto; } table { border-collapse:collapse; width:100%; text-align:left; white-space:nowrap; }
+    th { color:var(--muted-foreground); font-size:12px; font-weight:550; background:var(--sidebar); }
+    th,td { padding:9px 14px; border-bottom:1px solid var(--border); } tr:last-child td { border-bottom:0; }
+    td .small { display:block; } td:last-child,th:last-child { text-align:right; } td .actions { justify-content:flex-end; }
+    .empty { text-align:center; padding:26px 16px; color:var(--muted-foreground); }
+    .meter { height:9px; display:flex; overflow:hidden; border-radius:20px; background:var(--muted); }
+    .meter b { background:var(--primary); } .meter i { background:var(--status-running); }
+    .bar-track { height:6px; background:var(--muted); border-radius:5px; overflow:hidden; } .bar-track b { display:block; height:100%; background:var(--primary); border-radius:5px; }
+    .divider { border-top:1px solid var(--border); padding-top:9px; }
+    dialog { color:inherit; background:var(--background); width:min(560px,calc(100vw - 28px)); max-height:calc(100dvh - 32px); border:1px solid var(--border); border-radius:14px; padding:0; }
+    dialog[open] { animation:enter 240ms var(--ease); } dialog::backdrop { background:oklch(.145 0 0 / .42); }
+    @keyframes enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+    .dialog-head,.dialog-body,.dialog-foot { padding:14px 18px; } .dialog-head { border-bottom:1px solid var(--border); }
+    .dialog-foot { border-top:1px solid var(--border); justify-content:flex-end; } .dialog-body { display:grid; gap:12px; }
+    #feedback { min-height:0; } #feedback:empty { display:none; } .field-error { color:var(--destructive); } .field-error:empty { display:none; }
+    @media(max-width:920px) { .workspace { grid-template-columns:172px minmax(0,1fr); } .cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media(max-width:680px) { .workspace { display:block; } aside { padding:12px; border-right:0; border-bottom:1px solid var(--border); } .brand { padding:0 0 8px; } nav { display:flex; overflow:auto; } .nav-label { display:none; } .topbar { flex-wrap:wrap; } .columns,.fields { grid-template-columns:1fr; } .page { padding-top:16px; } }
+    @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
+  </style>
+</head>
+<body>
+  <div class="workspace">
+    <aside>
+      <div class="brand"><span class="mark" aria-hidden="true">镜</span>连镜</div>
+      <nav id="navigation" aria-label="页面导航"></nav>
+    </aside>
+    <div>
+      <header class="topbar">
+        <div><strong>生产存储管理原型</strong> <span class="small">演示时间 <time id="demo-date"></time></span></div>
+        <div class="row">
+          <label class="small">演示身份 <select id="role"><option value="root">超级管理员</option><option value="staff">管理员</option><option value="user">普通用户</option></select></label>
+          <button data-action="advance">推进 1 天</button><button data-action="reset">重置演示</button>
+        </div>
+      </header>
+      <main id="page" class="page"></main>
+    </div>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <script>
+    const page = document.getElementById('page');
+    const nav = document.getElementById('navigation');
+    const dialog = document.getElementById('dialog');
+    const roleInput = document.getElementById('role');
+    const titles = { overview:'概览', buckets:'存储桶', policy:'配额策略', users:'用户管理', recycle:'回收与审计', profile:'个人中心 · 存储用量' };
+    const seed = () => ({
+      day:0, role:'root', view:'overview', defaultBucket:'oss', profile:'owner', policyVersion:1, runningCleanup:false,
+      rules:{ base:10, pro:25, team:50, retention:14, trash:7, warning:80, applyOld:false },
+      history:[], draft:null, scheduled:null, bucketFilter:'all', userFilter:'all', userSort:'usage', profileFilter:'all',
+      bucketProvider:'all', bucketHealth:'all', bucketRegion:'all', assetType:'all', assetSource:'all', assetSort:'size',
+      growthAlert:25,
+      recycleView:'preview', recyclePreview:null, feedback:null, audit:[], lastSettled:null, nextId:1,
+      buckets:[
+        { id:'oss', name:'华东生产', provider:'阿里云 OSS', region:'杭州', base:244, baseCount:672, status:'正常', direct:true, processing:true, checked:0, lastWrite:0, pending:2, deps:[], lastGood:true },
+        { id:'cos', name:'历史短剧', provider:'腾讯云 COS', region:'上海', base:82, baseCount:211, status:'读取异常', direct:true, processing:true, checked:0, lastWrite:null, pending:0, deps:['用户头像','短剧预设'], fail:true },
+        { id:'local', name:'内置磁盘', provider:'本地存储', region:'应用服务器', base:18, baseCount:115, status:'检测过期', direct:false, processing:false, checked:-5, lastWrite:null, pending:0, deps:['Agent 技能','清理待办'], builtin:true },
+        { id:'r2', name:'备用媒体桶', provider:'Cloudflare R2', region:'自动', base:0, status:'未检测', direct:true, processing:false, checked:null, lastWrite:null, pending:0, deps:[] },
+      ],
+      users:[
+        { id:'owner', name:'林遥', plan:'base', base:6.2, override:null, extra:2, expires:2, reconciled:false },
+        { id:'member', name:'周序', plan:'pro', base:13.4, override:20, extra:0, expires:null, reconciled:false },
+        { id:'viewer', name:'陈禾', plan:'base', base:9.6, override:null, extra:0, expires:null, reconciled:false },
+      ],
+      tasks:[{ id:'running', label:'镜头生成 · 在途', status:'reserved', bucket:'oss', shares:[{ user:'owner', size:1 }] }],
+      assets:[
+        { id:'trial', user:'owner', bucket:'oss', name:'镜头 03 · 试生成', type:'视频', size:1.5, age:16, refs:[], status:'active', temporary:true },
+        { id:'history', user:'owner', bucket:'cos', name:'镜头 02 · 备选版本', type:'视频', size:1.1, age:21, refs:['《浮光》第二集 · 镜头 02 历史版本'], status:'active', temporary:true },
+        { id:'source', user:'owner', bucket:'oss', name:'角色参考图 · 原件', type:'图片', size:.2, age:31, refs:['《浮光》角色节点'], status:'active', temporary:false },
+        { id:'trash', user:'owner', bucket:'oss', name:'废弃镜头预览', type:'视频', size:.4, age:20, refs:[], status:'trash', purgeAt:1, temporary:true },
+        { id:'failed', user:'owner', bucket:'cos', name:'重复成片测试', type:'视频', size:.3, age:28, refs:[], status:'failed', purgeAt:0, temporary:true },
+        { id:'unknown', user:'member', bucket:'cos', name:'旧草稿导入素材', type:'视频', size:.6, age:25, refs:[], status:'active', temporary:true, unknown:true },
+        { id:'future', user:'member', bucket:'oss', name:'风格测试图', type:'图片', size:.1, age:12, refs:[], status:'active', temporary:true },
+      ],
+    });
+    let state = seed();
+    let opener = null;
+    let onModalSubmit = null;
+    const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits:2 });
+    const gib = (value) => `${number.format(value)} GiB`;
+    const sum = (items, select) => Math.round(items.reduce((total,item) => total + select(item),0)*1000)/1000;
+    const rounded = (value) => Math.round(value*1000)/1000;
+    const esc = (value) => String(value ?? '').replace(/[&<>"']/g,(char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+    const date = (day = state.day) => new Date(Date.UTC(2026,11,3+day)).toISOString().slice(0,10);
+    const userOf = (id) => state.users.find((user) => user.id === id);
+    const bucketOf = (id) => state.buckets.find((bucket) => bucket.id === id);
+    const liveAsset = (asset) => asset.status !== 'deleted';
+    const assetsOf = (user) => state.assets.filter((asset) => asset.user === user && liveAsset(asset));
+    const bucketAssets = (bucket) => state.assets.filter((asset) => asset.bucket === bucket.id && liveAsset(asset));
+    const bucketSize = (bucket) => bucket.base + sum(bucketAssets(bucket),(asset) => asset.size);
+    const bucketCount = (bucket) => (bucket.baseCount ?? 0) + bucketAssets(bucket).length;
+    const bucketPending = (bucket) => bucket.pending + state.tasks.filter((task) => task.bucket === bucket.id && task.status === 'reserved').length;
+    const bucketRole = (bucket) => bucket.id === state.defaultBucket ? '默认写入' : bucket.retired ? '待退役' : bucketSize(bucket) ? '历史读取' : '备用';
+    const bucketStatus = (bucket) => bucket.checked === null ? '未检测' : state.day - bucket.checked > 3 ? '检测过期' : bucket.status;
+    const newId = (prefix) => `${prefix}-${state.nextId++}`;
+
+    function usage(user, rules = state.rules) {
+      const held = state.tasks.filter((task) => task.status === 'reserved').flatMap((task) => task.shares).filter((share) => share.user === user.id);
+      const extra = user.expires !== null && user.expires > state.day ? user.extra : 0;
+      const limit = rounded((user.override ?? rules[user.plan]) + extra);
+      const used = rounded(user.base + sum(assetsOf(user.id),(asset) => asset.size));
+      const reserved = sum(held,(share) => share.size);
+      return { limit, used, reserved, extra, available:Math.max(0,rounded(limit-used-reserved)), over:rounded(used+reserved)>limit };
+    }
+
+    function audit(action, text) {
+      const who = { root:'超级管理员', staff:'管理员', user:userOf(state.profile).name }[state.role];
+      state.audit.unshift({ day:state.day, who, action, text });
+    }
+
+    function badge(text, tone = '') { return `<span class="badge ${tone}">${esc(text)}</span>`; }
+    function button(text, action, value = '', options = {}) {
+      const data = value ? ` data-id="${esc(value)}"` : '';
+      const reason = options.reason ? ` title="${esc(options.reason)}"` : '';
+      return `<button type="button" class="${options.kind ?? ''}" data-action="${action}"${data}${reason}${options.disabled ? ' disabled' : ''}>${esc(text)}</button>`;
+    }
+    function heading(title, subtitle, actions = '') { return `<header class="heading"><div><h1 tabindex="-1">${title}</h1><p class="muted">${subtitle}</p></div><div class="actions">${actions}</div></header>`; }
+    function metric(label, value, note = '') { return `<div class="panel"><span class="muted">${label}</span><strong class="metric">${value}</strong><small>${note}</small></div>`; }
+    function table(headings, rows, empty = '暂无记录') {
+      return rows.length ? `<div class="table-scroll"><table><thead><tr>${headings.map((title) => `<th scope="col">${title}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : `<p class="empty">${empty}</p>`;
+    }
+    function cells(...values) { return `<tr>${values.map((value) => `<td>${value}</td>`).join('')}</tr>`; }
+    function opt(value, text, current) { return `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(text)}</option>`; }
+    function selectFilter(id, label, field, options) {
+      return `<label class="row">${label} <select id="${id}" data-filter="${field}">${options.map(([value,text]) => opt(value,text,state[field])).join('')}</select></label>`;
+    }
+    function setNotice(text, tone = 'info') { state.feedback = {text,tone}; }
+    function writeAllowed() { return state.role === 'root'; }
+    function userWriteAllowed() { return state.role !== 'user'; }
+    function navTo(view) {
+      state.view = state.role === 'user' ? 'profile' : view;
+      state.feedback = null;
+      render();
+    }
+
+    function overview() {
+      const main = bucketOf(state.defaultBucket);
+      const abnormal = state.buckets.filter((bucket) => bucketStatus(bucket).includes('异常'));
+      const active = state.tasks.filter((task) => task.status === 'reserved');
+      const queued = state.assets.filter((asset) => ['trash','failed'].includes(asset.status));
+      const saved = state.assets.filter((asset) => asset.status === 'deleted');
+      const netGrowth = rounded(18.2+sum(state.assets.filter((asset) => asset.fromDemo),(asset) => asset.size)-sum(saved,(asset) => asset.size));
+      const checkedMax = Math.max(1,...state.buckets.map(bucketSize));
+      return `${heading('存储概览','系统设置 / 存储管理',button('管理存储桶','nav','buckets',{kind:'primary'}))}
+        <div class="cards">${metric('业务素材',gib(sum(state.buckets,bucketSize)),'仅统计登记对象')}${metric('当前默认写入',esc(main.name),esc(main.provider+' · '+main.region))}${metric('近 7 天净增长',gib(netGrowth),`释放 ${gib(sum(saved,(asset) => asset.size))} · 演示窗口`)}${metric('在途预留',gib(sum(active.flatMap((task) => task.shares),(share) => share.size)),`${active.length} 项任务`)}</div>
+        ${abnormal.map((bucket) => `<div class="notice bad"><div><strong>${esc(bucket.name)}读取异常</strong><p class="small">历史项目可能受影响。查看分项检查结果。</p></div>${button('查看桶详情','bucket-detail',bucket.id)}</div>`).join('')}
+        <div class="columns">
+          <section class="panel stack"><h2>各桶业务容量</h2>${state.buckets.map((bucket) => `<div class="stack"><div class="row between"><span>${esc(bucket.name)}</span><strong>${gib(bucketSize(bucket))}</strong></div><div class="bar-track"><b style="width:${bucketSize(bucket)/checkedMax*100}%"></b></div></div>`).join('')}<p class="small">登记时间 ${date()} · 云端计量未接入</p></section>
+          <section class="panel stack"><h2>运营观察</h2><div class="row between"><span>视频公网下行 · 7 天</span><strong>126 GiB</strong></div><div class="row between"><span>Worker 取件 · 7 天</span><strong>38 GiB</strong></div><div class="row between"><span>净增长阈值 · ${gib(state.growthAlert)}</span><div class="actions">${badge(netGrowth >= state.growthAlert ? '已达阈值' : '正常',netGrowth >= state.growthAlert ? 'warn' : 'good')}${button('设置','growth-alert','',{disabled:!writeAllowed()})}</div></div><div class="row between"><span>预算告警</span>${badge('云账单待接入')}</div><div class="row between"><span>待回收 ${queued.length} 个对象</span>${button('查看执行队列','open-queue')}</div><p class="small">流量为场景样例，业务容量和在途量随操作更新。</p></section>
+        </div>`;
+    }
+
+    function buckets() {
+      const matches = (value, filter) => filter === 'all' || value === filter;
+      const options = (values) => [['all','全部'], ...[...new Set(values)].map((value) => [value,value])];
+      const filtered = state.buckets.filter((bucket) => matches(bucketRole(bucket),state.bucketFilter) && matches(bucket.provider,state.bucketProvider) && matches(bucket.region,state.bucketRegion) && matches(bucketStatus(bucket),state.bucketHealth));
+      const rows = filtered.map((bucket) => {
+        const status = bucketStatus(bucket);
+        const tone = { '正常':'good', '读取异常':'bad', '检测过期':'warn' }[status] ?? '';
+        return cells(`<strong>${esc(bucket.name)}</strong><span class="small">${esc(bucket.provider)} · ${esc(bucket.region)}</span>`,badge(bucketRole(bucket),bucket.id === state.defaultBucket ? 'info' : ''),`${gib(bucketSize(bucket))}<span class="small">${bucketCount(bucket)} 件</span>`,`${badge(status,tone)}<span class="small">${bucket.checked === null ? '暂无检测' : date(bucket.checked)}</span>`,bucket.lastWrite === null ? '暂无记录' : date(bucket.lastWrite),`<div class="actions">${button('详情','bucket-detail',bucket.id)}${button('检测','probe',bucket.id,{disabled:!writeAllowed()})}</div>`);
+      });
+      return `${heading('存储桶','新文件写入全站默认桶，已有文件按所在桶读取。',button('新建存储','bucket-new','',{kind:'primary',disabled:!writeAllowed()}))}
+        <div class="toolbar">${selectFilter('bucket-filter','用途','bucketFilter',options(['默认写入','历史读取','备用','待退役']))}${selectFilter('bucket-provider','厂商','bucketProvider',options(state.buckets.map((bucket) => bucket.provider)))}${selectFilter('bucket-region','地域','bucketRegion',options(state.buckets.map((bucket) => bucket.region)))}${selectFilter('bucket-health','状态','bucketHealth',options(state.buckets.map(bucketStatus).concat(state.bucketHealth === 'all' ? [] : [state.bucketHealth])))}<span class="small">业务容量更新于 ${date()}</span></div>
+        <section class="panel flush">${table(['存储 / 地域','用途','业务容量','连通检查','最近写入','操作'],rows)}</section>`;
+    }
+
+    function userRows() {
+      const users = state.users.filter((user) => state.userFilter === 'all' || (state.userFilter === 'over' ? usage(user).over : usage(user).extra > 0));
+      users.sort((left,right) => state.userSort === 'expiry' ? (left.expires ?? 9999)-(right.expires ?? 9999) : usage(right).used-usage(left).used);
+      return users.map((user) => {
+        const data = usage(user);
+        const source = user.override === null ? { base:'全站默认', pro:'专业套餐', team:'团队套餐' }[user.plan] : '单用户覆盖';
+        return cells(`<strong>${esc(user.name)}</strong><span class="small">${source}${data.extra ? ' + 临时扩容' : ''}</span>`,gib(data.used),gib(data.reserved),gib(data.limit),data.over ? badge('超额','bad') : badge('可新增','good'),`<div class="actions">${button('存储详情','user-detail',user.id)}${button('查看个人端','personal',user.id)}</div>`);
+      });
+    }
+
+    function users() {
+      return `${heading('用户管理','用户 / 存储用量',button('管理配额策略','nav','policy'))}
+        <div class="toolbar"><label class="row">状态 <select id="user-filter">${[['all','全部'],['over','已超额'],['extra','有临时扩容']].map(([key,label]) => opt(key,label,state.userFilter)).join('')}</select></label><label class="row">排序 <select id="user-sort">${opt('usage','占用从高到低',state.userSort)}${opt('expiry','扩容到期从近到远',state.userSort)}</select></label></div>
+        <section class="panel flush">${table(['用户 / 额度来源','已用','预留','有效配额','状态','操作'],userRows(),'没有符合筛选条件的用户')}</section>`;
+    }
+
+    function policy() {
+      const current = state.rules;
+      return `${heading('配额策略',`当前版本 v${state.policyVersion} · 用户覆盖优先，其次套餐或全站默认，最后叠加有效临时扩容。`,button(state.draft ? '编辑草稿' : '新建草稿','policy-draft','',{kind:'primary',disabled:!writeAllowed()}))}
+        ${state.role === 'staff' ? '<div class="notice info">全站策略由超级管理员发布。管理员可在用户管理中调整套餐、额度和临时扩容。</div>' : ''}
+        <div class="cards">${metric('全站默认',gib(current.base),'无套餐或单用户覆盖时继承')}${metric('专业套餐',gib(current.pro),'按账号分配')}${metric('团队套餐',gib(current.team),'按账号分配')}${metric('容量提醒',`${current.warning}%`,'已用与在途之和')}</div>
+        <div class="columns"><section class="panel stack"><h2>保留期</h2><div class="row between"><span>临时生成产物</span><strong>${current.retention} 天</strong></div><div class="row between"><span>回收站</span><strong>${current.trash} 天</strong></div><p class="small">应用到存量时另行预演。项目引用素材受保护。</p></section>
+          <section class="panel stack"><h2>发布状态</h2>${state.draft ? `<div class="row between"><span>待发布草稿 · 默认 ${gib(state.draft.base)}</span>${button('影响预览','policy-preview','',{disabled:!writeAllowed()})}</div>` : '<p class="muted">暂无待发布草稿</p>'}
+          ${state.scheduled ? `<div class="row between"><span>计划于 ${date(state.scheduled.day)} 生效</span>${button('取消定时','policy-cancel','',{disabled:!writeAllowed()})}</div>` : ''}</section></div>
+        <section class="panel flush"><div class="panel-heading"><h2>历史版本</h2></div>${table(['版本','全站默认','操作'],state.history.map((item) => cells(`v${item.version}`,gib(item.rules.base),button('以此生成草稿','policy-restore',String(item.version),{disabled:!writeAllowed()}))),'发布新版本后可查看旧策略')}</section>`;
+    }
+
+    function retentionOf(asset) { return asset.retention ?? state.rules.retention; }
+
+    function scan() {
+      return state.assets.filter((asset) => asset.status === 'active').map((asset) => {
+        if (!asset.temporary || asset.kept) return { asset, reason:'上传原件或已保留' };
+        if (asset.unknown) return { asset, reason:'旧数据引用待核对' };
+        if (asset.refs.length) return { asset, reason:asset.refs[0] };
+        if (asset.age + state.day < retentionOf(asset)) return { asset, reason:'保留期未到' };
+        return { asset, reason:'' };
+      });
+    }
+
+    function statusOf(asset) { return {active:'在用',trash:'回收站',failed:'删除待重试',deleted:'已释放'}[asset.status]; }
+    function personalAssetStatus(asset) {
+      if (asset.status !== 'active') return badge(statusOf(asset),asset.status === 'failed' ? 'bad' : '');
+      if (asset.kept) return badge('已保留');
+      if (asset.unknown) return badge('引用待核对','warn');
+      if (asset.refs.length) return badge('项目引用保护');
+      if (!asset.temporary) return badge('上传原件');
+      if (asset.notified) return badge('已通知 · 待回收','warn');
+      const due = retentionOf(asset)-asset.age;
+      return due <= state.day ? badge('已到期 · 待评估','warn') : `预计 ${date(due)} 到期`;
+    }
+    function assetSourceOf(asset) { return asset.source ?? (asset.temporary ? 'generated' : 'upload'); }
+    function trashActions(asset) {
+      if (asset.status === 'trash') return `<div class="actions">${button('恢复','asset-restore',asset.id)}${button('清空','asset-confirm',asset.id,{kind:'danger'})}</div>`;
+      if (asset.status === 'failed') return button('重试删除','asset-retry',asset.id);
+      return '—';
+    }
+
+    function recycle() {
+      const trash = state.assets.filter((asset) => asset.status !== 'active');
+      let content = '';
+      if (state.recycleView === 'preview') {
+        const preview = state.recyclePreview;
+        const eligible = preview?.filter((item) => !item.reason) ?? [];
+        content = `<section class="panel flush"><div class="panel-heading row between"><div><h2>清理预演</h2><small>${preview ? `可入回收站 ${eligible.length} 项 · 预计 ${gib(sum(eligible,(item) => item.asset.size))}` : '扫描会输出候选、引用和保护原因。'}</small></div><div class="actions">${button('开始预演','recycle-scan')}${button('确认批次','recycle-confirm','',{kind:'primary',disabled:!eligible.length || !writeAllowed()})}</div></div>
+          ${table(['素材','归属','容量','预演结果','原因'],(preview ?? []).map(({asset,reason}) => cells(esc(asset.name),esc(userOf(asset.user).name),gib(asset.size),badge(reason ? '保留' : '可回收',reason ? 'warn' : 'good'),esc(reason || '到期且无引用'))),'运行预演后查看候选')}</section>`;
+      } else if (state.recycleView === 'queue') {
+        content = `<section class="panel flush"><div class="panel-heading row between"><div><h2>执行队列</h2><small>${state.runningCleanup ? '自动清理已开启' : '自动清理已暂停'}</small></div><div class="actions">${button(state.runningCleanup ? '暂停自动清理' : '启用自动清理','recycle-toggle','',{disabled:!writeAllowed()})}${button('执行到期清理','recycle-run','',{disabled:!state.runningCleanup || !writeAllowed()})}</div></div>
+          ${table(['素材','归属','容量','状态','操作'],trash.map((asset) => cells(esc(asset.name),esc(userOf(asset.user).name),gib(asset.size),`${badge(statusOf(asset),asset.status === 'failed' ? 'bad' : asset.status === 'deleted' ? 'good' : 'warn')}${asset.status === 'trash' ? `<span class="small">${date(asset.purgeAt)} 可自动清空</span>` : ''}`,writeAllowed() ? trashActions(asset) : '—')))}</section>`;
+      } else {
+        content = `<section class="panel flush"><div class="panel-heading"><h2>操作记录</h2></div>${table(['时间','操作者','操作','结果'],state.audit.map((item) => cells(date(item.day),esc(item.who),esc(item.action),esc(item.text))),'执行策略、换桶、对账或清理操作后查看记录')}</section>`;
+      }
+      return `${heading('回收与审计','对象确认删除后，用户用量与桶业务容量同步更新。')}
+        <div class="toolbar" aria-label="回收页视图">${[['preview','清理预演'],['queue','执行队列'],['audit','操作审计']].map(([key,label]) => button(label,'recycle-view',key,{kind:state.recycleView === key ? 'primary' : ''})).join('')}</div>${content}`;
+    }
+
+    function profile() {
+      const user = userOf(state.profile);
+      const data = usage(user);
+      const share = (value) => Math.max(0,Math.min(100,value));
+      const usedPct = share(data.used/data.limit*100);
+      const reservedPct = Math.min(100-usedPct,share(data.reserved/data.limit*100));
+      const recyclable = sum(assetsOf(user.id).filter((asset) => ['trash','failed'].includes(asset.status)),(asset) => asset.size);
+      const pool = assetsOf(user.id).filter((asset) => {
+        const matchesTab = state.profileFilter === 'all' || (state.profileFilter === 'trash' ? asset.status !== 'active' : asset.status === 'active' && asset.temporary);
+        return matchesTab && (state.assetType === 'all' || asset.type === state.assetType) && (state.assetSource === 'all' || assetSourceOf(asset) === state.assetSource);
+      });
+      pool.sort((left,right) => state.assetSort === 'newest' ? left.age-right.age : right.size-left.size);
+      const tasks = state.tasks.filter((task) => task.status === 'reserved' && task.shares.some((item) => item.user === user.id));
+      const warning = data.over || data.used+data.reserved >= data.limit*state.rules.warning/100;
+      return `${heading('存储用量',`个人中心 / ${esc(user.name)} · 更新于 ${date()}`,`${button('模拟上传 2 GiB','attempt','upload')}${button('模拟跨账号复制','attempt','copy')}${button('模拟协作生成','attempt','collab',{kind:'primary'})}`)}
+        ${warning ? `<div class="notice ${data.over ? 'bad' : 'warn'}"><div><strong>${data.over ? '空间已超额' : '空间接近上限'}</strong><p class="small">可继续查看和下载已有素材。清理后可继续新增。</p></div>${button('查看回收站','profile-filter','trash')}</div>` : ''}
+        <div class="cards">${metric('有效配额',gib(data.limit),data.extra ? `含 ${gib(data.extra)} 临时扩容 · ${date(user.expires)} 到期` : '按当前策略计算')}${metric('已使用',gib(data.used),'计入回收站对象')}${metric('任务预留',gib(data.reserved),'完成后按实际大小结算')}${metric('可新增',gib(data.available),`回收站待释放 ${gib(recyclable)}`)}</div>
+        <section class="panel stack"><div class="row between"><h2>容量明细</h2><span class="small">深色为已用，蓝色为预留</span></div><div class="meter" role="meter" aria-label="额度使用比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(usedPct+reservedPct)}"><b style="width:${usedPct}%"></b><i style="width:${reservedPct}%"></i></div>${tasks.map((task) => `<div class="row between divider"><span>${esc(task.label)} · ${gib(task.shares.find((item) => item.user === user.id).size)}</span><div class="actions">${button('模拟完成','task-complete',task.id)}${button('模拟取消','task-cancel',task.id)}</div></div>`).join('')}</section>
+        <section class="panel flush"><div class="panel-heading row between"><h2>我的素材</h2><div class="actions">${[['all','全部'],['temporary','临时产物'],['trash','回收站']].map(([key,label]) => button(label,'profile-filter',key,{kind:state.profileFilter === key ? 'primary' : ''})).join('')}</div></div><div class="toolbar panel-heading">${selectFilter('asset-type','类型','assetType',[['all','全部'],['视频','视频'],['图片','图片'],['音频','音频']])}${selectFilter('asset-source','来源','assetSource',[['all','全部'],['generated','生成'],['upload','上传'],['copy','共享副本']])}${selectFilter('asset-sort','排序','assetSort',[['size','最大优先'],['newest','最新优先']])}</div>
+          ${table(['素材','容量','状态或到期','操作'],pool.map((asset) => cells(`${esc(asset.name)}<span class="small">${esc(asset.type)}</span>`,gib(asset.size),personalAssetStatus(asset),`<div class="actions">${button('详情','asset-detail',asset.id)}${asset.status === 'active' ? `${button('移入回收站','asset-move',asset.id)}${asset.temporary ? button(asset.kept ? '取消保留' : '保留','asset-keep',asset.id) : ''}` : trashActions(asset)}</div>`)))}</section>`;
+    }
+
+    const views = { overview,buckets,policy,users,recycle,profile };
+    function render() {
+      roleInput.value = state.role;
+      document.getElementById('demo-date').textContent = date();
+      nav.innerHTML = (state.role === 'user' ? ['profile'] : ['overview','buckets','policy','recycle','users','profile']).map((view) => {
+        const label = { overview:'<div class="nav-label">存储管理</div>', users:'<div class="nav-label">用户</div>' }[view] ?? '';
+        return `${label}<button type="button" data-action="nav" data-id="${view}"${state.view === view ? ' aria-current="page"' : ''}>${titles[view]}</button>`;
+      }).join('');
+      const feedback = state.feedback;
+      page.innerHTML = views[state.view]() + `<div id="feedback" role="status" aria-live="polite">${feedback ? `<div class="notice ${feedback.tone}">${esc(feedback.text)}</div>` : ''}</div>`;
+    }
+
+    function openModal(title, content, submitText = '', onSubmit = null, disabled = false) {
+      if (!dialog.open) opener = document.activeElement;
+      onModalSubmit = onSubmit;
+      dialog.innerHTML = `<form id="dialog-form"><header class="dialog-head row between"><h2 id="dialog-title">${esc(title)}</h2>${button('关闭','close')}</header><div class="dialog-body">${content}<p class="field-error" role="alert"></p></div><div class="dialog-foot actions">${button(submitText ? '取消' : '返回','close')}${submitText ? `<button class="primary" type="submit"${disabled ? ' disabled' : ''}>${esc(submitText)}</button>` : ''}</div></form>`;
+      if (!dialog.open) dialog.showModal();
+      dialog.querySelector('input, select, button').focus();
+    }
+
+    function closeModal() {
+      if (dialog.open) dialog.close();
+    }
+
+    function publish(rules) {
+      const {applyOld,...settings} = rules;
+      const previous = state.rules;
+      state.history.unshift({ version:state.policyVersion,rules:structuredClone(previous) });
+      state.policyVersion++;
+      for (const asset of state.assets) {
+        if (!asset.temporary || asset.status !== 'active') continue;
+        if (applyOld) {
+          asset.retention = settings.retention;
+          asset.notified = false;
+        } else asset.retention ??= previous.retention;
+      }
+      state.rules = settings;
+      state.recyclePreview = null;
+      audit('策略发布',`v${state.policyVersion} · 默认 ${gib(settings.base)}`);
+    }
+
+    function policyDraft() {
+      const draft = state.draft ?? state.rules;
+      const entry = (name,label,min,max) => `<label>${label}<input name="${name}" type="number" min="${min}" max="${max}" step="1" value="${draft[name]}" required></label>`;
+      openModal('编辑配额策略草稿',`<div class="fields">${entry('base','全站默认 · GiB',1,10000)}${entry('pro','专业套餐 · GiB',1,10000)}${entry('team','团队套餐 · GiB',1,10000)}${entry('warning','容量提醒 · %',50,100)}${entry('retention','临时产物保留 · 天',1,365)}${entry('trash','回收站保留 · 天',1,90)}</div><label class="check"><input type="checkbox" name="applyOld"${draft.applyOld ? ' checked' : ''}>把保留期变化纳入存量清理预演</label>`,'保存草稿',(data) => {
+        state.draft = Object.fromEntries(['base','pro','team','warning','retention','trash'].map((field) => [field,Number(data.get(field))]));
+        state.draft.applyOld = data.has('applyOld');
+        setNotice('草稿已保存。发布前可以预览生效影响。');
+      });
+    }
+
+    function policyPreview() {
+      const draft = state.draft;
+      if (!draft) return;
+      const affected = state.users.filter((user) => usage(user).limit !== usage(user,draft).limit);
+      const newly = affected.filter((user) => !usage(user).over && usage(user,draft).over);
+      const rows = affected.map((user) => cells(esc(user.name),gib(usage(user).limit),gib(usage(user,draft).limit),usage(user,draft).over ? badge('超额','bad') : badge('正常','good')));
+      const changed = state.assets.filter((asset) => draft.applyOld && asset.status === 'active' && asset.temporary && !asset.kept && !asset.unknown && !asset.refs.length && asset.age+state.day < retentionOf(asset) && asset.age+state.day >= draft.retention);
+      const retentionImpact = draft.applyOld ? `存量重新评估，当前预计新增 ${changed.length} 项到期候选。需另行执行清理预演。` : '新的保留天数仅用于新生成素材。';
+      openModal('发布影响预览',`<div class="notice ${newly.length ? 'warn' : 'info'}">额度变化 ${affected.length} 人 · 新增超额 ${newly.length} 人 · 在途任务 ${state.tasks.filter((task) => task.status === 'reserved').length} 项</div>${table(['用户','当前额度','生效后额度','生效后状态'],rows,'本次没有用户额度变化')}<label>生效时间<select name="schedule"><option value="now">立即生效</option><option value="tomorrow">${date(state.day+1)} 生效</option></select></label><p class="small">${retentionImpact} 超额仅阻断新增占用。已有预留可在原范围内完成。</p>${state.scheduled ? '<div class="notice warn">已有待生效版本，请先取消该版本。</div>' : ''}`,'确认发布',(data) => {
+        if (data.get('schedule') === 'tomorrow') {
+          state.scheduled = { rules:draft, day:state.day+1 };
+          audit('策略定时',`${date(state.day+1)} 生效`);
+          setNotice('已登记定时发布。可推进一天查看生效结果。');
+        } else {
+          publish(draft);
+          setNotice(`策略 v${state.policyVersion} 已生效。`);
+        }
+        state.draft = null;
+      },Boolean(state.scheduled));
+    }
+
+    function userDetail(id) {
+      const user = userOf(id);
+      const data = usage(user);
+      const largest = assetsOf(id).sort((left,right) => right.size-left.size).slice(0,3);
+      const pending = state.tasks.filter((task) => task.status === 'reserved' && task.shares.some((share) => share.user === id));
+      const trail = state.audit.filter((item) => item.text.startsWith(`${user.name} ·`)).slice(0,4);
+      openModal(`${user.name} · 存储详情`,`<div class="notice info">额度 ${gib(data.limit)} · 已用 ${gib(data.used)} · 预留 ${gib(data.reserved)} · 可新增 ${gib(data.available)}</div>
+        <div class="stack"><h3>大文件</h3>${largest.length ? largest.map((asset) => `<div class="row between"><span>${esc(asset.name)}</span><strong>${gib(asset.size)}</strong></div>`).join('') : '<p class="muted">暂无本次演示中的素材明细</p>'}</div>
+        <div class="stack divider"><h3>在途预留</h3>${pending.length ? pending.map((task) => `<div>${esc(task.label)} · ${gib(task.shares.find((share) => share.user === id).size)} <small>随任务终态结算</small></div>`).join('') : '<p class="muted">暂无预留</p>'}</div>
+        <div class="stack divider"><h3>最近调整</h3>${trail.length ? trail.map((item) => `<small>${date(item.day)} · ${esc(item.text)}</small>`).join('') : '<p class="muted">暂无调整</p>'}</div>
+        <div class="actions">${button('调整额度','user-edit',id)}${button('重新对账','reconcile',id)}${button('查看个人端','personal',id)}</div>`);
+    }
+
+    function userEdit(id) {
+      const user = userOf(id);
+      const before = usage(user).limit;
+      openModal(`调整 ${user.name} 的额度`,`<div class="fields"><label>套餐<select name="plan">${opt('base','继承全站默认',user.plan)}${opt('pro','专业套餐',user.plan)}${opt('team','团队套餐',user.plan)}</select></label><label>长期覆盖 · GiB<input name="override" type="number" min="1" max="10000" step="1" value="${user.override ?? ''}" placeholder="留空恢复继承"></label><label>额外临时扩容 · GiB<input name="extra" type="number" min="0" max="10000" step="1" value="${usage(user).extra}" required></label><label>有效天数<input name="days" type="number" min="1" max="365" step="1" value="${Math.max(1,(user.expires ?? state.day+7)-state.day)}" required></label></div><label>调整原因<input name="reason" required maxlength="80" placeholder="例如项目交付临时扩容"></label><p class="small">有效额度减少时，现有素材和在途预留继续保留。</p>`,'保存调整',(data) => {
+        const reason = data.get('reason').trim();
+        if (!reason) return '请输入调整原因。';
+        const extra = Number(data.get('extra'));
+        Object.assign(user,{ plan:data.get('plan'), override:data.get('override') === '' ? null : Number(data.get('override')), extra, expires:extra ? state.day+Number(data.get('days')) : null });
+        audit('单用户额度',`${user.name} · ${gib(before)} → ${gib(usage(user).limit)} · ${reason}`);
+        setNotice(`${user.name}的有效额度为 ${gib(usage(user).limit)}。`);
+      });
+    }
+
+    function bucketDependencies(bucket) {
+      const rows = [...bucket.deps];
+      if (bucketSize(bucket)) rows.unshift(`已登记素材 ${gib(bucketSize(bucket))}`);
+      if (bucketPending(bucket)) rows.push(`在途写入 ${bucketPending(bucket)} 项`);
+      if (bucket.id === state.defaultBucket) rows.push('当前默认写入');
+      if (bucket.builtin) rows.push('内置存储配置');
+      return rows;
+    }
+
+    function bucketDetail(id) {
+      const bucket = bucketOf(id);
+      const last = bucket.checked === null ? '暂无检测' : date(bucket.checked);
+      openModal(`${bucket.name} · 存储详情`,`<div class="row">${badge(bucketRole(bucket),'info')}${badge(bucketStatus(bucket),bucket.fail ? 'bad' : '')}<small>${esc(bucket.provider)} · ${esc(bucket.region)}</small></div><div class="fields"><div class="panel"><span class="small">业务容量 · ${date()}</span><strong class="metric">${gib(bucketSize(bucket))}</strong></div><div class="panel"><span class="small">云端计量</span><strong class="metric">未接入</strong></div></div>
+        <div class="stack"><div class="row between"><span>最近检测</span><strong>${last}</strong></div><div class="row between"><span>浏览器直传 / 图片处理</span><strong>${bucket.direct ? '已启用' : '关闭'} / ${bucket.processing ? '已绑定' : '未绑定'}</strong></div><div class="row between"><span>在途写入</span><strong>${bucketPending(bucket)} 项</strong></div></div>
+        <div class="actions">${button('运行分项检测','probe',id,{disabled:!writeAllowed()})}${button('换桶预检','switch-review',id,{disabled:!writeAllowed() || id === state.defaultBucket || bucket.retired})}${button('退役检查','retire-review',id,{disabled:!writeAllowed()})}</div>`);
+    }
+
+    function runProbe(id) {
+      const bucket = bucketOf(id);
+      bucket.checked = state.day;
+      bucket.status = bucket.fail ? '读取异常' : '正常';
+      bucket.lastGood = !bucket.fail;
+      const steps = [['凭证及桶读写',bucket.fail ? '写入通过，读取失败' : '通过'],['浏览器直传',bucket.direct ? bucket.fail ? '等待读取恢复' : '通过' : '未启用'],['视频播放与 Range',bucket.fail ? '回源失败' : '通过'],['Worker 取件与产物回存',bucket.fail ? '取件失败' : '通过'],['探针文件删除','通过']];
+      audit('分项检测',`${bucket.name} · ${bucket.status}`);
+      render();
+      openModal(`${bucket.name} · 分项检测`,`<div class="notice ${bucket.fail ? 'bad' : 'info'}">${bucket.fail ? '读取异常，无法切为默认桶。检查读取权限和回源。' : '核心读写链路已通过演示检测。'}</div>${table(['检测项','结果'],steps.map(([title,result]) => cells(title,result)))}<div class="actions">${bucket.fail ? button('模拟故障恢复并复测','probe-recover',id) : button('继续换桶预检','switch-review',id,{disabled:id === state.defaultBucket || bucket.retired})}</div>`);
+    }
+
+    function switchReview(id) {
+      const target = bucketOf(id);
+      const old = bucketOf(state.defaultBucket);
+      const blocked = bucketStatus(target) !== '正常' || !target.lastGood || target.retired || target.id === old.id;
+      openModal('换桶预检',`<div class="row">${badge(old.name)}<span aria-hidden="true">→</span>${badge(target.name,'info')}</div><div class="notice ${blocked ? 'warn' : 'info'}">${blocked ? '目标桶需要通过本次分项检测。' : '预检通过，切换后请验证多个实例的新写入。'}</div><dl><dt>旧素材留在 ${esc(old.name)}</dt><dd>${gib(bucketSize(old))}，按原位置读取</dd><dt>此次切换中的在途写入</dt><dd>${bucketPending(old)} 项，按申请时的目标存储继续</dd><dt>预计观察窗口</dt><dd>30 秒缓存窗口后检查流向，测到收敛再视为完成</dd></dl>${blocked ? `<div class="actions">${button('检测目标桶','probe',target.id)}</div>` : '<label class="check"><input type="checkbox" name="confirmed" required>我已核对目标桶和旧桶的读取依赖</label>'}`,'确认切换',() => {
+        if (!writeAllowed() || blocked) return '当前无法切换。';
+        state.previousBucket = old.id;
+        state.defaultBucket = target.id;
+        state.bucketFilter = 'all';
+        state.view = 'buckets';
+        audit('切换默认桶',`${old.name} → ${target.name}`);
+        setNotice(`默认已切至${target.name}。可在旧桶详情通过换桶预检执行回切。`);
+      },blocked);
+    }
+
+    function retireReview(id) {
+      const bucket = bucketOf(id);
+      const deps = bucketDependencies(bucket);
+      openModal(`${bucket.name} · 退役检查`,deps.length ? `<div class="notice warn">仍有 ${deps.length} 类依赖。清理依赖并核对恢复记录后再退役。</div><ul>${deps.map((dep) => `<li>${esc(dep)}</li>`).join('')}</ul>` : '<div class="notice info">当前无登记依赖。标记后从默认桶候选中移出。</div><label class="check"><input type="checkbox" required>已核对存量与备份恢复记录</label>','标记待退役',() => {
+        if (!writeAllowed() || bucketDependencies(bucket).length) return '仍存在退役依赖。';
+        bucket.retired = true;
+        audit('标记待退役',bucket.name);
+        setNotice(`${bucket.name} 已标记为待退役。`);
+      },deps.length > 0 || bucket.retired);
+    }
+
+    function newBucket() {
+      openModal('新建存储',`<div class="fields"><label>名称<input name="name" required maxlength="32" placeholder="例如 华南备用"></label><label>服务商<select name="provider"><option>阿里云 OSS</option><option>腾讯云 COS</option><option>AWS S3</option><option>Cloudflare R2</option></select></label><label>地域<input name="region" required maxlength="24" placeholder="例如 广州"></label><label>桶名<input name="bucket" required maxlength="48" placeholder="prod-media"></label></div><label class="check"><input type="checkbox" name="direct" checked>启用浏览器直传</label><p class="small">演示使用本地数据。可在保存后运行检测并预检换桶。</p>`,'保存存储',(data) => {
+        const name = data.get('name').trim();
+        const region = data.get('region').trim();
+        const physical = data.get('bucket').trim();
+        if (!name || !region || !physical) return '请输入名称、地域和桶名。';
+        const provider = data.get('provider');
+        if (state.buckets.some((item) => item.name === name || (item.provider === provider && item.region === region && item.physical === physical))) return '已有相同名称或桶位置。';
+        state.buckets.push({ id:newId('bucket'), name, region, physical, provider, base:0, status:'未检测', direct:data.has('direct'), processing:false, checked:null, lastWrite:null, pending:0, deps:[] });
+        state.bucketFilter = 'all';
+        audit('新建存储',name);
+        setNotice(`已登记${name}。请运行分项检测。`);
+      });
+    }
+
+    function runAttempt(kind) {
+      const user = userOf(state.profile);
+      const projectOwner = userOf(user.id === 'owner' ? 'member' : 'owner');
+      const collab = kind === 'collab';
+      const copy = kind === 'copy';
+      const shares = collab ? [{user:user.id,size:1.2},{user:projectOwner.id,size:1.2}] : [{user:user.id,size:2}];
+      const blocked = shares.find((share) => usage(userOf(share.user)).available < share.size);
+      const bucket = bucketOf(state.defaultBucket);
+      if (blocked || bucket.fail) {
+        const own = blocked?.user === user.id;
+        const remaining = blocked ? `本次需要 ${gib(blocked.size)}，你还可新增 ${gib(usage(user).available)}。` : '';
+        const copyNote = copy ? '源项目和素材仍保留。' : '';
+        const message = blocked ? own ? remaining + copyNote : '项目所有者的空间不足，本次协作任务尚未提交。' : '默认桶当前不可写入，请稍后重试。';
+        openModal('本次未提交',`<div class="notice warn">${esc(message)}</div><div class="actions">${own ? button('查看回收站','profile-filter','trash') : button('查看用量','close')}</div>`);
+        return;
+      }
+      const label = collab ? '协作镜头 · 在途' : copy ? '跨账号复制 · 在途' : '浏览器上传 · 在途';
+      const title = collab ? '提交协作生成' : copy ? '接收共享素材副本' : '提交上传';
+      const consent = copy ? '<label class="check"><input type="checkbox" required>我同意接收 2 GiB 独立副本，计入我的用量</label><p class="small">源项目与原素材会保留。仅查看共享素材不占我的空间。</p>' : '';
+      openModal(title,`<div class="stack"><p>本次目标桶 ${esc(bucket.name)}。先预留空间，完成后按实际大小结算。</p>${shares.map((share) => `<div class="row between"><span>${share.user === user.id ? '个人副本' : '项目副本'}</span><strong>${gib(share.size)}</strong></div>`).join('')}${consent}</div>`,'确认提交',() => {
+        state.tasks.push({ id:newId('task'), label, status:'reserved', shares, bucket:bucket.id, collab, copy });
+        setNotice('请求已提交，容量已预留。');
+      });
+    }
+
+    function settleTask(id, success) {
+      const task = state.tasks.find((item) => item.id === id && item.status === 'reserved');
+      if (!task) return;
+      task.status = success ? 'settled' : 'cancelled';
+      if (success) {
+        const bucket = bucketOf(task.bucket);
+        bucket.lastWrite = state.day;
+        const assetName = task.collab ? '协作镜头产物' : task.copy ? '共享素材副本' : '已上传素材';
+        for (const share of task.shares) state.assets.push({ id:newId('asset'), user:share.user, bucket:bucket.id, name:assetName, type:'视频', size:task.copy ? share.size : rounded(share.size*.8), age:-state.day, refs:task.collab && share.user !== task.shares[0].user ? ['《浮光》协作镜头'] : [], status:'active', temporary:task.collab, source:task.copy ? 'copy' : task.collab ? 'generated' : 'upload', fromDemo:true });
+      }
+      audit(success ? '预留结算' : '取消预留',`${task.label} · ${bucketOf(task.bucket).name}`);
+      setNotice(success ? '素材已登记，实际大小计入已用，剩余预留已释放。' : '任务已取消，预留已释放。');
+    }
+
+    function assetById(id) { return state.assets.find((asset) => asset.id === id); }
+    function assetDetail(id) {
+      const asset = assetById(id);
+      openModal(asset.name,`<div class="row">${badge(statusOf(asset))}<strong>${gib(asset.size)}</strong><small>${esc(bucketOf(asset.bucket).name)}</small></div>
+        ${asset.status === 'trash' ? `<div class="notice warn">回收站中的文件仍占用配额。可恢复至 ${date(asset.purgeAt)}。</div>` : ''}
+        <h3>项目引用</h3>${asset.refs.length ? `<ul>${asset.refs.map((ref) => `<li>${esc(ref)}</li>`).join('')}</ul>` : `<p class="muted">${asset.unknown ? '旧数据引用待核对' : '暂无项目引用'}</p>`}`);
+    }
+
+    function markTrash(asset) {
+      asset.status = 'trash';
+      asset.purgeAt = state.day+state.rules.trash;
+      asset.notified = false;
+      state.recyclePreview = null;
+      audit('移入回收站',asset.name);
+    }
+
+    function clearAsset(asset, retry = false) {
+      if (asset.refs.length || asset.unknown) return '素材仍受项目引用保护。';
+      if (!['failed','trash'].includes(asset.status)) return '素材状态已变化，请刷新后再试。';
+      const bucket = bucketOf(asset.bucket);
+      if ((bucket.fail && !retry) || (asset.demoFailure && !retry)) {
+        asset.status = 'failed';
+        audit('删除失败',`${asset.name} · 等待重试`);
+        setNotice('对象删除失败，容量仍占用。可在执行队列重试。','bad');
+        return;
+      }
+      asset.status = 'deleted';
+      audit('永久删除',`${asset.name} · 释放 ${gib(asset.size)}`);
+      setNotice(`已释放 ${gib(asset.size)}，个人和桶用量已更新。`);
+    }
+
+    function confirmBatch() {
+      const batch = state.recyclePreview?.filter((item) => !item.reason) ?? [];
+      openModal('确认清理批次',`<div class="notice warn">${batch.length} 个对象将接受复核。通知满一天后方可进入回收站，期间仍占用容量。</div><p>预计可释放 ${gib(sum(batch,(item) => item.asset.size))}。</p>`,'确认批次',() => {
+        const eligible = new Set(scan().filter((item) => !item.reason).map((item) => item.asset.id));
+        const valid = batch.filter(({asset}) => eligible.has(asset.id));
+        let notified = 0;
+        let moved = 0;
+        for (const {asset} of valid) {
+          if (asset.notified && asset.noticeDay < state.day) { markTrash(asset); moved++; }
+          else if (!asset.notified) { asset.notified = true; asset.noticeDay = state.day; notified++; }
+        }
+        state.recyclePreview = null;
+        audit('清理批次',`发出通知 ${notified} 项，移入回收站 ${moved} 项`);
+        setNotice(`已发出 ${notified} 项到期通知，${moved} 项进入回收站。暂停自动清理时，可在通知满一天后手动确认批次。`);
+      });
+    }
+
+    function advance() {
+      state.day++;
+      state.feedback = null;
+      if (state.scheduled && state.scheduled.day <= state.day) {
+        publish(state.scheduled.rules);
+        state.scheduled = null;
+      }
+      const eligible = scan().filter(({asset,reason}) => !reason && asset.notified && asset.noticeDay < state.day);
+      if (state.runningCleanup) {
+        for (const {asset} of eligible) markTrash(asset);
+        runExpiry(false);
+      }
+      state.recyclePreview = null;
+      state.feedback ??= { text:`演示日期已推进至 ${date()}。已评估定时策略、扩容到期和回收状态。`, tone:'info' };
+    }
+
+    function runExpiry(showEmpty = true) {
+      const expired = state.assets.filter((asset) => asset.status === 'trash' && asset.purgeAt <= state.day);
+      if (!expired.length && !showEmpty) return;
+      for (const asset of expired) clearAsset(asset);
+      const completed = expired.filter((asset) => asset.status === 'deleted');
+      const failed = expired.filter((asset) => asset.status === 'failed');
+      setNotice(`本轮处理 ${expired.length} 项，释放 ${gib(sum(completed,(asset) => asset.size))}，等待重试 ${failed.length} 项。`,failed.length ? 'warn' : 'info');
+    }
+
+    const rootActions = new Set(['growth-alert','bucket-new','probe','probe-recover','switch-review','retire-review','policy-draft','policy-preview','policy-restore','policy-cancel','recycle-confirm','recycle-toggle','recycle-run']);
+    const userAdminActions = new Set(['user-detail','user-edit','reconcile','personal']);
+    const assetActions = new Set(['asset-detail','asset-move','asset-restore','asset-confirm','asset-retry','asset-keep']);
+
+    const actions = {
+      nav:navTo,
+      close:closeModal,
+      reset:() => { closeModal(); state = seed(); },
+      advance,
+      'open-queue':() => { state.recycleView = 'queue'; navTo('recycle'); },
+      'growth-alert':() => openModal('调整净增长阈值','<label>近 7 天净增长 · GiB<input name="growth" type="number" min="1" max="100000" required value="'+state.growthAlert+'"></label>','保存阈值',(data) => {
+        const previous = state.growthAlert;
+        state.growthAlert = Number(data.get('growth'));
+        audit('增长告警',`${gib(previous)} → ${gib(state.growthAlert)}`);
+        setNotice('净增长阈值已更新。');
+      }),
+      'bucket-new':newBucket,
+      'bucket-detail':bucketDetail,
+      probe:runProbe,
+      'probe-recover':(id) => { bucketOf(id).fail = false; runProbe(id); },
+      'switch-review':switchReview,
+      'retire-review':retireReview,
+      'policy-draft':policyDraft,
+      'policy-preview':policyPreview,
+      'policy-cancel':() => { state.scheduled = null; audit('取消定时策略','保留当前策略'); setNotice('定时发布已取消。'); },
+      'policy-restore':(id) => { state.draft = structuredClone(state.history.find((item) => item.version === Number(id)).rules); policyPreview(); },
+      'user-detail':userDetail,
+      'user-edit':userEdit,
+      reconcile:(id) => { const user = userOf(id); audit('用量对账',`${user.name} · 已用 ${gib(usage(user).used)}，差异 0 GiB`); userDetail(id); dialog.querySelector('.field-error').textContent = '对账完成，差异 0 GiB。'; },
+      personal:(id) => { state.profile = id; state.profileFilter = 'all'; closeModal(); navTo('profile'); },
+      'profile-filter':(filter) => { state.profileFilter = filter; closeModal(); navTo('profile'); },
+      attempt:runAttempt,
+      'task-complete':(id) => settleTask(id,true),
+      'task-cancel':(id) => settleTask(id,false),
+      'recycle-view':(view) => { state.recycleView = view; state.feedback = null; },
+      'recycle-scan':() => { state.recyclePreview = scan(); },
+      'recycle-confirm':confirmBatch,
+      'recycle-toggle':() => { state.runningCleanup = !state.runningCleanup; audit('清理调度',state.runningCleanup ? '启用' : '暂停'); },
+      'recycle-run':runExpiry,
+      'asset-detail':assetDetail,
+      'asset-keep':(id) => {
+        const asset = assetById(id);
+        if (!asset.temporary || asset.status !== 'active') return;
+        asset.kept = !asset.kept;
+        asset.notified = false;
+        state.recyclePreview = null;
+        audit(asset.kept ? '保留素材' : '取消保留',asset.name);
+        setNotice(asset.kept ? '已保留素材，容量不变。' : '已取消保留，素材按原保留期重新评估。');
+      },
+      'asset-move':(id) => {
+        const asset = assetById(id);
+        const blocked = asset.refs.length || asset.unknown;
+        openModal('移入回收站',`<div class="notice ${blocked ? 'warn' : 'info'}">${blocked ? '仍有项目引用或待核对引用。解除引用后可回收。' : `确认后可在 ${state.rules.trash} 天内恢复，容量暂不释放。`}</div>`,'确认回收',() => { if (blocked) return '引用检查未通过。'; markTrash(asset); setNotice('已移入回收站，当前用量保持不变。'); },Boolean(blocked));
+      },
+      'asset-restore':(id) => { const asset = assetById(id); asset.status = 'active'; asset.age = -state.day; state.recyclePreview = null; audit('恢复素材',asset.name); setNotice('素材已恢复，临时素材从恢复日起重新计算保留期。'); },
+      'asset-confirm':(id) => { const asset = assetById(id); openModal('永久删除素材',`<p>${esc(asset.name)}，预计释放 ${gib(asset.size)}。</p><label class="check"><input type="checkbox" required>我确认无需再恢复此素材</label>`,'永久删除',() => clearAsset(asset)); },
+      'asset-retry':(id) => { const asset = assetById(id); openModal('重试对象删除',`<p>${esc(asset.name)} · 当前仍占用 ${gib(asset.size)}。</p>`,'模拟重试成功',() => clearAsset(asset,true)); },
+    };
+
+    document.addEventListener('click',(event) => {
+      const control = event.target.closest('button[data-action]');
+      if (!control || control.disabled) return;
+      const { action,id } = control.dataset;
+      if (rootActions.has(action) && !writeAllowed()) return;
+      if (userAdminActions.has(action) && !userWriteAllowed()) return;
+      if (assetActions.has(action) && state.role !== 'root' && (state.view !== 'profile' || assetById(id).user !== state.profile)) return;
+      actions[action]?.(id);
+      if (!dialog.open && action !== 'close') {
+        render();
+        const replacement = Array.from(document.querySelectorAll('button[data-action]')).find((candidate) => candidate.dataset.action === action && candidate.dataset.id === id && !candidate.disabled);
+        if (replacement) replacement.focus();
+        else if (!control.isConnected) page.querySelector('h1')?.focus();
+      }
+    });
+
+    document.addEventListener('submit',(event) => {
+      if (event.target.id !== 'dialog-form') return;
+      event.preventDefault();
+      const error = onModalSubmit?.(new FormData(event.target));
+      if (error) { dialog.querySelector('.field-error').textContent = error; return; }
+      closeModal();
+      render();
+    });
+    dialog.addEventListener('close',() => {
+      if (opener?.isConnected) opener.focus();
+      else {
+        const heading = page.querySelector('h1');
+        if (heading) { heading.tabIndex = -1; heading.focus(); }
+      }
+      opener = null;
+    });
+    document.addEventListener('change',(event) => {
+      const control = event.target;
+      if (control === roleInput) {
+        closeModal();
+        state.role = control.value;
+        if (state.role === 'user') state.profile = 'owner';
+        navTo(state.role === 'user' ? 'profile' : 'overview');
+        return;
+      }
+      const field = control.dataset.filter ?? { 'user-filter':'userFilter', 'user-sort':'userSort' }[control.id];
+      if (field) { state[field] = control.value; render(); document.getElementById(control.id)?.focus(); }
+    });
+    render();
+  </script>
+</body>
+</html>

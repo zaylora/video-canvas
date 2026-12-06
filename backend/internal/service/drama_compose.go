@@ -268,7 +268,7 @@ func (s *DramaService) renderCompose(ctx context.Context, job *model.DramaJob) (
 	if err := s.dramaProgress(ctx, job, 80); err != nil {
 		return nil, nil, err
 	}
-	asset, err := s.assets.PrepareDramaVideo(ctx, job.UserID, dst)
+	asset, err := s.assets.PrepareDramaVideo(withStorageWriteTarget(ctx, job.OutputStorageID), job.UserID, dst)
 	if err != nil {
 		return nil, nil, withCause(errcode.ErrInternal.WithMsg("转码失败：成片存储失败"), err, "compose_store")
 	}

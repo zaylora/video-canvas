@@ -66,6 +66,7 @@ export function useFillUpload({
   addNodeAt,
   origin,
   openAssetPicker,
+  uploadAsset: upload = uploadAsset,
 }: {
   getNode: (id: string) => FlowNode | undefined;
   /** 改一个节点的数据；节点已经被删了就什么也不做 */
@@ -81,6 +82,7 @@ export function useFillUpload({
   origin: () => { x: number; y: number };
   /** 打开锁定种类、单选的素材库弹框，选好后交回 fillAsset（replace 为真时交回 replaceAsset） */
   openAssetPicker: (id: string, kind: MediaType, replace?: boolean) => void;
+  uploadAsset?: typeof uploadAsset;
 }): FillUploadActions {
   /** 上传素材不生成，接进来的线没有用处 */
   const dropIncoming = useCallback(
@@ -92,7 +94,7 @@ export function useFillUpload({
   const uploadCharacter = useCallback(
     async (id: string, file: File) => {
       try {
-        const asset = await uploadAsset(file, {
+        const asset = await upload(file, {
           onProgress: (percent) => patchNode(id, { uploadProgress: percent }),
         });
         const current = getNode(id);
@@ -104,7 +106,7 @@ export function useFillUpload({
         patchNode(id, { uploadProgress: undefined });
       }
     },
-    [getNode, patchNode],
+    [getNode, patchNode, upload],
   );
 
   /** 已确认节点是空的、文件种类对得上之后开始放 */
@@ -117,9 +119,9 @@ export function useFillUpload({
       }
       dropIncoming(id);
       patchNode(id, fillStartPatch(file, mediaType));
-      void uploadRunner.start(id, file, patchNode);
+      void uploadRunner.start(id, file, patchNode, upload);
     },
-    [dropIncoming, patchNode, uploadCharacter],
+    [dropIncoming, patchNode, upload, uploadCharacter],
   );
 
   /** 节点还在、是空的；否则提示并返回 null */
@@ -222,7 +224,7 @@ export function useFillUpload({
       patchNode(id, { uploadProgress: 0 });
       void (async () => {
         try {
-          const asset = await uploadAsset(file, {
+          const asset = await upload(file, {
             onProgress: (percent) => patchNode(id, { uploadProgress: percent }),
           });
           const current = getNode(id);
@@ -245,7 +247,7 @@ export function useFillUpload({
         }
       })();
     },
-    [getNode, patchNode, replaceableNode],
+    [getNode, patchNode, replaceableNode, upload],
   );
 
   const pickReplaceFile = useCallback(
@@ -298,7 +300,7 @@ export function useFillUpload({
         );
         ids.push(id);
         if (kind === "character") void uploadCharacter(id, file);
-        else void uploadRunner.start(id, file, patchNode);
+        else void uploadRunner.start(id, file, patchNode, upload);
       }
       if (rejected.length) {
         warn(
@@ -307,7 +309,7 @@ export function useFillUpload({
       }
       return ids;
     },
-    [addNodeAt, origin, patchNode, uploadCharacter],
+    [addNodeAt, origin, patchNode, upload, uploadCharacter],
   );
 
   return useMemo(

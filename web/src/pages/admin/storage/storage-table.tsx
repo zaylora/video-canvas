@@ -1,266 +1,241 @@
-import { Activity, Loader2, Star, Trash2 } from "lucide-react";
+import { Archive, Eye, HardDriveDownload, Undo2, type LucideIcon } from "lucide-react";
+import type { ReactNode, Ref } from "react";
 import { Link } from "react-router";
 
 import type { ProcessorOption, ProcessorPreset } from "@/api/admin/image-processor/type.d";
+import type { BucketOperations } from "@/api/admin/storage/operations.d";
 import type { StoragePreset, StorageView } from "@/api/admin/storage/type.d";
 import { EmptyState, EmptyStateActions, EmptyStateTitle } from "@/components/admin-ui/empty-state";
-import { TableSkeletonRows } from "@/components/admin-ui/table-skeleton-rows";
 import { ReasonTooltip } from "@/components/admin-ui/reason-tooltip";
 import { Tag } from "@/components/admin-ui/tag";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { cn } from "@/lib/utils";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { bindingOfStorage, enableTarget } from "@/utils/admin/image-processor";
+import { cn } from "@/lib/utils";
+
+import { alertLabels, purposes } from "./bucket-operations-panel";
+import type { BucketSwitchTarget } from "./bucket-switch-dialog";
 import {
-  accessLabel,
-  defaultBlockReason,
-  deleteBlockReason,
-  formatCount,
-  providerLabel,
-  storageLocation,
-} from "@/utils/admin/storage-rules";
+  BucketConnection,
+  BucketRegisteredUsage,
+  BucketStorageIdentity,
+} from "./storage-row-values";
 
-import { StorageStatus } from "./storage-status";
+const columns =
+  "grid grid-cols-2 gap-x-3 @min-[46rem]/storage:grid-cols-[minmax(0,1.4fr)_minmax(5rem,0.6fr)_minmax(6rem,0.8fr)_minmax(8rem,1fr)_7.25rem]";
 
-/** 一行上的操作回调 */
-export type StorageRowActions = {
-  /** 点击行打开弹窗：super_admin 是编辑，admin 是只读查看；内置存储来自 config.yaml，不可点开 */
-  onOpen: (storage: StorageView) => void;
-  /** 用已存密钥重新测试 */
-  onCheck: (storage: StorageView) => void;
-  /** 设为默认（弹确认框） */
-  onSetDefault: (storage: StorageView) => void;
-  /** 删除（先做删除预检） */
-  onDelete: (storage: StorageView) => void;
-};
+interface StorageRowActions {
+  open: (storage: StorageView, trigger: HTMLButtonElement) => void;
+  switchBucket?: (target: BucketSwitchTarget, trigger: HTMLButtonElement) => void;
+  retire?: (storage: StorageView, trigger: HTMLButtonElement) => void;
+  rollback?: BucketSwitchTarget;
+}
 
-/**
- * 存储列表。点击行（或聚焦后按 Enter）打开弹窗：super_admin 编辑，admin 只读查看；
- * 操作列的写操作（测试、设为默认、删除）只对 super_admin 渲染，admin 没有操作列；
- * 设为默认、删除被禁用时，悬停按钮能看到原因，不让人猜。
- * @param storages 存储列表
- * @param presets 服务商预设（取服务商显示名）
- * @param canWrite 是否有写权限
- * @param loading 加载中显示骨架行
- * @param busyId 正在测试或预检的存储 ID，对应行的按钮转圈
- * @param filtering 当前有搜索词（空列表时区分“没有存储”和“没有命中”）
- * @param onClearFilters 清除搜索
- * @param processors 全部处理服务的精简视图（「图片处理」列用）
- * @param processorPresets 图片处理厂商预设（判定哪些存储能启用）
- * @param actions 行操作回调
- */
 export function StorageTable({
   storages,
   presets,
-  canWrite,
-  loading = false,
-  busyId,
+  buckets,
+  loading,
   filtering,
+  retired,
+  current,
+  currentRef,
+  report,
+  listFailed,
+  metricsFailed,
   onClearFilters,
-  processors,
-  processorPresets,
   actions,
 }: {
   storages: StorageView[];
   presets: StoragePreset[];
-  canWrite: boolean;
-  /** 加载中：表头照常显示，表格体换成骨架行 */
-  loading?: boolean;
-  busyId: number | null;
+  buckets?: BucketOperations[];
+  loading: boolean;
   filtering: boolean;
+  retired: boolean;
+  current?: StorageView;
+  currentRef: Ref<HTMLLIElement>;
+  report?: ReactNode;
+  listFailed: boolean;
+  metricsFailed: boolean;
   onClearFilters: () => void;
-  processors: ProcessorOption[];
-  processorPresets: ProcessorPreset[];
   actions: StorageRowActions;
 }) {
-  if (!loading && storages.length === 0) {
-    return (
-      <EmptyState data-slot="storage-table">
-        <EmptyStateTitle>{filtering ? "没有符合条件的存储" : "还没有存储"}</EmptyStateTitle>
-        {filtering && (
-          <EmptyStateActions>
-            <Button variant="outline" size="sm" onClick={onClearFilters}>
-              清除搜索
-            </Button>
-          </EmptyStateActions>
-        )}
-      </EmptyState>
-    );
-  }
+  const byId = new Map(buckets?.map((bucket) => [bucket.storage_id, bucket]));
+  const rows = loading ? [] : storages;
+  const visible = current ? [current, ...rows] : rows;
   return (
-    <div data-slot="storage-table" className="overflow-hidden">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-muted/40 hover:bg-muted/40">
-            <TableHead className="px-4">名称</TableHead>
-            <TableHead>服务商</TableHead>
-            <TableHead>桶 · 地域</TableHead>
-            <TableHead>访问方式</TableHead>
-            <TableHead>直传</TableHead>
-            <TableHead className="text-right">素材数</TableHead>
-            <TableHead>连通状态</TableHead>
-            <TableHead>图片处理</TableHead>
-            {canWrite && <TableHead className="px-4 text-right">操作</TableHead>}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {loading && <TableSkeletonRows columns={canWrite ? 9 : 8} />}
-          {storages.map((storage) => (
-            <StorageRow
-              key={storage.id}
-              storage={storage}
-              presets={presets}
-              canWrite={canWrite}
-              busy={busyId === storage.id}
-              processors={processors}
-              processorPresets={processorPresets}
-              actions={actions}
-            />
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <>
+      {visible.length > 0 && (
+        <>
+          <div
+            aria-hidden="true"
+            className={cn(
+              columns,
+              "hidden border-b px-4 py-2 text-xs text-muted-foreground @min-[46rem]/storage:grid",
+            )}
+          >
+            <span>存储</span>
+            <span>用途</span>
+            <span>已登记用量</span>
+            <span>连接状态</span>
+            <span className="text-right">操作</span>
+          </div>
+          <ul data-slot="storage-table" className="min-w-0 divide-y">
+            {visible.map((storage) => (
+              <StorageRow
+                key={storage.id}
+                storage={storage}
+                presets={presets}
+                bucket={byId.get(storage.id)}
+                current={storage.id === current?.id}
+                currentRef={currentRef}
+                report={storage.id === current?.id ? report : undefined}
+                metricsFailed={metricsFailed}
+                actions={actions}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+      {!current && report && <div className="px-4 pb-3">{report}</div>}
+      {loading && <Skeleton className="m-4 h-14" aria-label="正在读取云存储列表" />}
+      {!loading && !listFailed && rows.length === 0 && (
+        <EmptyState>
+          <EmptyStateTitle>
+            {filtering
+              ? "没有符合条件的存储"
+              : retired
+                ? "暂无退役记录"
+                : current
+                  ? "目前只有当前写入存储"
+                  : "暂无其他存储"}
+          </EmptyStateTitle>
+          {filtering && (
+            <EmptyStateActions>
+              <Button variant="outline" size="sm" onClick={onClearFilters}>
+                清除筛选
+              </Button>
+            </EmptyStateActions>
+          )}
+        </EmptyState>
+      )}
+    </>
   );
 }
 
 function StorageRow({
   storage,
   presets,
-  canWrite,
-  busy,
-  processors,
-  processorPresets,
+  bucket,
+  current,
+  currentRef,
+  report,
+  metricsFailed,
   actions,
 }: {
   storage: StorageView;
   presets: StoragePreset[];
-  canWrite: boolean;
-  busy: boolean;
-  processors: ProcessorOption[];
-  processorPresets: ProcessorPreset[];
+  bucket?: BucketOperations;
+  current: boolean;
+  currentRef: Ref<HTMLLIElement>;
+  report?: ReactNode;
+  metricsFailed: boolean;
   actions: StorageRowActions;
 }) {
-  const where = storageLocation(storage);
-  const defaultReason = defaultBlockReason(storage);
-  const deleteReason = deleteBlockReason(storage);
-  const openable = !storage.builtin;
-  /** 操作列里的点击不该打开弹窗；浮层 portal 出去的事件也会沿 React 树冒泡到这里 */
-  const stop = {
-    onClick: (event: React.MouseEvent) => event.stopPropagation(),
-  };
+  const matching = bucket?.version === storage.version ? bucket : undefined;
+  const purpose = current
+    ? "default"
+    : storage.retired_at
+      ? "retired"
+      : (storage.storage_usage?.asset_count ?? storage.asset_count ?? matching?.usage.asset_count)
+        ? "historical"
+        : "standby";
+  const capacity = matching?.alerts?.includes("capacity");
+  const activeCandidate = !current && !storage.is_default && !storage.retired_at;
+  const rollback = actions.rollback?.id === storage.id ? actions.rollback : undefined;
   return (
-    <TableRow
+    <li
       data-storage-id={storage.id}
-      tabIndex={openable ? 0 : undefined}
-      aria-label={openable ? `${canWrite ? "编辑" : "查看"} ${storage.name}` : undefined}
-      className={cn(
-        "align-top",
-        openable &&
-          "focus-visible:ring-ring/50 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset",
-      )}
-      onClick={openable ? () => actions.onOpen(storage) : undefined}
-      onKeyDown={
-        openable
-          ? (event) => {
-              if (event.key === "Enter" && event.target === event.currentTarget)
-                actions.onOpen(storage);
-            }
-          : undefined
-      }
+      ref={current ? currentRef : undefined}
+      tabIndex={current ? -1 : undefined}
+      aria-label={current ? "当前写入位置" : undefined}
+      className={cn("min-w-0 px-4 py-2", current && "bg-muted/30")}
     >
-      <TableCell className="px-4 py-3 whitespace-normal">
-        <div className="flex flex-wrap items-center gap-1.5 font-medium">
-          {storage.name}
-          {storage.is_default && <Tag tone="info">默认</Tag>}
-          {storage.builtin && <Tag>内置</Tag>}
+      <div className={cn(columns, "min-h-[3.25rem] items-center gap-y-2")}>
+        <BucketStorageIdentity storage={storage} presets={presets} />
+        <div className="justify-self-end @min-[46rem]/storage:justify-self-start">
+          <Tag tone={current ? "success" : "neutral"}>{purposes[purpose]}</Tag>
         </div>
-        {storage.builtin && (
-          <div className="text-muted-foreground text-xs">来自 config.yaml，只读</div>
-        )}
-      </TableCell>
-      <TableCell className="py-3">{providerLabel(storage.provider, presets)}</TableCell>
-      <TableCell className="py-3">
-        <div className="font-mono text-xs">{where.primary}</div>
-        {where.secondary && <div className="text-muted-foreground text-xs">{where.secondary}</div>}
-      </TableCell>
-      <TableCell className="py-3">
-        {storage.provider === "local" ? (
-          <span className="text-muted-foreground">{accessLabel(storage)}</span>
-        ) : (
-          <Tag>{accessLabel(storage)}</Tag>
-        )}
-      </TableCell>
-      <TableCell className="py-3">
-        {storage.provider === "local" ? (
-          <span className="text-muted-foreground">—</span>
-        ) : storage.direct_upload ? (
-          <Tag tone="success">开</Tag>
-        ) : (
-          <span className="text-muted-foreground">关</span>
-        )}
-      </TableCell>
-      <TableCell className="py-3 text-right font-mono tabular-nums">
-        {formatCount(storage.asset_count)}
-      </TableCell>
-      <TableCell className="py-3">
-        <StorageStatus storage={storage} />
-      </TableCell>
-      <TableCell className="py-3" {...stop}>
-        <ProcessingCell
-          storage={storage}
-          processors={processors}
-          presets={processorPresets}
-          canWrite={canWrite}
-        />
-      </TableCell>
-      {canWrite && (
-        <TableCell className="px-4 py-3" {...stop}>
-          <div className="flex items-center justify-end gap-1">
-            <Button
-              variant="ghost"
-              size="xs"
-              disabled={busy}
-              aria-label={`测试 ${storage.name}`}
-              onClick={() => actions.onCheck(storage)}
-            >
-              {busy ? <Loader2 className="animate-spin" /> : <Activity />}
-              测试
-            </Button>
-            <ReasonTooltip reason={defaultReason}>
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={!!defaultReason}
-                aria-label={`把 ${storage.name} 设为默认`}
-                onClick={() => actions.onSetDefault(storage)}
-              >
-                <Star />
-                设为默认
-              </Button>
-            </ReasonTooltip>
-            <ReasonTooltip reason={deleteReason}>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="text-destructive hover:text-destructive"
-                disabled={!!deleteReason || busy}
-                aria-label={`删除 ${storage.name}`}
-                onClick={() => actions.onDelete(storage)}
-              >
-                <Trash2 />
-              </Button>
-            </ReasonTooltip>
-          </div>
-        </TableCell>
-      )}
-    </TableRow>
+        <div className="min-w-0">
+          <BucketRegisteredUsage storage={storage} bucket={matching} />
+          {capacity && <Tag tone="warning">{alertLabels.capacity}</Tag>}
+        </div>
+        <BucketConnection storage={storage} bucket={matching} failed={metricsFailed} />
+        <div
+          data-slot="storage-row-actions"
+          className="col-span-2 flex flex-wrap justify-end gap-1 @min-[46rem]/storage:col-span-1"
+        >
+          <StorageRowAction
+            label="详情"
+            storageName={storage.name}
+            icon={Eye}
+            onOpen={(trigger) => actions.open(storage, trigger)}
+          />
+          {activeCandidate && actions.switchBucket && (
+            <StorageRowAction
+              label={rollback ? "回切至此桶" : "设为默认写入"}
+              storageName={storage.name}
+              icon={rollback ? Undo2 : HardDriveDownload}
+              onOpen={(trigger) =>
+                actions.switchBucket?.(rollback ?? { id: storage.id, name: storage.name }, trigger)
+              }
+            />
+          )}
+          {activeCandidate && actions.retire && !storage.builtin && (
+            <StorageRowAction
+              label="退役检查"
+              storageName={storage.name}
+              icon={Archive}
+              onOpen={(trigger) => actions.retire?.(storage, trigger)}
+            />
+          )}
+        </div>
+      </div>
+      {report}
+    </li>
+  );
+}
+
+function StorageRowAction({
+  label,
+  storageName,
+  icon: Icon,
+  onOpen,
+}: {
+  label: string;
+  storageName: string;
+  icon: LucideIcon;
+  onOpen: (trigger: HTMLButtonElement) => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={`${label} ${storageName}`}
+            aria-haspopup="dialog"
+            onClick={(event) => onOpen(event.currentTarget)}
+            className="text-muted-foreground duration-120 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none"
+          />
+        }
+      >
+        <Icon aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -275,7 +250,7 @@ const PROCESSING_UI = {
  * 没有处理服务时给「启用」，跳到图片服务页并预选这个存储；本地磁盘等接不了的存储按钮禁用并写明原因。
  * 没有写权限时不给「启用」，只显示“未启用”。
  */
-function ProcessingCell({
+export function ProcessingCell({
   storage,
   processors,
   presets,

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -82,7 +83,8 @@ func (o *operation) saveInlineImages(ctx context.Context, q *provider.QueryResul
 			image := o.inlineImages[index]
 			asset, url, err := o.e.opts.Saver.SaveGenerated(ctx, provider.SaveGeneratedInput{
 				UserID: o.task.UserID, TaskID: o.task.ID, Kind: o.modelKind(), MimeType: image.mime,
-				Body: bytes.NewReader(image.data),
+				OutputKey: fmt.Sprintf("inline:%d", index),
+				Body:      bytes.NewReader(image.data),
 			})
 			if err != nil {
 				return terminalErr("", "保存生成图片失败", redactError(err, o.red.str))

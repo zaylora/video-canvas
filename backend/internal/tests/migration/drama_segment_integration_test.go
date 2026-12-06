@@ -3,7 +3,6 @@ package migration_test
 import (
 	"context"
 	"io/fs"
-	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -13,22 +12,7 @@ import (
 
 func TestDramaSegmentMigration_Upgrade(t *testing.T) {
 	db := isolatedDB(t)
-	before := fstest.MapFS{}
-	names, err := fs.Glob(migrations.FS, "*.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range names {
-		// 0027 给片段表加列，片段表要到升级步骤才建，所以一并留到后面
-		if strings.HasPrefix(name, "0018_") || strings.HasPrefix(name, "0027_") || strings.HasPrefix(name, "0090_") {
-			continue
-		}
-		data, err := migrations.FS.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		before[name] = &fstest.MapFile{Data: data}
-	}
+	before := migrationsBefore(t, "0097_", "0018_", "0027_", "0090_")
 	if err := migration.Run(context.Background(), db, migration.Options{FS: before, Logger: testLogger()}); err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { ChevronRight, Film } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { RecentDeletedProjects } from "@/components/home/project-cleanup";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDramaList } from "@/hooks/use-drama-list";
 
@@ -31,6 +32,7 @@ export default function DramaListPage() {
         <div className="mb-5 flex items-center gap-2">
           <h2 className="text-[17px] font-semibold">我的短剧</h2>
           {total > 0 && <span className="text-muted-foreground text-sm tabular-nums">{total}</span>}
+          <RecentDeletedProjects />
           {total > PREVIEW_COUNT && (
             <Link
               to="/canvases?scope=drama"

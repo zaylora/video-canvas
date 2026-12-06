@@ -3,6 +3,7 @@ import { adminStorageEndpoints as ep } from "./endpoints";
 import type {
   ListStoragesParams,
   ProbeResult,
+  StorageBudget,
   StorageCreateRequest,
   StorageDeleteCheck,
   StorageOption,
@@ -81,6 +82,9 @@ export const createStorage = (body: StorageCreateRequest) =>
  */
 export const updateStorage = (id: number, body: StorageUpdateRequest) =>
   service.put<StorageView>(ep.update(id), body);
+
+export const setStorageBudget = (id: number, body: StorageBudget) =>
+  service.put<StorageBudget>(ep.budget(id), body);
 
 /**
  * 替换凭证（super_admin）：AccessKey ID 与 Secret 必须一起换；后端先用新凭证测试，不通过则什么都不改（400 / 51007）

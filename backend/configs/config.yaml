@@ -85,6 +85,7 @@ storage:
   # 这里只保留内置的本地磁盘（开发用，也是对象存储配好之前的兜底）和全局上限。
   max_upload_bytes: 209715200 # 200MB
   max_result_bytes: 2147483648 # 2GB
+  quota_enforced: false
   signed_ttl: 1h # 存储自己没配签名有效期时的兜底
   local:
     dir: ./data/assets

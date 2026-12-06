@@ -34,10 +34,14 @@ type UploadIntentRepo interface {
 	GetByID(ctx context.Context, userID, id uint64) (*model.AssetUploadIntent, error)
 	// Complete 标记完成，已完成或不存在返回 repository.ErrNotFound。
 	Complete(ctx context.Context, id uint64, at time.Time) error
-	// ListExpired 返回已过期且未完成的意图。
+	// ListExpired 返回已过期且仍需清理的意图。
 	ListExpired(ctx context.Context, now time.Time, limit int) ([]model.AssetUploadIntent, error)
 	// Delete 删除一条意图，不存在不算错误。
 	Delete(ctx context.Context, id uint64) error
+}
+
+type deferredUploadCleanup interface {
+	DeferCleanup(context.Context, uint64) error
 }
 
 // SetUploadIntents 注入上传意图仓储，开启浏览器直传能力。没有注入时所有上传都回退到后端中转。
@@ -52,13 +56,14 @@ type UploadIntentInput struct {
 
 // UploadIntentView 是申请直传的结果。Mode 为 proxy 表示当前存储不支持（或没开）直传，客户端应走 POST /assets。
 type UploadIntentView struct {
-	Mode      string            `json:"mode"` // proxy / direct
-	IntentID  uint64            `json:"intent_id,omitempty"`
-	Method    string            `json:"method,omitempty"`  // post / put
-	URL       string            `json:"url,omitempty"`     // 上传地址
-	Fields    map[string]string `json:"fields,omitempty"`  // post：必须原样放进表单的字段
-	Headers   map[string]string `json:"headers,omitempty"` // put：必须带上的请求头
-	ExpiresAt time.Time         `json:"expires_at,omitempty"`
+	Mode           string            `json:"mode"` // proxy / direct
+	IntentID       uint64            `json:"intent_id,omitempty"`
+	Method         string            `json:"method,omitempty"`  // post / put
+	URL            string            `json:"url,omitempty"`     // 上传地址
+	Fields         map[string]string `json:"fields,omitempty"`  // post：必须原样放进表单的字段
+	Headers        map[string]string `json:"headers,omitempty"` // put：必须带上的请求头
+	ExpiresAt      time.Time         `json:"expires_at,omitempty"`
+	ProxySupported bool              `json:"proxy_supported,omitempty"`
 }
 
 // CreateUploadIntent 申请一次浏览器直传：校验参数、记录意图、签发上传凭证。
@@ -106,17 +111,33 @@ func (s *AssetService) CreateUploadIntent(ctx context.Context, userID uint64, in
 	intent := &model.AssetUploadIntent{
 		UserID: userID, StorageID: h.ID, StorageKey: key, FileName: sanitizeAssetFileName(in.FileName),
 		MimeType: mimeType, Kind: assetKindOfMime(mimeType), DeclaredSize: in.Size, ExpiresAt: s.now().Add(uploadIntentTTL),
+		ExpectedStorageVersion: h.Version,
+	}
+	if staged, ok := s.intents.(stagedUploadIntents); ok && staged.UsesUploadStaging() {
+		if _, supportsCopy := h.Storage.(storage.Copier); !supportsCopy {
+			return &UploadIntentView{Mode: "proxy"}, nil
+		}
+		intent.StagingKey = "uploads/staging/" + newAssetUUID()
 	}
 	if err := s.intents.Create(ctx, intent); err != nil {
+		if errors.Is(err, repository.ErrRevisionConflict) || errors.Is(err, repository.ErrNotFound) {
+			return nil, errcode.ErrStorageVersionConflict.WithMsg("存储配置已变化，请重新上传")
+		}
+		if errors.Is(err, repository.ErrStorageQuotaExceeded) {
+			return nil, personalStorageQuotaExceeded(err)
+		}
 		return nil, fmt.Errorf("记录上传申请失败: %w", err)
 	}
 
 	// 4. 签发凭证；失败要撤销刚记录的意图，不留没有凭证的孤儿记录
+	if intent.StagingKey != "" {
+		limit = in.Size
+	}
 	du, err := up.DirectUpload(ctx, storage.DirectUploadRequest{
-		Key: key, ContentType: mimeType, Size: in.Size, MaxSize: limit, TTL: uploadIntentTTL,
+		Key: signedUploadKey(intent), ContentType: mimeType, Size: in.Size, MaxSize: limit, TTL: uploadIntentTTL,
 	})
 	if err != nil {
-		if derr := s.intents.Delete(ctx, intent.ID); derr != nil {
+		if derr := s.intents.Delete(context.WithoutCancel(ctx), intent.ID); derr != nil {
 			logger.Warn("撤销上传申请失败", zap.Uint64("intent_id", intent.ID), zap.Error(derr))
 		}
 		if errors.Is(err, storage.ErrTooLarge) {
@@ -126,12 +147,17 @@ func (s *AssetService) CreateUploadIntent(ctx context.Context, userID uint64, in
 	}
 	return &UploadIntentView{
 		Mode: "direct", IntentID: intent.ID, Method: du.Method, URL: du.URL, Fields: du.Fields, Headers: du.Headers, ExpiresAt: intent.ExpiresAt,
+		ProxySupported: intent.StagingKey != "",
 	}, nil
 }
 
 // CompleteUpload 登记一次直传：浏览器已经把文件传到桶里，这里复核大小、按内容嗅探类型、探测元数据，然后插入素材行。
 // 直传绕过了后端，所以这里是唯一的把关点：不合法的对象会被删除，不会留在桶里。
 func (s *AssetService) CompleteUpload(ctx context.Context, userID, intentID uint64) (*model.AssetView, error) {
+	return s.completeUpload(ctx, userID, intentID, nil)
+}
+
+func (s *AssetService) completeUpload(ctx context.Context, userID, intentID uint64, proxyBody io.Reader) (*model.AssetView, error) {
 	// 1. 按用户读取意图；别人的和不存在统一返回“不存在”
 	if s.intents == nil {
 		return nil, errcode.ErrUploadDirectDisabled
@@ -148,6 +174,9 @@ func (s *AssetService) CompleteUpload(ctx context.Context, userID, intentID uint
 	if in.CompletedAt != nil {
 		return s.viewByKey(ctx, in.StorageKey)
 	}
+	if in.CancelledAt != nil {
+		return nil, errcode.ErrUploadIntentNotFound
+	}
 
 	// 3. 找到申请时的存储（不是当前默认存储），并确认它支持复核
 	h, stat, ranger, err := s.directStore(ctx, in)
@@ -160,7 +189,16 @@ func (s *AssetService) CompleteUpload(ctx context.Context, userID, intentID uint
 		s.discardUpload(ctx, h, in)
 		return nil, errcode.ErrUploadIntentNotFound
 	}
+	if proxyBody != nil {
+		return s.completeProxyUpload(ctx, in, h, stat, ranger, proxyBody)
+	}
+	if in.StagingKey != "" {
+		return s.completeStagedUpload(ctx, in, h, stat, ranger, nil)
+	}
+	return s.completeDirectObject(ctx, in, h, stat, ranger)
+}
 
+func (s *AssetService) completeDirectObject(ctx context.Context, in *model.AssetUploadIntent, h *storage.Handle, stat storage.Statter, ranger storage.RangeOpener) (*model.AssetView, error) {
 	// 5. 复核对象：还没传完 / 实际大小与申请不一致
 	info, err := stat.Stat(ctx, in.StorageKey)
 	if err != nil {
@@ -197,9 +235,26 @@ func (s *AssetService) CompleteUpload(ctx context.Context, userID, intentID uint
 		name = "unnamed" + mimeExt(mime)
 	}
 	asset := &model.Asset{
-		UserID: userID, Kind: assetKindOfMime(mime), StorageID: in.StorageID, StorageKey: in.StorageKey, MimeType: mime,
+		UserID: in.UserID, Kind: assetKindOfMime(mime), StorageID: in.StorageID, StorageKey: in.StorageKey, MimeType: mime,
 		ByteSize: info.Size, Width: meta.Width, Height: meta.Height, DurationMs: meta.DurationMs,
 		Source: model.AssetSourceUpload, FileName: name,
+	}
+	return s.registerDirectAsset(ctx, in, asset)
+}
+
+type transactionalUploadIntents interface {
+	CompleteAsset(context.Context, uint64, time.Time, *model.Asset) error
+}
+
+func (s *AssetService) registerDirectAsset(ctx context.Context, in *model.AssetUploadIntent, asset *model.Asset) (*model.AssetView, error) {
+	if intents, ok := s.intents.(transactionalUploadIntents); ok {
+		if err := intents.CompleteAsset(ctx, in.ID, s.now(), asset); err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				return nil, errcode.ErrUploadIntentNotFound
+			}
+			return nil, fmt.Errorf("保存直传素材记录失败: %w", err)
+		}
+		return assetView(asset, s.fileURL(asset.StorageKey)), nil
 	}
 	if err := s.repo.Create(ctx, asset); err != nil {
 		if errors.Is(err, repository.ErrDuplicate) {
@@ -264,6 +319,9 @@ func readHead(ctx context.Context, r storage.RangeOpener, key string, n int64) (
 
 // discardUpload 删除一次不合法 / 过期的直传：对象和意图都删，失败只记日志（过期清理任务会兜底）。
 func (s *AssetService) discardUpload(ctx context.Context, h *storage.Handle, in *model.AssetUploadIntent) {
+	if _, managed := s.intents.(transactionalUploadIntents); managed {
+		return
+	}
 	s.cleanup(ctx, h.Storage, in.StorageKey)
 	if err := s.intents.Delete(context.WithoutCancel(ctx), in.ID); err != nil {
 		logger.Warn("删除上传意图失败", zap.Uint64("intent_id", in.ID), zap.Error(err))
@@ -283,18 +341,11 @@ func (s *AssetService) CleanupUploads(ctx context.Context, limit int) (int, erro
 	}
 	cleaned := 0
 	for i := range rows {
-		in := &rows[i]
-		h, err := s.stores.Get(ctx, in.StorageID)
-		if err != nil {
-			logger.Warn("清理过期上传：存储不可用，留到下一轮", zap.Uint64("intent_id", in.ID), zap.Uint64("storage_id", in.StorageID), zap.Error(err))
-			continue
-		}
-		if err := h.Storage.Delete(ctx, in.StorageKey); err != nil {
-			logger.Warn("清理过期上传：删除对象失败，留到下一轮", zap.Uint64("intent_id", in.ID), zap.String("key", in.StorageKey), zap.Error(err))
-			continue
-		}
-		if err := s.intents.Delete(ctx, in.ID); err != nil {
-			logger.Warn("清理过期上传：删除意图失败", zap.Uint64("intent_id", in.ID), zap.String("id", strconv.FormatUint(in.ID, 10)), zap.Error(err))
+		if err := s.cleanupDirectIntent(ctx, &rows[i]); err != nil {
+			if intents, ok := s.intents.(deferredUploadCleanup); ok {
+				err = errors.Join(err, intents.DeferCleanup(ctx, rows[i].ID))
+			}
+			logger.Warn("清理过期上传失败，等待重试", zap.String("id", strconv.FormatUint(rows[i].ID, 10)), zap.Error(err))
 			continue
 		}
 		cleaned++

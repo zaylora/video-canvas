@@ -13,6 +13,17 @@ describe("错误提示的附带动作", () => {
     expect(getErrorAction(40001)).toBeNull();
   });
 
+  test("业务动作可读取本次响应的配额差额数据", () => {
+    const details = { required_bytes: "5000", available_bytes: "1000" };
+    let received: unknown;
+    registerErrorAction(40018, (data) => {
+      received = data;
+      return { label: "清理空间", onClick: () => {} };
+    });
+    expect(getErrorAction(40018, details)?.label).toBe("清理空间");
+    expect(received).toEqual(details);
+  });
+
   test("注册后按错误码取到，点击时执行注册的回调", () => {
     let clicked = 0;
     registerErrorAction(40001, () => ({ label: "去充值", onClick: () => (clicked += 1) }));

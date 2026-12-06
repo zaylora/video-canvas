@@ -4,6 +4,7 @@ import { motion, MotionConfig } from "motion/react";
 
 import { AppSidebar } from "@/components/home/app-sidebar";
 import { SiteHeader } from "@/components/home/site-header";
+import { PersonalStorageUsageProvider } from "@/components/personal-storage-usage";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { usePageTitle } from "@/hooks/use-page-title";
 import { DURATION, EASE_OUT } from "@/lib/motion";
@@ -71,11 +72,13 @@ export default function HomeLayout() {
           }
         }}
       >
-        <AppSidebar />
-        <SidebarInset className="ring-border min-w-0 md:peer-data-[variant=inset]:rounded-[22px] md:peer-data-[variant=inset]:shadow-[0_12px_40px_-18px_oklch(0_0_0/0.35)] md:peer-data-[variant=inset]:ring-1">
-          <SiteHeader />
-          <PageTransition />
-        </SidebarInset>
+        <PersonalStorageUsageProvider>
+          <AppSidebar />
+          <SidebarInset className="ring-border min-w-0 md:peer-data-[variant=inset]:rounded-[22px] md:peer-data-[variant=inset]:shadow-[0_12px_40px_-18px_oklch(0_0_0/0.35)] md:peer-data-[variant=inset]:ring-1">
+            <SiteHeader />
+            <PageTransition />
+          </SidebarInset>
+        </PersonalStorageUsageProvider>
       </SidebarProvider>
     </MotionConfig>
   );

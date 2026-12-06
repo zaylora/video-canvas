@@ -510,7 +510,7 @@ func TestCanvasCollaborationGenerationGrantLifecycle(t *testing.T) {
 }
 
 func TestCanvasCollaborationGenerationPublishesOwnedCopies(t *testing.T) {
-	for _, outcome := range []string{"owner-first", "member-first", "member-canceled"} {
+	for _, outcome := range []string{"owner-first", "member-first", "member-canceled", "project-output"} {
 		t.Run(outcome, func(t *testing.T) { testCanvasParallelGeneration(t, outcome) })
 	}
 }
@@ -582,6 +582,8 @@ func testCanvasParallelGeneration(t *testing.T, outcome string) {
 	switch outcome {
 	case "owner-first":
 		assertCanvasMemberMedia(t, db, share, canvas, tasks, owner, viewer, project, task, confirmed.Revision, 3)
+	case "project-output":
+		assertCanvasProjectOutput(t, db, canvas, tasks, owner, viewer, project, task)
 	case "member-canceled":
 		task.Status = model.TaskCanceled
 		if err := tasks.FinalizeCanvasCollaboration(ctx, task); err != nil {
@@ -591,6 +593,32 @@ func testCanvasParallelGeneration(t *testing.T, outcome string) {
 		if err != nil || !strings.Contains(string(snapshot.PayloadJSON), `"activeOutputId":"512"`) || !strings.Contains(string(snapshot.PayloadJSON), `"status":"done"`) {
 			t.Fatalf("首选任务取消时已有结果应成为主结果: %+v, %v", snapshot, err)
 		}
+	}
+}
+
+func assertCanvasProjectOutput(t *testing.T, db *gorm.DB, canvas *repository.CanvasCollaborationRepository, tasks *repository.GenerationTaskRepository, owner, viewer uint64, project *model.CanvasProject, task *model.GenerationTask) {
+	t.Helper()
+	ctx := t.Context()
+	asset := model.Asset{UserID: owner, Kind: "image", Source: model.AssetSourceGenerated, StorageKey: "project/result.png", TaskID: &task.ID}
+	if err := db.Create(&asset).Error; err != nil {
+		t.Fatal(err)
+	}
+	task.OutputOwnerID, task.Status = owner, model.TaskSucceeded
+	task.OutputJSON = datatypes.JSON(fmt.Sprintf(`[{"asset_id":%d,"url":"/files/project/result.png","media_type":"image"}]`, asset.ID))
+	if err := tasks.FinalizeCanvasCollaboration(ctx, task); err != nil || task.CollaborationAppliedRevision == 0 {
+		t.Fatalf("项目产物应写回画布: %v", err)
+	}
+	page, err := canvas.Replay(ctx, viewer, project.ID, project.CollaborationEpoch, task.CollaborationAppliedRevision-1, 20)
+	if err != nil || len(page.Events) != 1 || len(page.Events[0].Changes) != 1 {
+		t.Fatalf("查看者应收到项目素材回填事件: %+v，%v", page, err)
+	}
+	fields := page.Events[0].Changes[0].Fields
+	if string(fields["data.assetId"]) != fmt.Sprintf(`"%d"`, asset.ID) || !strings.Contains(string(fields["data.src"]), "/api/v1/canvas-media/") {
+		t.Fatalf("查看者应看到同一素材及其受保护的地址: %+v", fields)
+	}
+	var count int64
+	if err := db.Model(&model.Asset{}).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("项目产物应只登记一次: %d，%v", count, err)
 	}
 }
 

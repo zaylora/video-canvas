@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>回收站体验原型 · 连镜</title>
+<style>
+  :root { color-scheme:light dark; --bg:oklch(.985 0 0); --surface:oklch(1 0 0); --text:oklch(.145 0 0); --muted:oklch(.556 0 0); --border:oklch(.922 0 0); --wash:oklch(.97 0 0); --primary:oklch(.205 0 0); --primary-text:oklch(.985 0 0); --danger:oklch(.577 .245 27.325); --veil:oklch(0 0 0 / .36); --motion:cubic-bezier(.2,0,0,1) }
+  @media (prefers-color-scheme:dark) { :root { --bg:oklch(.145 0 0); --surface:oklch(.205 0 0); --text:oklch(.985 0 0); --muted:oklch(.708 0 0); --border:oklch(1 0 0 / .1); --wash:oklch(.269 0 0); --primary:oklch(.922 0 0); --primary-text:oklch(.205 0 0); --danger:oklch(.704 .191 22.216) } }
+  * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif }
+  main { width:min(100% - 40px,880px); margin:40px auto 72px }
+  header, .toolbar, .actions, .footer, .dialog-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px }
+  h1 { font-size:27px; margin:3px 0 0; letter-spacing:-.035em }
+  h2 { font-size:19px; margin:0 0 6px }
+  p { margin:0 }
+  .caption, .meta, #feedback { color:var(--muted); font-size:13px }
+  .toolbar { margin:20px 0 10px }
+  #feedback { margin-bottom:12px; font-variant-numeric:tabular-nums }
+  button, input { font:inherit }
+  button { color:inherit; cursor:pointer; background:var(--surface); border:1px solid var(--border); border-radius:8px; min-height:34px; padding:5px 11px; transition:background 120ms var(--motion),transform 120ms var(--motion) }
+  button:hover { background:var(--wash) }
+  button:active { transform:scale(.96) }
+  button:disabled { opacity:.5; cursor:default }
+  button:focus-visible, input:focus-visible { outline:2px solid var(--primary); outline-offset:2px }
+  button.danger { color:var(--danger) }
+  button.primary { background:var(--primary); color:var(--primary-text); border-color:transparent }
+  button.link { border:0; background:transparent; padding:0; min-height:28px; text-align:left }
+  button.link:hover { text-decoration:underline; text-underline-offset:3px }
+  input[type=search] { width:min(100%,300px); padding:7px 11px; min-height:36px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:inherit }
+  input[type=checkbox] { accent-color:var(--primary); width:16px; height:16px; margin:0 }
+  #entries { list-style:none; margin:0; padding:0; border:1px solid var(--border); border-radius:12px; overflow:hidden; background:var(--surface) }
+  .row { display:grid; grid-template-columns:16px 76px minmax(0,1fr) auto; align-items:center; gap:12px; padding:13px 16px }
+  .row + .row { border-top:1px solid var(--border) }
+  .row[data-selected=true] { background:var(--wash) }
+  .thumb { position:relative; overflow:hidden; display:grid; place-items:center; padding:0; background:var(--wash); width:76px; height:52px; color:var(--muted); font-size:12px }
+  .thumb img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
+  .name { font-weight:650; overflow-wrap:anywhere }
+  .meta { overflow-wrap:anywhere }
+  .empty { padding:42px 18px; text-align:center; color:var(--muted) }
+  .footer { margin-top:10px }
+  dialog { width:min(100% - 32px,500px); border:1px solid var(--border); color:var(--text); padding:20px; border-radius:12px; background:var(--surface) }
+  dialog[open] { animation:appear 240ms var(--motion) both }
+  dialog.closing { animation:appear 168ms var(--motion) reverse both }
+  dialog::backdrop { background:var(--veil) }
+  .dialog-actions { justify-content:flex-end; margin-top:16px }
+  .dialog-list { max-height:45vh; overflow:auto; padding:0; margin:12px 0 0; list-style:none; border-top:1px solid var(--border) }
+  .dialog-list li { padding:8px 0; border-bottom:1px solid var(--border); overflow-wrap:anywhere }
+  .cover { width:100%; max-height:240px; object-fit:cover; border-radius:8px; margin:8px 0 10px }
+  @keyframes appear { from { opacity:0; transform:translateY(5px) } to { opacity:1; transform:translateY(0) } }
+  @media(max-width:620px) { main { width:calc(100% - 28px); margin-top:22px } .row { grid-template-columns:16px 56px minmax(0,1fr); gap:9px; padding-inline:10px } .thumb { width:56px; height:44px } .row .actions { grid-column:3; justify-content:flex-start } #selection { width:100% } }
+  @media(prefers-reduced-motion:reduce) { *, dialog[open], dialog.closing { animation:none; transition:none } }
+</style>
+<main>
+  <header><div><p class="caption">我的空间</p><h1>回收站</h1></div><button id="clear" class="danger" hidden></button></header>
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="搜索名称或原位置" aria-label="搜索名称或原位置">
+    <div id="selection" class="actions" hidden><span id="count" class="caption"></span><button id="restore">恢复所选</button><button id="remove" class="danger">永久删除所选</button></div>
+  </div>
+  <p id="feedback" role="status"></p>
+  <ul id="entries" aria-label="回收站项目"></ul>
+  <div class="footer"><button id="history" class="link">释放记录</button><button id="reset" class="link caption">重置示例</button></div>
+</main>
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <h2 id="dialog-title"></h2><div id="dialog-body"></div>
+  <div class="dialog-actions"><button id="cancel">关闭</button><button id="confirm" class="primary" hidden></button></div>
+</dialog>
+<script>
+  const coverRoot = '../../../web/public/presets/style/';
+  const original = [
+    { key:'canvas', title:'雨夜追车分镜', kind:'画布', place:'我的画布', removed:'12 月 6 日', expiry:'12 月 13 日', cover:'006-crime_suspense.webp', description:'18 个节点 · 第三幕追车与转场分镜' },
+    { key:'drama', title:'雾城来信', kind:'短剧', place:'短剧工作室', removed:'12 月 5 日', expiry:'12 月 12 日', cover:'008-nineties.webp', description:'8 集 · 都市悬疑。涉及旧邮局与未寄出的信' },
+    { key:'video', title:'雨夜追车·试拍.mp4', kind:'视频', place:'个人资产库 / 粗剪', removed:'12 月 5 日', expiry:'12 月 12 日', cover:'021-neon_punk.webp', size:320, description:'00:42 · 1920 × 1080' },
+    { key:'still', title:'旧邮局·场景概念图.webp', kind:'图片', place:'个人资产库 / 雾城来信', removed:'12 月 4 日', expiry:'12 月 11 日', cover:'017-retro_film.webp', size:24, description:'1920 × 1080' },
+    { key:'audio', title:'雨声环境音.wav', kind:'音频', place:'个人资产库 / 声音', removed:'12 月 4 日', expiry:'12 月 11 日', size:6, description:'01:18 · 立体声' }
+  ];
+  const byId = (id) => document.getElementById(id);
+  const totalSize = (items) => items.reduce((sum, item) => sum + (item.size || 0), 0);
+  const dialog = byId('dialog');
+  let entries = [...original];
+  let history = [];
+  let selected = new Set();
+  let operation;
+  let focusTarget;
+  let processing = [];
+  let completionTimer;
+  let message = '';
+
+  function rows(items, formatter) {
+    return `<ul class="dialog-list">${items.map(formatter).join('')}</ul>`;
+  }
+
+  function render() {
+    const query = byId('search').value.trim().toLowerCase();
+    const visible = entries.filter(({title, place}) => `${title} ${place}`.toLowerCase().includes(query));
+    const removable = entries.filter((item) => !processing.includes(item));
+    const chosen = entries.filter((item) => selected.has(item.key));
+    const screenFocus = document.activeElement?.closest('[data-action]');
+    byId('clear').hidden = Boolean(query || !removable.length || processing.length);
+    byId('clear').textContent = '清空回收站';
+    byId('selection').hidden = !chosen.length;
+    byId('count').textContent = `已选 ${chosen.length} 项`;
+    byId('remove').disabled = Boolean(processing.length);
+    byId('feedback').textContent = message || `${entries.length} 项 · 示例数据`;
+    byId('entries').innerHTML = visible.map((item) => {
+      const busy = processing.includes(item);
+      return `<li class="row" data-selected="${selected.has(item.key)}"><input id="select-${item.key}" type="checkbox" data-key="${item.key}" aria-label="选择 ${item.title}" ${selected.has(item.key) ? 'checked' : ''} ${busy ? 'disabled' : ''}>
+        <button id="preview-${item.key}" class="thumb" data-action="preview" data-key="${item.key}" aria-label="预览 ${item.title}">${item.kind}${item.cover ? `<img src="${coverRoot}${item.cover}" alt="">` : ''}</button>
+        <div><button class="link name" data-action="preview" data-key="${item.key}">${item.title}</button><p class="meta">${item.kind} · ${item.place}</p><p class="meta">${item.removed}删除 · ${item.expiry}前可恢复${item.size ? ` · ${item.size} MB` : ''}</p></div>
+        <div class="actions">${busy ? '<span class="meta">正在删除</span>' : `<button data-action="restore" data-key="${item.key}">恢复</button><button data-action="purge" data-key="${item.key}" class="danger">永久删除</button>`}</div>
+      </li>`;
+    }).join('') || `<li class="empty">${query && entries.length ? '没有找到匹配的内容' : '回收站为空'}</li>`;
+    if (screenFocus && !dialog.open) {
+      const selector = `[data-action="${screenFocus.dataset.action}"][data-key="${screenFocus.dataset.key}"]`;
+      (document.querySelector(selector) || byId('search')).focus();
+    }
+  }
+
+  function openDialog(title, text, label, action) {
+    focusTarget = document.activeElement;
+    byId('dialog-title').textContent = title;
+    byId('dialog-body').innerHTML = text;
+    byId('cancel').textContent = label ? '取消' : '关闭';
+    byId('confirm').hidden = !label;
+    byId('confirm').textContent = label || '';
+    operation = action;
+    dialog.showModal();
+    byId('cancel').focus();
+  }
+
+  function closeDialog() {
+    if (dialog.classList.contains('closing')) return;
+    const finish = () => {
+      dialog.classList.remove('closing');
+      dialog.close();
+      if (focusTarget?.isConnected && !focusTarget.hidden) focusTarget.focus();
+      else byId('search').focus();
+    };
+    if (matchMedia('(prefers-reduced-motion:reduce)').matches) finish();
+    else {
+      dialog.classList.add('closing');
+      window.setTimeout(finish, 168);
+    }
+  }
+
+  function restore(items) {
+    entries = entries.filter((item) => !items.includes(item));
+    selected.clear();
+    message = items.length === 1 ? `「${items[0].title}」已恢复至${items[0].place}` : `已恢复 ${items.length} 项到原位置`;
+    render();
+  }
+
+  function review(items, title) {
+    if (processing.length || !items.length) return;
+    const list = rows(items, (item) => `<li><strong>${item.title}</strong><p class="meta">${item.kind} · ${item.place}${item.size ? ` · ${item.size} MB` : ''}</p></li>`);
+    openDialog(title, `<p>将永久删除 ${items.length} 项，预计释放 <strong>${totalSize(items)} MB</strong>。删除后无法恢复。</p>${list}`, '确认永久删除', () => {
+      processing = items;
+      selected.clear();
+      message = `正在删除 ${items.length} 项`;
+      render();
+      completionTimer = window.setTimeout(() => {
+        history.unshift(...items.filter((item) => item.size));
+        entries = entries.filter((item) => !items.includes(item));
+        processing = [];
+        message = `已永久删除 ${items.length} 项，实际释放 ${totalSize(items)} MB`;
+        render();
+      }, 700);
+    });
+  }
+
+  byId('entries').addEventListener('change', (event) => {
+    if (!event.target.matches('input[type=checkbox]')) return;
+    if (event.target.checked) selected.add(event.target.dataset.key);
+    else selected.delete(event.target.dataset.key);
+    const checkboxId = event.target.id;
+    render();
+    byId(checkboxId)?.focus();
+  });
+  byId('entries').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-action]');
+    if (!button) return;
+    const item = entries.find(({key}) => key === button.dataset.key);
+    if (button.dataset.action === 'restore') restore([item]);
+    if (button.dataset.action === 'purge') review([item], '永久删除条目？');
+    if (button.dataset.action === 'preview') {
+      const cover = item.cover ? `<img class="cover" src="${coverRoot}${item.cover}" alt="${item.title}的示意封面">` : '';
+      openDialog(item.title, `${cover}<p>${item.description}</p><p class="meta">${item.kind} · 原位置 ${item.place} · ${item.expiry}前可恢复</p>`, processing.includes(item) ? '' : '恢复', () => restore([item]));
+    }
+  });
+  byId('search').addEventListener('input', () => { selected.clear(); render(); });
+  byId('clear').addEventListener('click', () => review(entries, '清空回收站？'));
+  byId('restore').addEventListener('click', () => restore(entries.filter((item) => selected.has(item.key))));
+  byId('remove').addEventListener('click', () => review(entries.filter((item) => selected.has(item.key)), '永久删除所选条目？'));
+  byId('history').addEventListener('click', () => openDialog('释放记录', history.length ? rows(history, (item) => `<li>${item.title}<p class="meta">实际释放 ${item.size} MB</p></li>`) : '<p class="meta">暂无已释放的素材</p>'));
+  byId('reset').addEventListener('click', () => {
+    window.clearTimeout(completionTimer);
+    entries = [...original]; history = []; processing = []; selected.clear(); message = '';
+    byId('search').value = '';
+    render();
+  });
+  byId('cancel').addEventListener('click', closeDialog);
+  byId('confirm').addEventListener('click', () => {
+    const submit = operation;
+    operation = undefined;
+    if (!submit) return;
+    submit();
+    closeDialog();
+  });
+  dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(); });
+  render();
+</script>
+</html>

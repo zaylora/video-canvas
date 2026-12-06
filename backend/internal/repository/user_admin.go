@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"time"
 
@@ -131,12 +132,15 @@ func (r *UserRepository) InsertLoginLog(ctx context.Context, l *model.UserLoginL
 
 // UserListFilter 是后台用户列表的筛选与分页条件。
 type UserListFilter struct {
-	ID     uint64 // 非 0 时只查这个用户（详情用）
-	Q      string // 模糊匹配用户名 / 邮箱（ILIKE，% _ \ 已转义）
-	Status string // 为空不筛
-	Role   string // 为空不筛
-	Offset int
-	Limit  int
+	ActorID       uint64
+	StorageFilter string
+	Sort          string
+	ID            uint64 // 非 0 时只查这个用户（详情用）
+	Q             string // 模糊匹配用户名 / 邮箱（ILIKE，% _ \ 已转义）
+	Status        string // 为空不筛
+	Role          string // 为空不筛
+	Offset        int
+	Limit         int
 }
 
 // likeEscaper 把 LIKE 通配符转义成普通字符，避免关键字里的 % _ 匹配到不相关的用户。
@@ -145,7 +149,22 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 // ListAdmin 分页查询后台用户列表（id 倒序）：联积分账户与进行中任务数（不含试跑），同时返回满足筛选的总数。
 // 软删除的用户不出现。
 func (r *UserRepository) ListAdmin(ctx context.Context, f UserListFilter) ([]model.AdminUserRow, int64, error) {
-	base := r.db.WithContext(ctx).Table("users u").Where("u.deleted_at IS NULL")
+	db := r.db.WithContext(ctx)
+	if f.ActorID == 0 && f.Sort == "" && f.StorageFilter == "" {
+		return listAdminUsers(db, f)
+	}
+	var rows []model.AdminUserRow
+	var total int64
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		rows, total, err = listAdminUsers(tx, f)
+		return err
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	return rows, total, err
+}
+
+func listAdminUsers(db *gorm.DB, f UserListFilter) ([]model.AdminUserRow, int64, error) {
+	base := db.Table("users u").Where("u.deleted_at IS NULL")
 	if q := strings.TrimSpace(f.Q); q != "" {
 		like := "%" + likeEscaper.Replace(q) + "%"
 		base = base.Where(`(u.username ILIKE ? ESCAPE '\' OR u.email ILIKE ? ESCAPE '\')`, like, like)
@@ -159,18 +178,36 @@ func (r *UserRepository) ListAdmin(ctx context.Context, f UserListFilter) ([]mod
 	if f.Role != "" {
 		base = base.Where("u.role = ?", f.Role)
 	}
+	base, order, err := adminStorageListQuery(db, base, f)
+	if err != nil {
+		return nil, 0, err
+	}
 	var total int64
 	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var rows []model.AdminUserRow
-	err := base.Session(&gorm.Session{}).
+	err = base.Session(&gorm.Session{}).
 		Select(`u.id, u.username, u.email, u.role, u.status, COALESCE(c.balance, 0) AS balance, COALESCE(c.frozen, 0) AS frozen,
 			(c.user_id IS NOT NULL) AS has_credit_account, u.max_active_tasks, u.last_login_at, u.created_at,
 			(SELECT COUNT(*) FROM generation_tasks t WHERE t.user_id = u.id AND t.is_test = FALSE AND t.status IN ?) AS active_tasks`, activeStatuses()).
 		Joins("LEFT JOIN user_credits c ON c.user_id = u.id").
-		Order("u.id DESC").Offset(f.Offset).Limit(f.Limit).Scan(&rows).Error
+		Order(order).Offset(f.Offset).Limit(f.Limit).Scan(&rows).Error
 	if err != nil {
+		return nil, 0, err
+	}
+	ids := make([]uint64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	usage, err := assetUsageBy(db, "user_id", ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	for index := range rows {
+		rows[index].StorageUsage = usage[rows[index].ID]
+	}
+	if err := attachAdminStorageQuotas(db, f.ActorID, ids, rows); err != nil {
 		return nil, 0, err
 	}
 	return rows, total, nil

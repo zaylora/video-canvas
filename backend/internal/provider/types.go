@@ -314,12 +314,13 @@ var ErrAssetNotFound = errors.New("素材不存在")
 
 // SaveGeneratedInput 是转存一个生成产物所需的信息。
 type SaveGeneratedInput struct {
-	UserID   uint64
-	TaskID   uint64
-	Kind     string // image / video / audio
-	MimeType string
-	FileName string
-	Body     io.Reader
+	UserID    uint64
+	TaskID    uint64
+	OutputKey string
+	Kind      string // image / video / audio
+	MimeType  string
+	FileName  string
+	Body      io.Reader
 	// MaxBytes 是下载大小上限，超出返回错误；0 表示使用存储层默认上限。
 	MaxBytes int64
 }

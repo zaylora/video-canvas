@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>连镜 · 管理端存储管理原型</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: oklch(1 0 0);
+      --foreground: oklch(.145 0 0);
+      --card: oklch(1 0 0);
+      --muted: oklch(.97 0 0);
+      --subtle: oklch(.556 0 0);
+      --border: oklch(.922 0 0);
+      --primary: oklch(.205 0 0);
+      --primary-text: oklch(.985 0 0);
+      --success: oklch(.6 .15 155);
+      --danger: oklch(.577 .245 27.325);
+      --veil: oklch(0 0 0 / .35);
+      --ease: cubic-bezier(.2,0,0,1);
+    }
+    @media(prefers-color-scheme: dark) {
+      :root {
+        --background: oklch(.145 0 0);
+        --foreground: oklch(.985 0 0);
+        --card: oklch(.205 0 0);
+        --muted: oklch(.269 0 0);
+        --subtle: oklch(.708 0 0);
+        --border: oklch(1 0 0 / .10);
+        --primary: oklch(.922 0 0);
+        --primary-text: oklch(.205 0 0);
+        --success: oklch(.75 .15 155);
+        --danger: oklch(.704 .191 22.216);
+      }
+    }
+    * { box-sizing:border-box }
+    body { margin:0; background:var(--background); color:var(--foreground); font:14px/1.55 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+    main { width:min(1040px,calc(100% - 32px)); margin:32px auto 64px }
+    h1,h2,h3,p,dl,dd { margin:0 }
+    h1 { font-size:clamp(22px,4vw,28px); letter-spacing:-.03em }
+    h2 { font-size:16px }
+    h3 { font-size:14px }
+    .subtle,small { color:var(--subtle) }
+    .section { background:var(--card); border:1px solid var(--border); border-radius:12px; margin-top:16px; overflow:hidden }
+    .bar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+    .heading,.row { padding:12px 16px }
+    .row { min-height:60px; border-top:1px solid var(--border) }
+    .row strong { overflow-wrap:anywhere }
+    .navigation { margin-top:16px; padding-bottom:12px; border-bottom:1px solid var(--border) }
+    .status-bad { color:var(--danger) }
+    .status-good { color:var(--success) }
+    .controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+    button,input,select { font:inherit; color:inherit }
+    button,input,select { border:1px solid var(--border); border-radius:8px; background:var(--card); padding:6px 11px }
+    button { cursor:pointer; transition:background 120ms var(--ease) }
+    button:hover,button[aria-pressed="true"],button[aria-current="page"] { background:var(--muted) }
+    button:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid var(--subtle); outline-offset:3px }
+    button:disabled { opacity:.55; cursor:default }
+    .primary,.primary:hover { background:var(--primary); color:var(--primary-text) }
+    .feedback { margin-top:12px; min-height:1.5em }
+    .animate { animation:enter 180ms var(--ease) both }
+    @keyframes enter { from { opacity:0; transform:translateY(4px) } to { opacity:1; transform:translateY(0) } }
+    dialog { color:var(--foreground); background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; width:min(460px,calc(100% - 24px)); max-height:90vh }
+    dialog[open] { animation:enter 240ms var(--ease) both }
+    dialog::backdrop { background:var(--veil) }
+    dialog p,dialog dl,dialog .controls { margin-top:12px }
+    dialog dl div { display:flex; justify-content:space-between; border-bottom:1px solid var(--border); gap:12px; padding:8px 0 }
+    @media(max-width:660px) { main { margin-top:20px } .section { margin-top:12px } }
+    @media(prefers-reduced-motion:reduce) { *,dialog[open] { animation:none; transition:none } }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="bar">
+      <div><p class="subtle">连镜管理后台 · 示例数据</p><h1>存储管理</h1></div>
+      <label class="subtle">演示场景
+        <select id="scenario">
+          <option value="daily">日常巡检</option>
+          <option value="incident">写入异常场景</option>
+        </select>
+      </label>
+    </header>
+    <nav class="controls navigation" aria-label="存储管理" id="navigation">
+      <button type="button" data-go="overview">概览</button>
+      <button type="button" data-go="users">用户空间</button>
+      <button type="button" data-go="cloud">云空间</button>
+      <button type="button" data-go="cleanup">清理与释放</button>
+    </nav>
+    <div id="content"></div>
+    <p class="subtle feedback" id="feedback" role="status"></p>
+  </main>
+  <dialog aria-labelledby="detail-title" id="detail">
+    <h2 id="detail-title"></h2>
+    <div id="detail-body"></div>
+    <div class="controls"><button id="close" type="button">关闭</button><button class="primary" id="confirm" type="button" hidden></button></div>
+  </dialog>
+  <script>
+    const content = document.getElementById('content');
+    const feedback = document.getElementById('feedback');
+    const navigation = document.getElementById('navigation');
+    const scenario = document.getElementById('scenario');
+    const detail = document.getElementById('detail');
+    const confirm = document.getElementById('confirm');
+    const close = document.getElementById('close');
+    const accounts = [
+      { name:'林然', used:18, reserved:6, baseLimit:20, source:'全站默认', grant:0, expiry:'' },
+      { name:'顾舟', used:16, reserved:3, baseLimit:18, source:'创作者套餐', grant:12, expiry:'2026-12-10T18:00:00+08:00' },
+      { name:'许宁', used:9, reserved:0, baseLimit:20, source:'全站默认', grant:0, expiry:'' },
+    ];
+    const jobs = [
+      { name:'雨夜试拍.mov', owner:'林然', size:'1.2 GiB', state:'failed' },
+      { name:'场景参考.webp', owner:'顾舟', size:'24 MiB', state:'released' },
+      { name:'旁白初稿.wav', owner:'许宁', size:'42 MiB', state:'pending' },
+    ];
+    const clouds = ['主用云存储', '备用云存储'];
+    const states = { failed:'需要重试', pending:'正在删除', released:'已释放' };
+    let defaultCloud = 0;
+    let page = 'overview';
+    let filter = 'all';
+    let search = '';
+    let action;
+    let opener;
+
+    const accountLimit = account => account.baseLimit + account.grant;
+    const committed = account => account.used + account.reserved;
+    const isOver = account => committed(account) > accountLimit(account);
+    const cloudHealthy = index => index !== 0 || scenario.value !== 'incident';
+    const expiryLabel = account => new Intl.DateTimeFormat('zh-CN', {
+      month:'long', day:'numeric', hour:'2-digit', minute:'2-digit', timeZone:'Asia/Shanghai',
+    }).format(new Date(account.expiry));
+
+    function overview() {
+      const failed = jobs.filter(job => job.state === 'failed').length;
+      const over = accounts.filter(isOver).length;
+      const expanded = accounts.some(account => account.expiry);
+      const healthy = cloudHealthy(defaultCloud);
+      const tasks = [
+        failed && [`清理需要人工处理 · ${failed} 项`, '查看失败原因与重试条件', '查看待处理任务', 'cleanup/failed'],
+        over && [`用户超额 · ${over} 人`, '核对额度来源和在途预留', '查看超额用户', 'users/over'],
+        expanded && ['临时扩容', '按到期时间排序', '查看临时扩容', 'users/expanded'],
+      ].filter(Boolean);
+      return `<section class="section"><div class="heading bar"><div>
+        <h2>默认写入 · ${clouds[defaultCloud]}</h2>
+        <p class="${healthy ? 'subtle' : 'status-bad'}">${healthy ? '最近检测正常' : '写入检测异常，新上传和素材保存可能受影响'} · 12 月 6 日 10:42</p>
+      </div><button data-go="cloud">${healthy ? '管理云空间' : '查看写入异常'}</button></div></section>
+      <section class="section"><div class="heading"><h2>待处理</h2></div>
+        ${tasks.map(([title, status, label, route]) => `<div class="row bar"><div><strong>${title}</strong><p class="subtle">${status}</p></div><button data-go="${route}">${label}</button></div>`).join('') || '<p class="row subtle">当前没有待处理事项。</p>'}
+      </section>`;
+    }
+
+    function filterButtons(options) {
+      return options.map(([value, label]) => `<button type="button" data-filter="${value}" aria-pressed="${filter === value}">${label}</button>`).join('');
+    }
+
+    function users() {
+      const matches = accounts.map((account,index) => ({account,index})).filter(({account}) =>
+        account.name.includes(search) && (filter !== 'over' || isOver(account)) && (filter !== 'expanded' || account.expiry));
+      if (filter === 'expanded') matches.sort((first,second) => Date.parse(first.account.expiry) - Date.parse(second.account.expiry));
+      return `<section class="section">
+        <div class="heading bar"><h2>用户空间</h2><button data-open="policy">配额策略</button></div>
+        <div class="heading controls">${filterButtons([['all','全部'],['over','已超额（含预留）'],['expanded','临时扩容中']])}
+          <form id="search"><input type="search" aria-label="搜索用户" placeholder="搜索用户" maxlength="40"> <button>搜索</button></form></div>
+        ${matches.map(({account,index}) => `<div class="row bar"><div><strong>${account.name}</strong><p class="subtle">${account.expiry ? `临时扩容于 ${expiryLabel(account)} 到期` : account.source}</p></div>
+          <div class="controls"><span>已用 ${account.used} / ${accountLimit(account)} GiB</span>${isOver(account) ? '<span class="status-bad">含预留已超额</span>' : ''}<button data-open="user/${index}">查看空间</button></div></div>`).join('') || '<p class="row subtle">没有符合条件的用户。</p>'}
+      </section>`;
+    }
+
+    function cloud() {
+      return `<section class="section"><div class="heading bar"><h2>云存储列表</h2><span class="subtle">最近检测 12 月 6 日 10:42</span></div>
+        ${clouds.map((name,index) => `<div class="row bar"><div><strong>${name}</strong><p class="subtle">${index === defaultCloud ? '当前默认写入 · ' : ''}<span class="${cloudHealthy(index) ? '' : 'status-bad'}">${cloudHealthy(index) ? '检测正常' : '写入检测失败'}</span> · ${index ? '桶容量未采集' : '登记素材占用 58.6 GiB'}</p></div>
+        <div class="controls"><button data-open="storage/${index}">详情</button>${index === defaultCloud ? '' : `<button data-open="switch/${index}">设为默认</button>`}</div></div>`).join('')}
+      </section>`;
+    }
+
+    function cleanup() {
+      const rows = jobs.map((job,index) => {
+        if (filter !== 'all' && job.state !== filter) return '';
+        return `<div class="row bar"><div><strong>${job.name}</strong><p class="subtle">${job.owner} · ${job.state === 'released' ? '实际释放' : '仍占用'} ${job.size}</p></div>
+          <div class="controls"><span class="${job.state === 'failed' ? 'status-bad' : ''}">${states[job.state]}</span><button data-open="job/${index}">查看任务</button></div></div>`;
+      }).join('');
+      return `<section class="section"><div class="heading bar"><h2>清理与释放</h2><div class="controls"><button data-open="reconcile">用量核对</button><button data-open="rules">清理规则</button></div></div>
+        <div class="heading controls">${filterButtons([['all','全部'],['failed','待人工处理'],['pending','正在删除'],['released','已释放']])}</div>
+        ${rows || '<p class="row subtle">该状态暂无记录。</p>'}
+      </section>`;
+    }
+
+    function render() {
+      const renderers = { overview, users, cloud, cleanup };
+      navigation.querySelectorAll('button').forEach(button => {
+        if (button.dataset.go === page) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      });
+      content.innerHTML = `<div class="animate">${renderers[page]()}</div>`;
+      const input = content.querySelector('input[type="search"]');
+      if (input) input.value = search;
+    }
+
+    function go(route) {
+      [page, filter = 'all'] = route.split('/');
+      search = '';
+      feedback.textContent = '';
+      render();
+      const title = content.querySelector('h2');
+      if (title) { title.tabIndex = -1; title.focus(); }
+    }
+
+    function show(title, body, buttonLabel, callback) {
+      document.getElementById('detail-title').textContent = title;
+      document.getElementById('detail-body').innerHTML = body;
+      confirm.hidden = !callback;
+      confirm.textContent = buttonLabel || '';
+      action = callback;
+      detail.showModal();
+      close.focus();
+    }
+
+    function inspect(target, button) {
+      opener = button;
+      const [kind, raw] = target.split('/');
+      const index = Number(raw);
+      if (kind === 'user') {
+        const account = accounts[index];
+        const expiry = account.expiry ? `<div><dt>临时扩容到期（北京时间）</dt><dd>${expiryLabel(account)}</dd></div><div><dt>到期后额度</dt><dd>${account.baseLimit} GiB</dd></div>` : '';
+        const risk = account.expiry && committed(account) > account.baseLimit
+          ? `<p class="status-bad">按当前用量和预留估算，到期后将超额 ${committed(account) - account.baseLimit} GiB。</p>`
+          : '';
+        show(account.name, `<dl><div><dt>已用空间</dt><dd>${account.used} GiB</dd></div><div><dt>在途预留</dt><dd>${account.reserved} GiB</dd></div><div><dt>当前生效额度</dt><dd>${accountLimit(account)} GiB</dd></div><div><dt>额度来源</dt><dd>${account.source}${account.grant ? ` + 临时扩容 ${account.grant} GiB` : ''}</dd></div>${expiry}</dl>${risk}
+          <p><label>调整个人基础额度 <select id="limit"><option value="24">24 GiB</option><option value="30">30 GiB</option><option value="40">40 GiB</option></select></label></p><p class="subtle" id="quota-preview" role="status"></p>`, '应用示例额度', () => {
+          account.baseLimit = Number(document.getElementById('limit').value);
+          account.source = '个人设置';
+          feedback.textContent = `已将 ${account.name} 的基础额度调整为 ${account.baseLimit} GiB，当前生效额度为 ${accountLimit(account)} GiB。`;
+          render();
+        });
+        const limit = document.getElementById('limit');
+        const quotaPreview = document.getElementById('quota-preview');
+        const preview = () => {
+          const nextBase = Number(limit.value);
+          const nextLimit = nextBase + account.grant;
+          quotaPreview.textContent = `调整后生效额度 ${nextLimit} GiB${account.grant ? `，到期后 ${nextBase} GiB` : ''}。${committed(account) > nextLimit ? '按当前用量和预留仍超额。' : ''}`;
+        };
+        limit.addEventListener('change', preview);
+        preview();
+      } else if (kind === 'switch') {
+        const ready = cloudHealthy(index);
+        show('核对默认写入切换', `<dl><div><dt>当前</dt><dd>${clouds[defaultCloud]}</dd></div><div><dt>目标</dt><dd>${clouds[index]}</dd></div><div><dt>写入预检</dt><dd class="${ready ? 'status-good' : 'status-bad'}">${ready ? '通过（示例）' : '失败，目标存储写入超时'}</dd></div></dl>
+          <p>${ready ? '新请求写入目标存储。在途任务和旧素材仍使用原存储。' : '当前默认写入保持原位置。请检查目标存储连接，恢复后再预检。'}</p>`, '确认示例切换', ready ? () => {
+          defaultCloud = index;
+          feedback.textContent = `示例默认写入已切换至${clouds[index]}。`;
+          render();
+        } : undefined);
+      } else if (kind === 'storage') {
+        show(clouds[index], `<dl><div><dt>写入角色</dt><dd>${index === defaultCloud ? '当前默认' : '非默认'}</dd></div><div><dt>最近检测</dt><dd>12 月 6 日 10:42 · ${cloudHealthy(index) ? '正常' : '写入超时'}</dd></div><div><dt>桶容量</dt><dd>未采集</dd></div>${index === 0 ? '<div><dt>登记素材占用</dt><dd>58.6 GiB</dd></div>' : ''}</dl>`);
+      } else if (kind === 'job') {
+        const job = jobs[index];
+        const changeState = (state, message) => {
+          job.state = state;
+          feedback.textContent = message;
+          render();
+        };
+        const statusDetail = {
+          failed: '上次删除时原存储不可用。权限和连接恢复后可重试原任务。',
+          pending: '等待核验对象删除并完成用量结算。',
+          released: '对象删除已核验，账号空间用量已结算。',
+        };
+        const jobDetail = `<dl><div><dt>所属用户</dt><dd>${job.owner}</dd></div><div><dt>状态</dt><dd>${states[job.state]}</dd></div><div><dt>${job.state === 'released' ? '实际释放' : '仍占用'}</dt><dd>${job.size}</dd></div></dl><p>${statusDetail[job.state]}</p>`;
+        if (job.state === 'failed') {
+          show(job.name, jobDetail, '重试原任务', () => {
+            changeState('pending', `${job.name} 的重试已提交。可在「正在删除」中查看结算进度。`);
+          });
+        } else if (job.state === 'pending') {
+          show(job.name, jobDetail, '模拟完成结算', () => {
+            changeState('released', `${job.name} 已结算，实际释放 ${job.size}。`);
+          });
+        } else {
+          show(job.name, jobDetail);
+        }
+      } else {
+        const settings = {
+          policy: ['配额策略', '全站默认额度为 20 GiB。这里查看和配置默认额度、套餐及生效计划。'],
+          rules: ['清理规则', '素材按当前保留规则进入回收站。已有清理任务按各自状态继续更新。'],
+          reconcile: ['用量核对', '核对账号登记用量、云存储采集结果及其采集时间。'],
+        };
+        const [title, description] = settings[kind];
+        show(title, `<p>${description}</p>`);
+      }
+    }
+
+    content.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      if (button.dataset.go) go(button.dataset.go);
+      if (button.dataset.open) inspect(button.dataset.open, button);
+      if (button.dataset.filter) {
+        filter = button.dataset.filter;
+        render();
+        content.querySelector('[aria-pressed="true"]')?.focus();
+      }
+    });
+    content.addEventListener('submit', (event) => {
+      if (event.target.id !== 'search') return;
+      event.preventDefault();
+      search = event.target.querySelector('input').value.trim();
+      render();
+      content.querySelector('input[type="search"]')?.focus();
+    });
+    navigation.addEventListener('click', (event) => {
+      const route = event.target.closest('button')?.dataset.go;
+      if (route) go(route);
+    });
+    scenario.addEventListener('change', () => {
+      defaultCloud = 0;
+      go('overview');
+      scenario.focus();
+    });
+    close.addEventListener('click', () => detail.close());
+    detail.addEventListener('close', () => {
+      const replacement = opener && [...content.querySelectorAll('[data-open]')].find(button => button.dataset.open === opener.dataset.open);
+      (replacement ?? content.querySelector('[aria-pressed="true"]') ?? navigation.querySelector('[aria-current="page"]'))?.focus();
+    });
+    confirm.addEventListener('click', () => {
+      const callback = action;
+      detail.close();
+      if (callback) callback();
+    });
+    render();
+  </script>
+</body>
+</html>

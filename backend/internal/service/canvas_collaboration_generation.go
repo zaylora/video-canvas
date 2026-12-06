@@ -57,7 +57,7 @@ type canvasGenerationMediaStore interface {
 
 // stageCollaborationOutputs 为已授权成员的产物准备独立副本，失败时保留发起人的个人产物与正常结算。
 func (s *GenerationTaskService) stageCollaborationOutputs(ctx context.Context, task *model.GenerationTask, outputs []model.TaskOutput) []model.CanvasGenerationMedia {
-	if task.CollaborationEpoch == 0 || len(outputs) == 0 {
+	if task.CollaborationEpoch == 0 || task.OutputOwnerID != 0 || len(outputs) == 0 {
 		return nil
 	}
 	repo, repoOK := s.repo.(canvasGenerationMediaRepo)
@@ -80,6 +80,8 @@ func (s *GenerationTaskService) stageCollaborationOutputs(ctx context.Context, t
 
 // stageMemberOutputs 按同一尝试编号登记产物对象，由结算事务择机确认。
 func stageMemberOutputs(ctx context.Context, repo canvasGenerationMediaRepo, store canvasGenerationMediaStore, task *model.GenerationTask, owner uint64, outputs []model.TaskOutput) []model.CanvasGenerationMedia {
+	ctx = withStorageWriteTarget(ctx, task.OutputStorageID)
+	ctx = context.WithValue(ctx, storageGenerationContextKey{}, task.ID)
 	attempt := rand.Text()
 	copies := make([]model.CanvasGenerationMedia, 0, len(outputs))
 	for _, output := range outputs {

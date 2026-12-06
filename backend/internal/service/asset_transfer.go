@@ -77,7 +77,7 @@ func (s *AssetService) CopyBySha256(ctx context.Context, userID uint64, sha stri
 	}
 
 	// 2. 取当前默认存储：副本写入哪里、记录哪个 storage_id、失败清理哪里，都用这一份，与 ingest 一致
-	dst, err := s.stores.Default(ctx)
+	dst, err := s.writeTarget(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("获取默认存储失败: %w", err)
 	}
@@ -95,25 +95,13 @@ func (s *AssetService) CopyBySha256(ctx context.Context, userID uint64, sha stri
 		//    而且源素材被原用户删除时会连带删除对象，共用会让导入者的素材一起失效。
 		//    key 格式与 ingest 一致：u{用户ID}/{年月}/{随机uuid}{扩展名}
 		key := fmt.Sprintf("u%d/%s/%s%s", userID, s.now().Format("200601"), newAssetUUID(), assetMimeExt[src.MimeType])
-		if err := s.copyObject(ctx, src, dst, key); errors.Is(err, errCandidateUnreadable) {
+		asset := copiedStorageAsset(src, dst.ID, userID, key)
+		if err := s.copyQuotaObject(ctx, src, dst, asset); errors.Is(err, errCandidateUnreadable) {
 			continue
 		} else if err != nil {
 			return nil, err
 		}
-		return &model.Asset{
-			UserID:     userID,
-			Kind:       src.Kind,
-			StorageID:  dst.ID,
-			StorageKey: key,
-			MimeType:   src.MimeType,
-			ByteSize:   src.ByteSize,
-			Width:      src.Width,
-			Height:     src.Height,
-			DurationMs: src.DurationMs,
-			Source:     model.AssetSourceUpload,
-			FileName:   src.FileName,
-			Sha256:     src.Sha256,
-		}, nil
+		return asset, nil
 	}
 	return nil, ErrAssetNotFoundByHash
 }
@@ -156,18 +144,15 @@ func (s *AssetService) copyObject(ctx context.Context, src *model.Asset, dst *st
 	return nil
 }
 
-// DiscardCopies 删除 CopyBySha256 产生的副本对象，用于导入事务失败后的回收。
-// 尽力而为：存储已不存在或删除失败只记日志，不返回错误（此时已无法补救，运维可按日志清理孤儿对象）。
+// DiscardCopies 回收导入或交付尚未登记的副本对象。
 func (s *AssetService) DiscardCopies(ctx context.Context, assets []*model.Asset) {
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), assetCleanupTimeout)
+	defer cancel()
 	for _, a := range assets {
-		// 每个副本按它自己记录的 storage_id 找存储，不假设仍是当前默认存储
-		h, err := s.stores.Get(ctx, a.StorageID)
-		if err != nil {
-			logger.Error("回收素材副本时获取存储失败，可能产生孤儿文件",
+		if err := s.DeleteStagedObject(work, a.StorageID, a.StorageKey); err != nil {
+			logger.Warn("回收未登记素材副本失败",
 				zap.Uint64("storage_id", a.StorageID), zap.String("key", a.StorageKey), zap.Error(err))
-			continue
 		}
-		cleanupObject(ctx, h.Storage, a.StorageKey)
 	}
 }
 
@@ -192,7 +177,7 @@ func (s *AssetService) openAssetObject(ctx context.Context, a *model.Asset) (io.
 
 // StageCanvasAsset 先记录目标对象，再将源素材复制到接收方存储。
 func (s *AssetService) StageCanvasAsset(ctx context.Context, src *model.Asset, recipient uint64, record func(uint64, string) error) (*model.Asset, error) {
-	dst, err := s.stores.Default(ctx)
+	dst, err := s.writeTarget(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -200,16 +185,85 @@ func (s *AssetService) StageCanvasAsset(ctx context.Context, src *model.Asset, r
 	if err := record(dst.ID, key); err != nil {
 		return nil, err
 	}
-	if err := s.copyObject(ctx, src, dst, key); errors.Is(err, errCandidateUnreadable) {
+	asset := copiedStorageAsset(src, dst.ID, recipient, key)
+	if err := s.copyQuotaObject(ctx, src, dst, asset); errors.Is(err, errCandidateUnreadable) {
 		return nil, ErrAssetUnreadable
 	} else if err != nil {
 		return nil, err
 	}
-	return &model.Asset{UserID: recipient, StorageID: dst.ID, StorageKey: key, Source: model.AssetSourceUpload, FileName: src.FileName, Kind: src.Kind, MimeType: src.MimeType, ByteSize: src.ByteSize, Sha256: src.Sha256, Width: src.Width, Height: src.Height, DurationMs: src.DurationMs}, nil
+	return asset, nil
+}
+
+func copiedStorageAsset(src *model.Asset, storageID, recipient uint64, key string) *model.Asset {
+	return &model.Asset{UserID: recipient, StorageID: storageID, StorageKey: key, Source: model.AssetSourceUpload,
+		FileName: src.FileName, Kind: src.Kind, MimeType: src.MimeType, ByteSize: src.ByteSize, Sha256: src.Sha256,
+		Width: src.Width, Height: src.Height, DurationMs: src.DurationMs}
+}
+
+func (s *AssetService) copyQuotaObject(ctx context.Context, src *model.Asset, dst *storage.Handle, asset *model.Asset) error {
+	asset.ExpectedStorageVersion = dst.Version
+	if s.quotaWrites == nil {
+		return s.copyObject(ctx, src, dst, asset.StorageKey)
+	}
+	measured, err := s.measureCopySource(ctx, src)
+	if err != nil {
+		return err
+	}
+	asset.ByteSize = measured
+	updated := *src
+	updated.ByteSize = measured
+	return s.writeQuotaObject(ctx, asset, dst.Storage, func(work context.Context) error {
+		if err := s.copyObject(work, &updated, dst, asset.StorageKey); err != nil {
+			return err
+		}
+		return verifyCopiedSize(work, dst.Storage, asset)
+	})
+}
+
+func verifyCopiedSize(ctx context.Context, target storage.Storage, asset *model.Asset) error {
+	stat, ok := target.(storage.Statter)
+	if !ok {
+		return nil
+	}
+	info, err := stat.Stat(ctx, asset.StorageKey)
+	if err != nil {
+		return fmt.Errorf("读取复制后的素材信息失败: %w", err)
+	}
+	if info.Size != asset.ByteSize {
+		return errCandidateUnreadable
+	}
+	return nil
+}
+
+func (s *AssetService) measureCopySource(ctx context.Context, source *model.Asset) (int64, error) {
+	handle, err := s.stores.Get(ctx, source.StorageID)
+	if err != nil {
+		return 0, errCandidateUnreadable
+	}
+	if stat, ok := handle.Storage.(storage.Statter); ok && source.PublicURL == "" {
+		info, err := stat.Stat(ctx, source.StorageKey)
+		if err != nil || info.Size <= 0 || (source.ByteSize > 0 && source.ByteSize != info.Size) {
+			return 0, errCandidateUnreadable
+		}
+		return info.Size, nil
+	}
+	if source.ByteSize > 0 {
+		return source.ByteSize, nil
+	}
+	return 0, errCandidateUnreadable
 }
 
 // DeleteStagedObject 回收失败交付留下的对象。
 func (s *AssetService) DeleteStagedObject(ctx context.Context, id uint64, key string) error {
+	if s.quotaWrites != nil {
+		queued, err := s.queueQuotaCleanup(ctx, id, key)
+		if err != nil || queued {
+			return err
+		}
+		if _, err := s.repo.GetByStorageKey(ctx, key); !errors.Is(err, repository.ErrNotFound) {
+			return err
+		}
+	}
 	dst, err := s.stores.Get(ctx, id)
 	if err != nil {
 		return err

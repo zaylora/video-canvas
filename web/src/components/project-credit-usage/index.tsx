@@ -80,19 +80,15 @@ function CreditUsagePill({ scope, projectId, room, collaborationRole }: UsagePro
 
   const personal = canSwitch && view === "personal";
   const subject = isDrama ? "全剧" : "本画布";
-  const subjectSummary = canSwitch ? (personal ? "我的消耗" : "画布总消耗") : `${subject}消耗`;
   const title = canSwitch
     ? personal
       ? "我在本画布的积分消耗"
       : "画布总消耗"
     : `${subject}积分消耗`;
   const badge = usage ? number.format(usage.totalCredits) : failed ? "暂不可用" : "—";
-  const verified = usage?.partialHistory;
   const stale = !!usage && failed;
-  const showSubject = canSwitch || !verified;
-  const summary = !canSwitch && verified ? `${subject}已核实` : subjectSummary;
-  const qualifier = canSwitch && verified ? "（已核实）" : "";
-  const label = `${personal ? title : summary}${qualifier} ${badge}${usage ? " 积分" : ""}${stale ? "（待刷新）" : ""}`;
+  const summary = canSwitch ? title : `${subject}消耗`;
+  const label = `${summary} ${badge}${usage ? " 积分" : ""}${stale ? "（待刷新）" : ""}`;
   const switchLabel = personal ? "切换到画布总消耗" : "切换到我的消耗";
   const Icon = personal ? UserRound : ChartNoAxesColumnIncreasing;
 
@@ -125,10 +121,6 @@ function CreditUsagePill({ scope, projectId, room, collaborationRole }: UsagePro
             }
           >
             <Icon aria-hidden className="text-muted-foreground" />
-            {showSubject && (
-              <span className="text-muted-foreground text-xs max-lg:hidden">{subjectSummary}</span>
-            )}
-            {verified && <span className="text-muted-foreground text-xs">已核实</span>}
             <span className="font-mono text-sm font-semibold tabular-nums">{badge}</span>
             {stale && <span className="text-muted-foreground text-xs">待刷新</span>}
           </PopoverTrigger>

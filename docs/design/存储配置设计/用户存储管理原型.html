@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>用户管理 · 存储管理</title>
+<style>
+  :root { color-scheme: light; font: 15px/1.55 Inter, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1b2624; background: #f5f7f6; --ink: #1b2624; --muted: #52645e; --line: #dce5e0; --surface: #fff; --accent: #135c49; --soft: #e5f2eb; --warn: #8d4119; --warn-bg: #fff1e4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  button, input, select { font: inherit; }
+  button, select { cursor: pointer; }
+  button, input, select { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: inherit; padding: 7px 12px; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:active:not(:disabled) { background: var(--soft); color: var(--accent); }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  [tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+  .primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 600; }
+  .quiet { border-color: transparent; color: var(--accent); background: transparent; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(25px, 4vw, 38px); line-height: 1.2; letter-spacing: -.035em; }
+  h2 { font-size: 20px; }
+  h3 { font-size: 16px; }
+  small, .muted { color: var(--muted); }
+  strong, output, time, .number { font-variant-numeric: tabular-nums; }
+  .bar { background: var(--surface); border-bottom: 1px solid var(--line); }
+  .frame { max-width: 1200px; margin-inline: auto; padding-inline: clamp(16px, 4vw, 44px); }
+  .between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .bar .frame { padding-block: 12px; }
+  .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  main { padding-block: 32px 48px; display: grid; gap: 20px; }
+  .intro { display: grid; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
+  .kicker { color: var(--accent); font-size: 13px; font-weight: 650; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px; }
+  .metric, .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+  .metric { padding: 16px; display: grid; gap: 3px; }
+  .metric strong { font-size: 29px; font-weight: 640; letter-spacing: -.04em; }
+  .metric small, .metric span { display: block; }
+  .panel { padding: clamp(13px, 2.6vw, 24px); display: grid; gap: 14px; min-width: 0; }
+  .chip { display: inline-block; background: var(--soft); color: var(--accent); border-radius: 99px; padding: 3px 9px; font-size: 13px; font-weight: 600; }
+  .warn { background: var(--warn-bg); color: var(--warn); }
+  .note { background: #eef4f0; padding: 12px 14px; border-radius: 9px; overflow-wrap: anywhere; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  .tabs button { border-color: transparent; background: transparent; }
+  .tabs button[aria-current="page"] { font-weight: 650; background: var(--soft); color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; }
+  td, th { padding: 10px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  th { color: var(--muted); font-size: 13px; font-weight: 600; }
+  td:first-child, th:first-child { width: 29%; }
+  td:last-child, th:last-child { text-align: right; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td small { display: block; }
+  label.field { display: grid; gap: 4px; }
+  .filters { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+  .filters input { width: min(260px, 100%); }
+  .split { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  dl { margin: 0; }
+  dl div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  dd { text-align: right; margin: 0; }
+  .actions { display: flex; justify-content: end; gap: 8px; flex-wrap: wrap; }
+  dialog { width: min(540px, calc(100% - 28px)); max-height: calc(100% - 28px); padding: 22px; border: 1px solid var(--line); border-radius: 15px; color: inherit; background: var(--surface); }
+  dialog::backdrop { background: #17282275; }
+  dialog form, .dialog-body { display: grid; gap: 14px; }
+  dialog h2 { overflow-wrap: anywhere; }
+  .notice { position: fixed; bottom: 16px; inset-inline: 16px; margin-inline: auto; width: fit-content; max-width: calc(100% - 32px); background: var(--ink); color: white; padding: 9px 14px; border-radius: 8px; }
+  .notice:empty { display: none; }
+  @media (max-width: 720px) {
+    .split { grid-template-columns: 1fr; }
+    table, tbody, tr, td { display: block; }
+    thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    tr { border-bottom: 1px solid var(--line); padding-block: 8px; }
+    td, td:first-child { width: auto; display: flex; justify-content: space-between; align-items: start; gap: 12px; border: 0; padding: 4px 0; }
+    td::before { content: attr(data-label); color: var(--muted); flex-shrink: 0; }
+    td:first-child::before, td:last-child::before { content: none; }
+    td:last-child { justify-content: end; }
+  }
+</style>
+<header class="bar">
+  <div class="frame between">
+    <strong>用户管理</strong>
+    <div class="controls">
+      <small>交互原型 · 演示数据</small>
+      <label>当前身份 <select id="role"><option value="admin">管理员</option><option value="super">超级管理员</option></select></label>
+    </div>
+  </div>
+</header>
+<main id="view" class="frame"></main>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="notice" class="notice" role="status"></div>
+<script>
+  const plans = { '全站默认': null, '入门版': 25, '创作版': 35, '工作室': 50 };
+  const demoDate = '2026-12-05';
+  const accounts = [
+    { id: 'studio', name: '林间工作室', mail: 'studio@example.com', used: 46.8, reserved: 4.2, limit: 50, pending: 6.4, plan: '工作室', expiry: '', breakdown: [32, 12.4, 2.4] },
+    { id: 'north', name: '北岸影像', mail: 'north@example.com', used: 30.2, reserved: 1.6, limit: 45, pending: 0, plan: '创作版', grant: 10, expiry: '2026-12-08', breakdown: [24, 5.4, 0.8] },
+    { id: 'story', name: '青禾短剧', mail: 'story@example.com', used: 18.4, reserved: 0, limit: 25, pending: 0, plan: '入门版', expiry: '', breakdown: [9, 7.4, 2] },
+    { id: 'river', name: '沿河编辑部', mail: 'river@example.com', used: 5.1, reserved: 0, limit: null, pending: 0, plan: '全站默认', expiry: '', breakdown: [3, 1.4, 0.7] },
+  ];
+  const files = [
+    { id: '1041', title: '生成视频', type: '视频', source: '生成素材', size: 9.8, bucket: '华东生产桶', status: 'protected', reason: '仍被画布引用，不能清理。' },
+    { id: '1042', title: '生成视频', type: '视频', source: '生成素材', size: 5, bucket: '视频归档桶', status: 'trash', reason: '已在回收站，可恢复至 2026-12-10。' },
+    { id: '1043', title: '生成视频', type: '视频', source: '生成素材', size: 3.6, bucket: '华东生产桶', status: 'eligible', reason: '当前检查未发现仍在使用的引用。' },
+    { id: '1044', title: '上传图片', type: '图片', source: '上传原件', size: 2.8, bucket: '华东生产桶', status: 'protected', reason: '引用待核对，暂时保留。' },
+    { id: '1045', title: '生成视频', type: '视频', source: '生成素材', size: 1.4, bucket: '视频归档桶', status: 'failed', reason: '原存储暂不可用。远端删除尚未确认。' },
+    { id: '1046', title: '生成图片', type: '图片', source: '生成素材', size: 0.8, bucket: '华东生产桶', status: 'eligible', reason: '当前检查未发现仍在使用的引用。' },
+    { id: '1047', title: '生成图片', type: '图片', source: '生成素材', size: 0.3, bucket: '华东生产桶', status: 'released', reason: '已确认远端删除，容量已结算。' },
+  ];
+  const states = { eligible: '可清理', protected: '受保护', trash: '在回收站', failed: '需处理', processing: '等待重试', released: '已释放' };
+  const tabs = { usage: '用量与配额', files: '素材占用', cleanup: '清理进度' };
+  const view = document.getElementById('view');
+  const dialog = document.getElementById('dialog');
+  const notice = document.getElementById('notice');
+  const demoRole = document.getElementById('role');
+  const state = { account: null, tab: 'usage', search: '', status: '', type: '', source: '', fileStatus: '', page: 0, listScroll: 0 };
+  const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+  let returnFocus = '';
+  let noticeTimer;
+
+  const bytes = (amount) => `${format.format(amount)} GiB`;
+  const spaceLimit = (account) => account.limit === null ? '不限额' : bytes(account.limit);
+  const current = () => accounts.find((account) => account.id === state.account);
+  const rounded = (amount) => Math.round(amount * 10) / 10;
+  const over = (account) => account.limit !== null && rounded(account.used + account.reserved) > account.limit;
+  const expiring = (account) => Boolean(account.expiry && account.expiry >= demoDate && account.expiry <= '2026-12-12');
+  const superAdmin = () => demoRole.value === 'super';
+  const chip = (label, warning = false) => `<span class="chip${warning ? ' warn' : ''}">${label}</span>`;
+  const text = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  const metric = (label, value, detail = '') => `<div class="metric"><span class="muted">${label}</span><strong>${value}</strong>${detail ? `<small>${detail}</small>` : ''}</div>`;
+  const option = (value, label, selected) => `<option value="${value}"${selected === value ? ' selected' : ''}>${label}</option>`;
+  const action = (label, name, value = '', primary = false) => `<button type="button" ${primary ? 'class="primary" ' : ''}data-action="${name}" data-value="${value}">${label}</button>`;
+
+  function table(label, columns, rows, empty) {
+    if (!rows.length) return `<p class="note" role="status">${empty}</p>`;
+    return `<table aria-label="${label}"><thead><tr>${columns.map((column) => `<th scope="col">${column}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((row) => `<tr>${row.map((cell, index) => `<td data-label="${columns[index]}"><div>${cell}</div></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+
+  function accountStatus(account) {
+    if (over(account)) return chip('已超额', true);
+    if (expiring(account)) return chip('扩容将到期', true);
+    return chip('使用正常');
+  }
+
+  function accountList() {
+    const search = state.search.toLowerCase();
+    const filters = { over, grant: (account) => Boolean(account.grant && account.expiry > demoDate) };
+    const matching = accounts.filter((account) => `${account.name} ${account.mail}`.toLowerCase().includes(search) && (!state.status || filters[state.status](account)));
+    const rows = matching.map((account) => [
+      `<strong>${account.name}</strong><small>${account.mail}</small>`,
+      `<strong>${bytes(account.used)}</strong><small>任务预留 ${bytes(account.reserved)}</small>`,
+      `${spaceLimit(account)}<small>${account.plan}</small>`, accountStatus(account),
+      `<button type="button" data-action="account" data-value="${account.id}" aria-label="存储管理：${account.name}">存储管理</button>`,
+    ]);
+    return `<header class="intro"><h1 id="heading" tabindex="-1">用户列表</h1></header>
+      <section class="panel" aria-labelledby="heading">
+        <form id="account-filters" class="filters">
+          <label class="field">账号<input name="search" type="search" placeholder="输入名称或邮箱" value="${text(state.search)}"></label>
+          <label class="field">存储状态<select name="status">${Object.entries({ '': '全部状态', over: '已超额', grant: '有临时扩容' }).map(([value, label]) => option(value, label, state.status)).join('')}</select></label>
+          <button class="primary">筛选</button>
+        </form>
+        <p class="muted">${matching.length} 个匹配账号 · 按已用空间排序</p>
+        ${table('账号用量', ['账号', '已用空间', '当前配额', '容量状态', '操作'], rows, '没有符合条件的账号。')}
+      </section>`;
+  }
+
+  function usage(account) {
+    const available = account.limit === null ? '不限额' : bytes(Math.max(0, rounded(account.limit - account.used - account.reserved)));
+    const deficit = account.limit === null ? 0 : rounded(account.used + account.reserved - account.limit);
+    return `<section class="metrics" aria-label="容量摘要">
+        ${metric('已用空间', bytes(account.used), account.pending ? `含 ${bytes(account.pending)} 待释放` : '')}
+        ${metric('任务预留', bytes(account.reserved), '任务结束后按实际写入结算')}
+        ${metric('当前配额', spaceLimit(account), account.plan)}
+        ${metric('可用空间', available, deficit > 0 ? `已超出配额 ${bytes(deficit)}` : '')}
+      </section>
+      ${deficit > 0 ? `<div class="note">当前已用与任务预留共 ${bytes(account.used + account.reserved)}。请核对待释放空间，或在确认后调整配额。</div>` : ''}
+      <div class="split">
+        <section class="panel"><div class="between"><h2>容量构成</h2>${action('查看素材占用', 'tab', 'files')}</div>
+          <dl>${['生成素材', '上传原件', '其他已用空间'].map((label, index) => `<div><dt>${label}</dt><dd class="number">${bytes(account.breakdown[index])}</dd></div>`).join('')}</dl>
+        </section>
+        <section class="panel"><div class="between"><h2>配额设置</h2>${action('调整配额', 'quota', '', true)}</div>
+          <dl><div><dt>当前套餐</dt><dd>${account.plan}</dd></div><div><dt>单独配额</dt><dd>${account.override == null ? '按套餐或全站默认' : bytes(account.override)}</dd></div><div><dt>临时扩容</dt><dd>${account.grant ? `${bytes(account.grant)} · ${account.expiry} 到期` : '无'}</dd></div></dl>
+          ${account.lastChange ? `<p role="status">最近调整 · ${text(account.lastChange)}</p>` : '<p class="muted">暂无演示调整记录。</p>'}
+        </section>
+      </div>`;
+  }
+
+  function fileFilters() {
+    return `<form class="filters" id="file-filters">
+      <label class="field">类型<select name="type">${['', '视频', '图片'].map((type) => option(type, type || '全部类型', state.type)).join('')}</select></label>
+      <label class="field">来源<select name="source">${['', '生成素材', '上传原件'].map((source) => option(source, source || '全部来源', state.source)).join('')}</select></label>
+      <label class="field">状态<select name="fileStatus">${option('', '全部状态', state.fileStatus)}${Object.entries(states).filter(([value]) => value !== 'released').map(([value, label]) => option(value, label, state.fileStatus)).join('')}</select></label>
+      <button class="primary">筛选</button>
+    </form>`;
+  }
+
+  function assetList(account, cleanup) {
+    const entries = account.id === 'studio' ? files : [];
+    const category = cleanup ? ['trash', 'failed', 'processing', 'released'] : ['eligible', 'protected', 'trash', 'failed', 'processing'];
+    const matching = entries.filter((file) => category.includes(file.status) && (cleanup || ((!state.type || state.type === file.type) && (!state.source || state.source === file.source) && (!state.fileStatus || state.fileStatus === file.status))));
+    const pageSize = 4;
+    const rows = matching.slice(state.page * pageSize, (state.page + 1) * pageSize).map((file) => [
+      `<strong>${file.title}</strong><small>${file.source}</small>`,
+      `<strong>${bytes(file.size)}</strong>${cleanup ? `<small>${file.status === 'released' ? '实际释放' : '仍计入已用'}</small>` : ''}`,
+      file.bucket, chip(states[file.status], file.status === 'failed'), action('查看详情', 'file', file.id),
+    ]);
+    return `<section class="panel"><div class="between"><h2>${cleanup ? '清理进度' : '素材占用'}</h2><small>${cleanup ? `待释放 ${bytes(account.pending)}` : '按大小排序'}</small></div>
+      ${cleanup ? '<p class="note">存储确认永久删除后，才会释放账号容量。</p>' : `${fileFilters()}<p class="muted">按权限隐藏文件名称与内容。清单展示登记在案的素材明细。</p>`}
+      ${table(cleanup ? '清理进度' : '素材清单', ['素材', '大小', '存放位置', '状态', '操作'], rows, account.id !== 'studio' && !cleanup ? '该账号暂无演示素材明细。' : '没有符合条件的记录。')}
+      <div class="between"><small>${matching.length} 项记录</small>
+        ${matching.length > pageSize ? `<div class="controls"><button type="button" data-action="page" data-value="previous" ${state.page === 0 ? 'disabled' : ''}>上一页</button><span>第 ${state.page + 1} 页</span><button type="button" data-action="page" data-value="next" ${(state.page + 1) * pageSize >= matching.length ? 'disabled' : ''}>下一页</button></div>` : ''}
+      </div>
+    </section>`;
+  }
+
+  function render() {
+    const account = current();
+    if (!account) {
+      view.innerHTML = accountList();
+      return;
+    }
+    view.innerHTML = `<header class="intro"><div>${action('← 返回用户列表', 'back')}</div>
+      <div class="between"><h1 id="heading" tabindex="-1">${account.name}</h1>${accountStatus(account)}</div>
+      <p class="muted">${account.mail} · 演示用量</p></header>
+      <nav class="tabs" aria-label="账号存储视图">${Object.entries(tabs).map(([value, label]) => `<button type="button" data-action="tab" data-value="${value}"${state.tab === value ? ' aria-current="page"' : ''}>${label}</button>`).join('')}</nav>
+      ${state.tab === 'usage' ? usage(account) : assetList(account, state.tab === 'cleanup')}`;
+  }
+
+  function announce(message) {
+    clearTimeout(noticeTimer);
+    notice.textContent = message;
+    noticeTimer = setTimeout(() => { notice.textContent = ''; }, 3600);
+  }
+
+  function showDialog(title, body) {
+    dialog.innerHTML = `<div class="dialog-body"><h2 id="dialog-title" tabindex="-1">${title}</h2>${body}</div>`;
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector('#dialog-title').focus();
+  }
+
+  function fileDetail(file) {
+    const tools = [];
+    if (superAdmin() && file.status === 'eligible') tools.push(action('设置保护', 'review-protect', file.id, true));
+    if (superAdmin() && file.status === 'failed') tools.push(action('重试原任务', 'review-retry', file.id, true));
+    if (state.tab !== 'cleanup' && ['failed', 'trash', 'processing'].includes(file.status)) tools.push(action('查看清理进度', 'to-cleanup', file.id));
+    const retryInfo = file.status === 'failed' ? '<div><dt>最近尝试</dt><dd>12 月 5 日 09:42</dd></div><div><dt>下一步</dt><dd>确认原桶可访问后重试</dd></div>' : '';
+    showDialog(file.title, `<p>${chip(states[file.status], file.status === 'failed')} <span class="number">${bytes(file.size)}</span></p>
+      <p class="note">${text(file.reason)}</p><dl><div><dt>账号</dt><dd>${current().name}</dd></div><div><dt>存放位置</dt><dd>${file.bucket}</dd></div>${retryInfo}</dl>
+      ${!superAdmin() && file.status === 'eligible' ? '<p class="muted">如需设置保护，请联系超级管理员。</p>' : ''}
+      ${!superAdmin() && file.status === 'failed' ? '<p class="muted">如需重试，请联系超级管理员。</p>' : ''}
+      ${file.status === 'trash' ? '<p class="muted">请提醒账号本人在恢复期限内操作。</p>' : ''}
+      <details><summary>排查详情</summary><p class="muted">素材编号 ${file.id} · ${file.source}</p></details>
+      <div class="actions">${action('关闭', 'close')}${tools.join('')}</div>`);
+  }
+
+  function reviewAction(file, protect) {
+    const operation = protect ? 'protect' : 'retry';
+    const title = protect ? '确认保护素材' : '确认重试删除';
+    const description = protect ? '该素材将继续占用空间。保护原因会向用户展示。' : '将继续处理这笔已提交的删除任务。核验删除完成后才会释放容量。';
+    showDialog(title, `<p class="note">${current().name} · ${file.title} · ${bytes(file.size)}</p><p>${description}</p>
+      <form data-operation="${operation}" data-file="${file.id}">
+        ${protect ? '<label class="field">保护原因<input name="reason" maxlength="300" required></label>' : ''}
+        <div class="actions">${action('取消', 'file', file.id)}<button class="primary">${protect ? '确认保护' : '提交重试'}</button></div>
+      </form>`);
+  }
+
+  function quotaForm(account) {
+    showDialog('调整账号配额', `<p class="note">${account.name} · 当前 ${spaceLimit(account)}</p>
+      <form data-operation="quota-preview">
+        <label class="field">套餐<select name="plan">${Object.keys(plans).map((plan) => option(plan, plan, account.plan)).join('')}</select></label>
+        <label class="field">单独配额（GiB）<input type="number" name="override" min="0" max="10000" step="0.1" value="${account.override ?? ''}" placeholder="留空按套餐或全站默认"></label>
+        <div class="split">
+          <label class="field">临时扩容（GiB）<input type="number" name="grant" min="0" max="10000" step="0.1" value="${account.grant ?? ''}"></label>
+          <label class="field">扩容到期日<input type="date" name="expiry" min="2026-12-06" value="${account.expiry}"></label>
+        </div>
+        <label class="field">调整原因<input name="reason" maxlength="300" required></label>
+        <p data-form-error role="alert"></p>
+        <div class="actions">${action('取消', 'close')}<button class="primary">核对变更</button></div>
+      </form>`);
+  }
+
+  let quotaDraft;
+  function quotaPreview(account, values) {
+    const plan = String(values.get('plan'));
+    const override = values.get('override') === '' ? null : Number(values.get('override'));
+    const grant = Number(values.get('grant'));
+    const expiry = String(values.get('expiry'));
+    if (Boolean(grant) !== Boolean(expiry)) {
+      dialog.querySelector('[data-form-error]').textContent = '请同时填写临时扩容和到期日，清空两项可撤销扩容。';
+      return;
+    }
+    const base = override ?? plans[plan];
+    const limit = base === null ? null : rounded(base + grant);
+    quotaDraft = { plan, override, grant, expiry, limit, reason: String(values.get('reason')).trim() };
+    const next = { ...account, limit: quotaDraft.limit };
+    showDialog('确认调整配额', `<dl><div><dt>账号</dt><dd>${account.name}</dd></div><div><dt>变更前</dt><dd>${spaceLimit(account)}</dd></div><div><dt>变更后</dt><dd>${spaceLimit(next)}</dd></div><div><dt>变更后套餐</dt><dd>${plan}</dd></div>${grant ? `<div><dt>扩容到期后</dt><dd>${base === null ? '不限额' : bytes(base)} · ${expiry}</dd></div>` : ''}</dl>
+      ${over(next) ? '<p class="note">变更后已用和预留将超过配额。启用硬配额时，后续写入会受限。</p>' : ''}
+      <p>原因 · ${text(quotaDraft.reason)}</p>
+      <form data-operation="quota-save"><div class="actions">${action('取消', 'close')}<button class="primary">确认调整</button></div></form>`);
+  }
+
+  function openTab(tab) {
+    state.tab = tab;
+    state.page = 0;
+    render();
+    view.querySelector('[aria-current="page"]')?.focus();
+  }
+
+  function focusFile(id) {
+    const target = view.querySelector(`[data-action="file"][data-value="${id}"]`) ?? view.querySelector('[aria-current="page"]');
+    target?.focus();
+  }
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-action]');
+    if (!button) return;
+    const { action: operation, value } = button.dataset;
+    const file = files.find((entry) => entry.id === value);
+    if (operation === 'account') {
+      Object.assign(state, { account: value, tab: 'usage', page: 0, type: '', source: '', fileStatus: '', listScroll: window.scrollY });
+      render();
+      view.querySelector('#heading').focus();
+    } else if (operation === 'back') {
+      const account = state.account;
+      state.account = null;
+      render();
+      const previous = view.querySelector(`[data-action="account"][data-value="${account}"]`) ?? view.querySelector('#heading');
+      previous.focus({ preventScroll: true });
+      window.scrollTo(0, state.listScroll);
+    } else if (operation === 'tab' || operation === 'to-cleanup') {
+      if (dialog.open) dialog.close('navigate');
+      openTab(operation === 'to-cleanup' ? 'cleanup' : value);
+      if (operation === 'to-cleanup') focusFile(value);
+    } else if (operation === 'page') {
+      state.page += value === 'next' ? 1 : -1;
+      render();
+      view.querySelector(`[data-action="page"][data-value="${value}"]:not(:disabled), [data-action="page"]:not(:disabled)`)?.focus();
+    } else if (operation === 'file' && file) {
+      if (!dialog.open) returnFocus = value;
+      fileDetail(file);
+    } else if (operation === 'quota') {
+      returnFocus = 'quota';
+      quotaForm(current());
+    } else if (operation === 'review-protect' || operation === 'review-retry') {
+      if (superAdmin() && file) reviewAction(file, operation === 'review-protect');
+    } else if (operation === 'close') {
+      dialog.close();
+    }
+  });
+
+  document.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const values = new FormData(form);
+    const reason = form.elements.namedItem('reason');
+    if (reason && !reason.value.trim()) {
+      reason.value = '';
+      reason.reportValidity();
+      return;
+    }
+    if (form.id === 'account-filters') {
+      state.search = String(values.get('search')).trim();
+      state.status = String(values.get('status'));
+      render();
+      view.querySelector('#account-filters button').focus();
+    } else if (form.id === 'file-filters') {
+      for (const field of ['type', 'source', 'fileStatus']) state[field] = String(values.get(field));
+      state.page = 0;
+      render();
+      view.querySelector('#file-filters button').focus();
+    } else if (form.dataset.operation === 'quota-preview') {
+      quotaPreview(current(), values);
+    } else if (form.dataset.operation === 'quota-save' && quotaDraft) {
+      const { reason: lastChange, ...updatedQuota } = quotaDraft;
+      Object.assign(current(), updatedQuota, { lastChange });
+      quotaDraft = undefined;
+      dialog.close();
+      render();
+      announce('已调整演示配额');
+    } else if (superAdmin()) {
+      const file = files.find((entry) => entry.id === form.dataset.file);
+      if (!file) return;
+      if (form.dataset.operation === 'protect' && file.status === 'eligible') {
+        file.status = 'protected';
+        file.reason = `管理员已设置保护。${String(values.get('reason')).trim()}`;
+        announce('已设置保护');
+      } else if (form.dataset.operation === 'retry' && file.status === 'failed') {
+        file.status = 'processing';
+        file.reason = '已提交原删除任务重试，等待下一次执行。';
+        announce('已提交重试，待释放容量未变');
+      }
+      if (form.dataset.operation === 'protect' && state.fileStatus) state.page = 0;
+      dialog.close();
+      render();
+    }
+  });
+
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'navigate') {
+      dialog.returnValue = '';
+      return;
+    }
+    if (returnFocus === 'quota') view.querySelector('[data-action="quota"]')?.focus();
+    else focusFile(returnFocus);
+  });
+
+  render();
+</script>
+</html>

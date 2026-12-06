@@ -613,7 +613,8 @@ func (o *operation) execute(ctx context.Context, b *builtRequest, phase string) 
 		}
 		asset, url, err := o.e.opts.Saver.SaveGenerated(requestCtx, provider.SaveGeneratedInput{
 			UserID: o.task.UserID, TaskID: o.task.ID, Kind: o.modelKind(),
-			MimeType: resp.Header.Get("Content-Type"), FileName: fileNameFromDisposition(resp.Header.Get("Content-Disposition")),
+			OutputKey: "binary:" + phase,
+			MimeType:  resp.Header.Get("Content-Type"), FileName: fileNameFromDisposition(resp.Header.Get("Content-Disposition")),
 			Body: resp.Body, MaxBytes: o.e.opts.MaxDownloadBytes,
 		})
 		if err != nil {

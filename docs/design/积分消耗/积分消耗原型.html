@@ -235,7 +235,7 @@
   .model-credits { color: var(--credit); font-size: 12px; font-weight: 500; text-align: right; }
   .scope-note { padding: 10px 16px 12px; }
   @container (max-width: 1080px) { .settings-summary { display: none; } }
-  @container (max-width: 840px) { .wide-label, .saved { display: none; } }
+  @container (max-width: 840px) { .saved { display: none; } }
   @container (max-width: 640px) {
     .topbar { grid-template-columns: minmax(64px, 1fr) auto; gap: 2px 8px; padding-block: 6px; }
     .tools { max-width: 100%; flex-wrap: wrap; }
@@ -299,8 +299,6 @@
           <button id="trigger" class="chrome-button" type="button" aria-expanded="false" aria-controls="panel">
             <span id="canvas-icon" class="chart" aria-hidden="true"><i></i><i></i><i></i></span>
             <svg id="personal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" hidden><circle cx="12" cy="8" r="4"/><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/></svg>
-            <span id="label" class="wide-label">全剧消耗</span>
-            <span id="verified" class="muted demo" hidden>已核实</span>
             <strong class="points" id="badge">12,840</strong>
             <span id="stale" class="muted demo" hidden>待刷新</span>
           </button>
@@ -384,13 +382,12 @@
     const sum = rows.reduce((total, row) => total + row[2], 0);
     const points = state === "loading" ? "—" : state === "error" ? "暂不可用" : format.format(sum);
     const hasTotal = state !== "error" && state !== "loading";
-    const collaborationLabel = personal ? "我的消耗" : "画布总消耗";
-    const verified = state === "partial";
+    const collaborationLabel = personal ? "我在本画布的积分消耗" : "画布总消耗";
     const stale = state === "stale";
-    const summary = collaboration ? collaborationLabel : `${example.prefix}${state === "partial" ? "已核实" : "消耗"}`;
+    const summary = collaboration ? collaborationLabel : `${example.prefix}消耗`;
     byId("project").textContent = example.project;
     byId("panel-title").textContent = collaboration
-      ? (personal ? "我在本画布的积分消耗" : "画布总消耗")
+      ? collaborationLabel
       : `${example.prefix}积分消耗`;
     collaborator.hidden = !collaboration;
     viewSwitch.hidden = !collaboration;
@@ -399,12 +396,10 @@
     byId("personal-icon").toggleAttribute("hidden", !(collaboration && personal));
     viewSwitch.title = personal ? "切换到画布总消耗" : "切换到我的消耗";
     viewSwitch.setAttribute("aria-label", viewSwitch.title);
-    byId("label").textContent = !collaboration && verified ? "" : summary;
-    byId("verified").hidden = !verified;
     byId("stale").hidden = !stale;
     byId("badge").textContent = points;
     byId("total").textContent = hasTotal ? `${points} 积分` : "";
-    const accessibleLabel = `${collaboration && personal ? "我在本画布的积分消耗" : summary}${collaboration && verified ? "（已核实）" : ""} ${points}${hasTotal ? " 积分" : ""}${stale ? "（待刷新）" : ""}`;
+    const accessibleLabel = `${summary} ${points}${hasTotal ? " 积分" : ""}${stale ? "（待刷新）" : ""}`;
     trigger.setAttribute("aria-label", accessibleLabel);
     trigger.title = accessibleLabel;
     workspace.dataset.scope = scope;

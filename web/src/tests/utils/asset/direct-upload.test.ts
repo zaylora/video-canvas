@@ -74,6 +74,12 @@ describe("planUpload：决定走哪条路", () => {
       expect(plan.request.url).toBe("https://b.s3/k");
     }
   });
+
+  test("缺少可用的直传地址时，中转仍复用已获预留的上传意图", () => {
+    expect(
+      planUpload({ mode: "direct", intent_id: 9, method: "put", proxy_supported: true }, png()),
+    ).toEqual({ kind: "proxy", intentId: 9 });
+  });
 });
 
 describe("buildDirectRequest", () => {

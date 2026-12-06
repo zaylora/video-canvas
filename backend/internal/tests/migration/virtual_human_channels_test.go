@@ -10,7 +10,7 @@ import (
 func TestVirtualHumanChannelsPreserveFilingQueue(t *testing.T) {
 	ctx := context.Background()
 	db := connect(t, newSchema(t))
-	if err := migration.Run(ctx, db, migration.Options{FS: migrationsExcept(t, "0086_"), Logger: testLogger()}); err != nil {
+	if err := migration.Run(ctx, db, migration.Options{FS: migrationsBefore(t, "0097_", "0086_"), Logger: testLogger()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(`INSERT INTO virtual_human_images

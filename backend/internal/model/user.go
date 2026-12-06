@@ -69,18 +69,26 @@ type LoginView struct {
 // AdminUserRow 是后台用户列表一行的查询结果（用户 + 积分账户 + 进行中任务数），由 repository 联表查出。
 // 有效并发上限依赖全局设置，由 service 算出后再组装成 AdminUserListItem。
 type AdminUserRow struct {
-	ID               uint64     `json:"id"`
-	Username         string     `json:"username"`
-	Email            string     `json:"email"`
-	Role             string     `json:"role"`
-	Status           string     `json:"status"`
-	Balance          int        `json:"balance"`
-	Frozen           int        `json:"frozen"`
-	HasCreditAccount bool       `json:"has_credit_account"`
-	MaxActiveTasks   *int       `json:"max_active_tasks"`
-	ActiveTasks      int        `json:"active_tasks"`
-	LastLoginAt      *time.Time `json:"last_login_at"`
-	CreatedAt        time.Time  `json:"created_at"`
+	ID               uint64                 `json:"id"`
+	Username         string                 `json:"username"`
+	Email            string                 `json:"email"`
+	Role             string                 `json:"role"`
+	Status           string                 `json:"status"`
+	Balance          int                    `json:"balance"`
+	Frozen           int                    `json:"frozen"`
+	HasCreditAccount bool                   `json:"has_credit_account"`
+	MaxActiveTasks   *int                   `json:"max_active_tasks"`
+	ActiveTasks      int                    `json:"active_tasks"`
+	LastLoginAt      *time.Time             `json:"last_login_at"`
+	CreatedAt        time.Time              `json:"created_at"`
+	StorageUsage     StorageUsage           `json:"storage_usage" gorm:"-"`
+	StorageQuota     *AdminUserStorageQuota `json:"storage_quota,omitempty" gorm:"-"`
+}
+
+// AdminUserStorageQuota 提供获授权账号的有效额度及统计时间。
+type AdminUserStorageQuota struct {
+	LimitBytes *int64    `json:"limit_bytes,string"`
+	CheckedAt  time.Time `json:"checked_at"`
 }
 
 // AdminUserListItem 是 GET /admin/users 列表项（契约 §3 UserListItem）。
@@ -118,9 +126,12 @@ type AdminUserDetail struct {
 
 // ListAdminUserReq 是 GET /admin/users 的查询参数。
 type ListAdminUserReq struct {
-	Q        string `form:"q" binding:"max=64" label:"关键字"`                                   // 模糊匹配用户名 / 邮箱
-	Status   string `form:"status" binding:"omitempty,oneof=active disabled" label:"状态"`      // active / disabled
-	Role     string `form:"role" binding:"omitempty,oneof=user admin super_admin" label:"角色"` // 角色
-	Page     int    `form:"page" label:"页码"`                                                  // 页码，从 1 开始
-	PageSize int    `form:"page_size" label:"每页条数"`                                           // 每页条数，最大 100
+	ActorID       uint64 `form:"-"`
+	StorageFilter string `form:"storage_filter" binding:"omitempty,oneof=over_limit grant_active" label:"配额筛选"`
+	Sort          string `form:"sort" binding:"omitempty,oneof=storage_used grant_expiry" label:"排序"`
+	Q             string `form:"q" binding:"max=64" label:"关键字"`                                   // 模糊匹配用户名 / 邮箱
+	Status        string `form:"status" binding:"omitempty,oneof=active disabled" label:"状态"`      // active / disabled
+	Role          string `form:"role" binding:"omitempty,oneof=user admin super_admin" label:"角色"` // 角色
+	Page          int    `form:"page" label:"页码"`                                                  // 页码，从 1 开始
+	PageSize      int    `form:"page_size" label:"每页条数"`                                           // 每页条数，最大 100
 }

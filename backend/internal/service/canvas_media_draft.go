@@ -17,6 +17,7 @@ var errCanvasMediaAlreadyStaged = errors.New("加工产物已暂存")
 
 type canvasMediaDraftStore interface {
 	StageCanvasMedia(context.Context, uint64, UploadInput, func(*model.Asset) error) (*model.Asset, error)
+	DeleteStagedObject(context.Context, uint64, string) error
 	FileURL(string) string
 	MaxUpload() int64
 }

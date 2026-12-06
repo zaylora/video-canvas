@@ -229,10 +229,11 @@ type Queue struct {
 // Storage 是素材存储的全局配置。对象存储（阿里云 OSS / 腾讯云 COS / S3 / R2）在后台“存储配置”里管理，
 // 这里只保留内置的本地磁盘、上传 / 转存大小上限，以及稳定地址的站点前缀。
 type Storage struct {
-	MaxUpload int64         `mapstructure:"max_upload_bytes"` // 单个上传文件上限
-	MaxResult int64         `mapstructure:"max_result_bytes"` // 单个生成产物转存上限
-	SignedTTL time.Duration `mapstructure:"signed_ttl"`       // 存储自己没配签名有效期时的兜底（本地磁盘、旧版导入）
-	Local     LocalStorage  `mapstructure:"local"`
+	QuotaEnforced bool          `mapstructure:"quota_enforced"`
+	MaxUpload     int64         `mapstructure:"max_upload_bytes"` // 单个上传文件上限
+	MaxResult     int64         `mapstructure:"max_result_bytes"` // 单个生成产物转存上限
+	SignedTTL     time.Duration `mapstructure:"signed_ttl"`       // 存储自己没配签名有效期时的兜底（本地磁盘、旧版导入）
+	Local         LocalStorage  `mapstructure:"local"`
 
 	// Driver 与 S3 是旧版（升级前）用环境变量配置对象存储的方式，已废弃：
 	// 只在升级后首次启动时读取，用来一次性导入为后台存储，之后不再使用。
@@ -265,6 +266,7 @@ func Load(path string) (*Config, error) {
 	v.SetEnvPrefix("APP")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
+	v.SetDefault("storage.quota_enforced", false)
 	v.SetDefault("drama.prompt_presets_enabled", true)
 	v.SetDefault("canvas.collaboration_enabled", true)
 	v.SetDefault("agent.web_enabled", true) // 联网工具默认开启

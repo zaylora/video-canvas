@@ -30,7 +30,13 @@ func All() []any {
 		&CreditLedger{},
 		&Asset{},
 		&StorageConfig{},
+		&StorageSwitch{}, &StorageHealthCheck{}, &StorageUsageSample{}, &StorageAlertSetting{}, &StorageInstanceObservation{},
 		&AssetUploadIntent{},
+		&StorageQuotaPolicy{}, &StorageQuotaEntitlement{}, &StorageQuotaAudit{}, &StorageQuotaOperation{},
+		&StorageQuotaReservation{}, &StorageQuotaWrite{}, &StorageQuotaDelegation{}, &StorageCopyPermission{}, // 保留历史表结构映射
+		&StorageLifecyclePolicy{}, &StorageLifecycleItem{}, &StorageLifecycleAudit{}, &StorageLifecycleBatch{}, &StorageLifecycleApproval{}, &StorageLifecycleRef{},
+		&StorageCleanupPreviewRecord{}, &StorageCleanupHold{}, &StorageCleanupProjectRecord{},
+		&StorageReconciliationScanRecord{}, &StorageReconciliationFindingRecord{}, &StorageReconciliationReviewRecord{},
 		&AIPlugin{},
 		&AIPluginVersion{},
 		&AIChannel{},

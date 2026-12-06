@@ -27,6 +27,11 @@ func newCollaborationFixtureWithPayload(t *testing.T, payload string) (*gorm.DB,
 	db := isolatedDB(t, &model.CanvasProject{}, &model.CanvasViewer{}, &model.CanvasCollaborationRecord{},
 		&model.CanvasAgentSuggestion{},
 		&model.CanvasCollaborationReceipt{}, &model.CanvasCollaborationEvent{}, &model.CanvasCollaborationCheckpoint{}, &model.GenerationTask{}, &model.StoryboardSplitJob{}, &model.CanvasComposeJob{})
+	return seedCollaborationFixture(t, db, payload)
+}
+
+func seedCollaborationFixture(t *testing.T, db *gorm.DB, payload string) (*gorm.DB, *repository.CanvasCollaborationRepository, uint64, uint64, uint64, *model.CanvasProject) {
+	t.Helper()
 	users := make([]model.User, 3)
 	for index := range users {
 		name := fmt.Sprintf("collaborator-%d", index)

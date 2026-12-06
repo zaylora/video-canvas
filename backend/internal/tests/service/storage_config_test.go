@@ -153,6 +153,10 @@ func (r *storCfgRepo) AssetCounts(ctx context.Context) (map[uint64]int64, error)
 	return r.assets, nil
 }
 
+func (r *storCfgRepo) AssetUsages(_ context.Context, ids []uint64) (map[uint64]model.StorageUsage, error) {
+	return nil, nil
+}
+
 func (r *storCfgRepo) CountRefs(ctx context.Context, id uint64, now time.Time) (int64, int64, error) {
 	if _, ok := r.rows[id]; !ok {
 		return 0, 0, repository.ErrNotFound
@@ -751,12 +755,48 @@ func TestStorageConfigService_ListSearchAndPaging(t *testing.T) {
 			t.Fatalf("实际 %+v", page.Default)
 		}
 	})
+	t.Run("厂商和用途在分页前筛选，默认桶独立返回", func(t *testing.T) {
+		d := newStorEnv(t)
+		current := d.seed(func(row *model.StorageConfig) { row.Name = "当前写入"; row.IsDefault = true })
+		older := d.seed(func(row *model.StorageConfig) { row.Name = "历史桶"; row.Provider = storage.ProviderR2 })
+		d.seed(func(row *model.StorageConfig) { row.Name = "备用桶"; row.Provider = storage.ProviderR2 })
+		d.repo.assets[older] = 1
+		page, err := d.svc.List(ctx, &model.ListStorageReq{
+			AdminListReq: model.AdminListReq{PageSize: 1}, Provider: storage.ProviderR2, Purpose: "historical",
+		})
+		if err != nil || page.Total != 1 || page.List[0].ID != older || page.Default == nil || page.Default.ID != current {
+			t.Fatalf("实际 %+v err=%v", page, err)
+		}
+	})
 	t.Run("没有命中返回空列表而不是 nil", func(t *testing.T) {
 		page, _ := e.svc.List(ctx, &model.ListStorageReq{AdminListReq: model.AdminListReq{Q: "没有这个"}})
 		if page.Total != 0 || page.List == nil || len(page.List) != 0 {
 			t.Fatalf("实际 %+v", page)
 		}
 	})
+}
+
+func TestStorageConfigService_ListOtherStorages(t *testing.T) {
+	ctx := context.Background()
+	env := newStorEnv(t)
+	current := env.seed(func(row *model.StorageConfig) { row.Name = "当前写入"; row.IsDefault = true })
+	env.seed(func(row *model.StorageConfig) { row.Name = "备用存储" })
+	env.seed(func(row *model.StorageConfig) { row.Name = "原写入存储" })
+	retired := env.seed(func(row *model.StorageConfig) {
+		now := time.Now()
+		row.Name = "退役存储"
+		row.RetiredAt = &now
+	})
+	page, err := env.svc.List(ctx, &model.ListStorageReq{
+		AdminListReq: model.AdminListReq{Page: 2, PageSize: 1}, Scope: "other", Purpose: "default",
+	})
+	if err != nil || page.Total != 2 || len(page.List) != 1 || page.List[0].ID == current || page.List[0].ID == retired || page.Default == nil || page.Default.ID != current {
+		t.Fatalf("实际 %+v err=%v", page, err)
+	}
+	page, err = env.svc.List(ctx, &model.ListStorageReq{Scope: "other", Purpose: "retired"})
+	if err != nil || page.Total != 1 || len(page.List) != 1 || page.List[0].ID != retired {
+		t.Fatalf("实际 %+v err=%v", page, err)
+	}
 }
 
 func TestStorageConfigService_TestAndCheck(t *testing.T) {

@@ -54,10 +54,16 @@ type Registry struct {
 	ttl time.Duration
 	now func() time.Time
 
-	mu         sync.Mutex
-	items      map[uint64]cached
-	defaultID  uint64
-	defaultExp time.Time
+	mu            sync.Mutex
+	items         map[uint64]cached
+	defaultID     uint64
+	defaultExp    time.Time
+	configVersion func(context.Context, uint64) (uint64, int, error)
+}
+
+// UseAuthoritativeConfig 在启动时启用数据库版本校验，id 为零时一并解析默认桶。
+func (r *Registry) UseAuthoritativeConfig(version func(context.Context, uint64) (uint64, int, error)) {
+	r.configVersion = version
 }
 
 type cached struct {
@@ -80,6 +86,9 @@ func NewRegistryWithClock(src Source, ttl time.Duration, now func() time.Time) *
 
 // Default 返回当前默认存储。
 func (r *Registry) Default(ctx context.Context) (*Handle, error) {
+	if r.configVersion != nil {
+		return r.current(ctx, 0)
+	}
 	r.mu.Lock()
 	id, exp := r.defaultID, r.defaultExp
 	r.mu.Unlock()
@@ -98,21 +107,41 @@ func (r *Registry) Default(ctx context.Context) (*Handle, error) {
 
 // Get 按 id 返回存储；不存在返回 ErrStorageNotFound。
 func (r *Registry) Get(ctx context.Context, id uint64) (*Handle, error) {
+	if r.configVersion != nil && id != 0 {
+		return r.current(ctx, id)
+	}
 	r.mu.Lock()
 	c, ok := r.items[id]
 	r.mu.Unlock()
 	if ok && r.now().Before(c.expires) {
 		return c.h, nil
 	}
+	return r.load(ctx, id, c)
+}
 
+func (r *Registry) current(ctx context.Context, id uint64) (*Handle, error) {
+	id, version, err := r.configVersion(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	item := r.items[id]
+	r.mu.Unlock()
+	if item.h != nil && item.h.Version == version {
+		return item.h, nil
+	}
+	return r.load(ctx, id, item)
+}
+
+func (r *Registry) load(ctx context.Context, id uint64, item cached) (*Handle, error) {
 	e, err := r.src.Entry(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	// 版本没变就复用客户端，只续期
-	if ok && c.h.Version == e.Version {
-		r.store(id, c.h)
-		return c.h, nil
+	if item.h != nil && item.h.Version == e.Version {
+		r.store(id, item.h)
+		return item.h, nil
 	}
 	h, err := build(e)
 	if err != nil {

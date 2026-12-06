@@ -1,15 +1,17 @@
-import type { ComponentType, SVGProps } from "react";
+import type { ComponentType, ReactNode, SVGProps } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import {
   Clapperboard,
   Compass,
   Film,
   FolderOpen,
+  HardDrive,
   ShieldCheck,
   ShoppingBag,
   Workflow,
 } from "lucide-react";
 
+import { STORAGE_MANAGEMENT_PATH } from "@/api/storage-cleanup";
 import { CanvasCover } from "@/components/home/canvas-cover";
 import { ConversationList } from "@/components/home/conversation-list";
 import { ListItem, ListSection, ListSkeleton } from "@/components/home/sidebar-list";
@@ -21,6 +23,8 @@ import {
 } from "@/components/home/sidebar-nav";
 import { SidebarAccount } from "@/components/home/sidebar-account";
 import { SoonTip } from "@/components/home/soon";
+import { usePersonalStorageUsage } from "@/components/personal-storage-usage";
+import { StorageUsageMini } from "@/components/storage-usage-cell";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
   Sidebar,
@@ -58,11 +62,21 @@ const NAV: NavItem[] = [
   { label: "营销工作室", icon: ShoppingBag, to: "/marketing", badge: "New" },
 ];
 
+const STORAGE_NAV = { label: "我的空间", icon: HardDrive, to: STORAGE_MANAGEMENT_PATH };
+
 /** 每个分组最多列几项 */
 const LIST_LIMIT = 6;
 
 /** 一项导航：能用的是链接，没上线的禁用并提示「即将上线」 */
-function NavButton({ item, active }: { item: NavItem; active: boolean }) {
+function NavButton({
+  item,
+  active,
+  summary,
+}: {
+  item: NavItem;
+  active: boolean;
+  summary?: ReactNode;
+}) {
   const { setOpenMobile } = useSidebar();
   const marketingBusy = useMarketingBusy();
   const busy = item.to === "/marketing" && marketingBusy;
@@ -70,7 +84,14 @@ function NavButton({ item, active }: { item: NavItem; active: boolean }) {
     <>
       <item.icon />
       {/* 收起成图标栏时藏起文字；不能靠「最后一个子元素」规则，带角标的项最后一个是角标 */}
-      <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
+      {summary ? (
+        <span className="grid min-w-0 flex-1 gap-1 group-data-[collapsible=icon]:hidden">
+          <span>{item.label}</span>
+          {summary}
+        </span>
+      ) : (
+        <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
+      )}
     </>
   );
 
@@ -87,8 +108,19 @@ function NavButton({ item, active }: { item: NavItem; active: boolean }) {
     <SidebarMenuButton
       isActive={active}
       tooltip={item.label}
-      className={NAV_LINK_CLASS}
-      render={<Link to={item.to} onClick={() => setOpenMobile(false)} />}
+      className={cn(
+        NAV_LINK_CLASS,
+        summary &&
+          "h-auto items-start rounded-xl py-2.5 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:rounded-full [&>span.absolute]:rounded-[inherit] [&>svg]:mt-0.5 group-data-[collapsible=icon]:[&>svg]:mt-0",
+      )}
+      render={
+        <Link
+          to={item.to}
+          aria-label={item.label}
+          aria-current={active ? "page" : undefined}
+          onClick={() => setOpenMobile(false)}
+        />
+      }
     >
       {active && <NavActiveHighlight layoutId="home-nav-active" />}
       {content}
@@ -111,6 +143,17 @@ function NavButton({ item, active }: { item: NavItem; active: boolean }) {
         </span>
       )}
     </SidebarMenuButton>
+  );
+}
+
+function StorageNavButton({ active }: { active: boolean }) {
+  const { usage, loading } = usePersonalStorageUsage();
+  return (
+    <NavButton
+      item={STORAGE_NAV}
+      active={active}
+      summary={<StorageUsageMini usage={usage} loading={loading} />}
+    />
   );
 }
 
@@ -189,6 +232,11 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter className="px-2 pb-3 group-data-[collapsible=icon]:px-1">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <StorageNavButton active={pathname === STORAGE_NAV.to} />
+          </SidebarMenuItem>
+        </SidebarMenu>
         <SidebarAccount>
           {isAdmin && (
             <DropdownMenuItem onClick={() => navigate("/admin/ai")}>

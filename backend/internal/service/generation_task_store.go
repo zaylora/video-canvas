@@ -265,11 +265,18 @@ func (s *GenerationTaskService) writeCanvasCover(ctx context.Context, t *model.G
 	if s.covers == nil || t.IsTest || t.CanvasProjectID == nil {
 		return
 	}
+	owner := t.UserID
+	if t.OutputOwnerID != 0 {
+		if t.CollaborationAppliedRevision == 0 {
+			return
+		}
+		owner = t.OutputOwnerID
+	}
 	for _, o := range outputs {
 		if o.MediaType != "image" || o.AssetID == 0 {
 			continue
 		}
-		if err := s.covers.SetCoverIfEmpty(ctx, t.UserID, *t.CanvasProjectID, o.AssetID); err != nil {
+		if err := s.covers.SetCoverIfEmpty(ctx, owner, *t.CanvasProjectID, o.AssetID); err != nil {
 			logger.Warn("写入画布封面失败", logger.GenRun(t.ID), zap.Error(err))
 		}
 		return

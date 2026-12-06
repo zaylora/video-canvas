@@ -11,6 +11,7 @@ import {
   nicknameChanged,
   nicknameState,
   parseProfileTab,
+  PROFILE_TABS,
   successRate,
   validateAvatarFile,
 } from "@/utils/profile/profile-rules";
@@ -106,6 +107,10 @@ describe("身份卡与统计", () => {
     expect(parseProfileTab("credits")).toBe("credits");
     expect(parseProfileTab("xxx")).toBe("overview");
     expect(parseProfileTab(null)).toBe("overview");
+  });
+  test("个人空间使用独立入口", () => {
+    expect(parseProfileTab("storage")).toBe("overview");
+    expect(PROFILE_TABS).not.toContain("storage");
   });
 });
 

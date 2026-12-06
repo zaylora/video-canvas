@@ -83,6 +83,20 @@ describe("上传流程：开始、进度、成功", () => {
 });
 
 describe("上传流程：失败与重试", () => {
+  test("协作上传重试仍写入项目空间", async () => {
+    const personal = controlled();
+    const project = controlled();
+    const runner = createUploadRunner(personal.upload);
+    const { update } = patches();
+    const initial = runner.start("node", file(), update, project.upload);
+    project.calls[0].fail(new Error("网络中断"));
+    expect(await initial).toBe("failed");
+    const retry = runner.retry("node", update);
+    project.calls[1].ok(asset());
+    expect(await retry).toBe("done");
+    expect(personal.calls).toHaveLength(0);
+  });
+
   test("失败：节点变 error 并写明原因，文件留着等重试", async () => {
     const { upload, calls } = controlled();
     const runner = createUploadRunner(upload);

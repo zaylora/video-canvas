@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN" class="admin-theme">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>存储管理 · 连镜设计原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --background: oklch(.95 .007 85);
+      --foreground: oklch(.145 0 0);
+      --card: oklch(.985 .004 85);
+      --muted: oklch(.92 .008 85);
+      --secondary-text: oklch(.5 .015 85);
+      --border: oklch(.22 .02 85 / .1);
+      --primary: oklch(.205 0 0);
+      --primary-text: oklch(.985 0 0);
+      --ring: oklch(.708 0 0);
+      --success: oklch(.6 .15 155);
+      --warning: oklch(.7 .16 70);
+      --sidebar: oklch(.925 .009 85);
+      --ease: cubic-bezier(.2,0,0,1);
+      font: 14px/1.5 Geist, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    :root.dark {
+      color-scheme: dark;
+      --background: oklch(.145 0 0);
+      --foreground: oklch(.985 0 0);
+      --card: oklch(.205 0 0);
+      --muted: oklch(.269 0 0);
+      --secondary-text: oklch(.708 0 0);
+      --border: oklch(1 0 0 / 10%);
+      --primary: oklch(.922 0 0);
+      --primary-text: oklch(.205 0 0);
+      --ring: oklch(.556 0 0);
+      --success: oklch(.75 .15 155);
+      --warning: oklch(.8 .15 75);
+      --sidebar: oklch(.205 0 0);
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--background); color: var(--foreground); }
+    :is(h1,h2,h3,p,dl,dd) { margin: 0; }
+    :is(button,input,select,textarea) { color: inherit; font: inherit; }
+    :is(button,summary,select) { cursor: pointer; }
+    :is(button,summary,input,select,textarea):focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+    :is(button,input,select,textarea,summary.button) { min-height: 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); padding: 6px 12px; }
+    button { transition: background 120ms var(--ease); }
+    button:hover:not(:disabled), summary.button:hover { background: var(--muted); }
+    button:disabled { opacity: .5; cursor: default; }
+    button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+    button.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--primary) 90%, var(--background)); }
+    button.ghost { background: transparent; border-color: transparent; }
+    .muted { color: var(--secondary-text); }
+    .small { font-size: 12px; }
+    .numbers { font-variant-numeric: tabular-nums; }
+    .toolbar, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .between { justify-content: space-between; }
+    .topbar { background: var(--sidebar); border-bottom: 1px solid var(--border); }
+    .topbar > div { min-height: 55px; }
+    .wrap { max-width: 1160px; margin-inline: auto; padding-inline: 32px; }
+    main { padding-block: 24px 48px; }
+    .view { display: grid; gap: 18px; }
+    .page-title { font-size: 24px; line-height: 1.25; font-weight: 680; }
+    .sub-title { font-size: 17px; font-weight: 650; }
+    .card { border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+    .heading, .management, .warning-strip { padding: 14px 20px; }
+    .current-grid { display: grid; grid-template-columns: 1.4fr 1fr 1fr; padding: 6px 20px 18px; }
+    .current-grid > div { min-width: 0; padding: 0 18px; }
+    .current-grid > div:first-child { padding-inline-start: 0; }
+    .current-grid > div + div { border-inline-start: 1px solid var(--border); }
+    .current-grid dt { color: var(--secondary-text); font-size: 12px; }
+    .value { display: block; font-size: 22px; font-weight: 670; line-height: 1.25; margin: 4px 0; overflow-wrap: anywhere; }
+    .value .unit { font-size: 14px; font-weight: 550; }
+    .warning-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--border); background: color-mix(in oklch, var(--warning) 10%, var(--card)); }
+    .management { min-height: 72px; }
+    .usage-bar { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+    .usage-bar strong { font-size: 18px; }
+    .list-toolbar { padding: 14px 16px; }
+    .list-toolbar input { width: min(220px, 100%); }
+    .storage-list { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .storage-list th, .storage-list td { padding: 10px 12px; text-align: left; border-top: 1px solid var(--border); }
+    .storage-list th:first-child, .storage-list td:first-child { padding-inline-start: 16px; }
+    .storage-list th:last-child, .storage-list td:last-child { padding-inline-end: 16px; }
+    .storage-list th { color: var(--secondary-text); font-size: 12px; font-weight: 550; background: color-mix(in oklch, var(--muted) 45%, var(--card)); }
+    .storage-list td { height: 68px; overflow-wrap: anywhere; }
+    .storage-list tr.current { background: color-mix(in oklch, var(--muted) 24%, var(--card)); }
+    .storage-list td strong { font-weight: 650; }
+    .storage-list .actions { justify-content: flex-end; flex-wrap: nowrap; }
+    .storage-list .actions button { white-space: nowrap; }
+    .tag { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; font-size: 12px; white-space: nowrap; }
+    .tag.good { background: color-mix(in oklch, var(--success) 14%, var(--card)); }
+    .tag.warn { background: color-mix(in oklch, var(--warning) 14%, var(--card)); }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+    .warn .dot { background: var(--warning); }
+    details.row-menu { position: relative; }
+    summary.button { white-space: nowrap; list-style: none; }
+    summary.button::-webkit-details-marker { display: none; }
+    .menu { position: absolute; z-index: 2; inset: calc(100% + 4px) 0 auto auto; min-width: 158px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: 0 8px 20px oklch(0 0 0 / 12%); animation: appear 180ms var(--ease) both; }
+    .menu button { display: block; width: 100%; text-align: left; }
+    .list-message { padding: 18px 16px; border-top: 1px solid var(--border); }
+    .demo-tools { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 8px; }
+    dialog { width: min(480px, calc(100vw - 24px)); max-height: 85vh; overflow: auto; border: 1px solid var(--border); border-radius: 12px; padding: 20px; color: var(--foreground); background: var(--card); }
+    dialog[open] { animation: appear 240ms var(--ease) both; }
+    dialog#detail { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; border-radius: 12px 0 0 12px; }
+    dialog#detail[open] { animation-name: slide-in; }
+    dialog::backdrop { background: oklch(0 0 0 / 30%); }
+    dialog > * + * { margin-top: 12px; }
+    dialog .measure { display: grid; gap: 8px; }
+    .measure > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    .form-field { display: grid; gap: 6px; }
+    @keyframes appear { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes slide-in { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+    @media (max-width: 740px) {
+      .wrap { padding-inline: 14px; }
+      .current-grid { grid-template-columns: 1fr 1fr; gap: 12px 0; }
+      .current-grid > div { padding-inline: 10px; }
+      .current-grid > div:first-child { grid-column: 1 / -1; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+      .current-grid > div:nth-child(2) { border: 0; padding-inline-start: 0; }
+      .value { font-size: 19px; }
+      .storage-list :is(thead, colgroup) { display: none; }
+      .storage-list, .storage-list tbody { display: block; }
+      .storage-list tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; padding: 12px 14px; border-top: 1px solid var(--border); }
+      .storage-list td:is(:first-child, :last-child), .storage-list td { height: auto; min-width: 0; padding: 0; border: 0; }
+      .storage-list td:first-child, .storage-list td:last-child { grid-column: 1 / -1; }
+      .storage-list .actions { justify-content: flex-start; }
+      .menu { inset-inline: 0 auto; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar"><div class="wrap toolbar between"><strong>连镜 <span class="muted">/ 后台管理</span></strong><span class="small muted">交互原型 · 演示数据</span></div></header>
+  <main class="wrap">
+    <section id="overview" class="view" aria-labelledby="overview-title">
+      <div class="toolbar between"><h1 class="page-title" id="overview-title" tabindex="-1">存储管理</h1><button data-refresh>刷新概览</button></div>
+      <section class="card" aria-labelledby="current-title">
+        <div class="heading toolbar between"><h2 class="sub-title" id="current-title">当前写入</h2><button data-detail="primary">查看桶详情</button></div>
+        <dl class="current-grid">
+          <div><dt>写入位置</dt><dd><strong class="value">华东生产桶</strong><span class="muted small">阿里云 OSS · 杭州</span></dd></div>
+          <div><dt>已登记用量</dt><dd><strong class="value numbers" id="overview-usage">423.6 <span class="unit">GiB</span></strong><span class="muted small" id="overview-count">12,486 件素材</span></dd></div>
+          <div><dt>最近连接检测</dt><dd><strong class="value" id="overview-health">连接正常</strong><span class="muted small" id="overview-checked">今天 14:32</span></dd></div>
+        </dl>
+        <div class="warning-strip" data-pending hidden><span>还有 1 个服务正在使用原写入位置</span><button data-open-report>查看切换进度</button></div>
+      </section>
+      <section class="card management toolbar between" aria-label="存储服务入口">
+        <div><h2 class="sub-title">存储服务</h2><p class="muted small">查看各存储的登记用量、连接状态和配置</p></div><button class="primary" data-navigate="services">管理云空间</button>
+      </section>
+    </section>
+
+    <section id="services" class="view" aria-labelledby="services-title" hidden>
+      <div class="toolbar"><button data-navigate="overview">← 返回存储概览</button><h1 class="page-title" id="services-title" tabindex="-1">存储服务</h1></div>
+      <div class="toolbar between">
+        <p class="usage-bar"><span class="muted">全站已登记用量</span> <strong id="site-usage" class="numbers">620.3 GiB</strong></p>
+        <div class="actions"><button data-refresh>刷新</button><button class="primary" id="create-storage">新建存储</button></div>
+      </div>
+      <section class="card" aria-labelledby="list-title">
+        <div class="list-toolbar toolbar between">
+          <div><h2 id="list-title" class="sub-title">云存储列表</h2><p class="muted small">包含内置存储</p></div>
+          <div class="actions"><input type="search" maxlength="64" id="search" aria-label="搜索云存储" placeholder="搜索名称、服务商或桶"><button id="retired-toggle" aria-pressed="false">查看退役记录</button></div>
+        </div>
+        <p class="list-message muted small" id="list-feedback" role="status" hidden></p>
+        <div class="warning-strip" data-pending hidden><span>还有 1 个服务正在使用原写入位置</span><button data-open-report>查看切换进度</button></div>
+        <div id="report" class="list-message" hidden><strong>服务报告</strong><p class="muted small" id="report-text"></p><button class="ghost" data-close-report>收起服务报告</button></div>
+        <table class="storage-list" aria-labelledby="list-title">
+          <colgroup><col style="width:28%"><col style="width:14%"><col style="width:19%"><col style="width:19%"><col style="width:20%"></colgroup>
+          <thead><tr><th scope="col">存储</th><th scope="col">用途</th><th scope="col">已登记用量</th><th scope="col">连接状态</th><th scope="col" style="text-align:right">操作</th></tr></thead>
+          <tbody id="storage-rows"></tbody>
+        </table>
+        <p class="list-message muted" id="empty" role="status" hidden></p>
+      </section>
+    </section>
+
+    <div class="demo-tools toolbar" aria-label="原型演示选项">
+      <label for="scenario" class="small muted">演示状态</label>
+      <select id="scenario"><option value="normal">正常</option><option value="pending">服务切换中</option><option value="failed">刷新失败</option><option value="missing">暂无检测和用量</option></select>
+      <label for="role" class="small muted">权限</label>
+      <select id="role"><option value="write">超级管理员</option><option value="read">只读管理员</option></select>
+      <button id="theme" aria-pressed="false">深色预览</button>
+    </div>
+  </main>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="toolbar between"><h2 class="sub-title" id="detail-title"></h2><button data-close>关闭</button></div>
+    <dl class="measure" id="detail-data"></dl>
+    <button id="detail-report" data-open-report hidden>查看服务报告</button>
+  </dialog>
+  <dialog id="create" aria-labelledby="create-title">
+    <div class="toolbar between"><h2 class="sub-title" id="create-title">新建存储</h2><button data-close>关闭</button></div>
+    <p class="muted">在正式后台填写存储配置，完成连接测试后保存。</p>
+  </dialog>
+  <dialog id="operation" aria-labelledby="action-title">
+    <div class="toolbar between"><h2 class="sub-title" id="action-title"></h2><button data-close>取消</button></div>
+    <p class="muted" id="action-summary"></p>
+    <p id="preflight" role="status" hidden></p>
+    <label class="form-field" id="backup-field" hidden>备份与恢复记录<textarea id="backup" placeholder="填写恢复演练记录"></textarea></label>
+    <div class="toolbar"><button id="check-action">运行预检</button><button class="primary" id="confirm-action" disabled>确认</button></div>
+  </dialog>
+
+  <script>
+    const buckets = [
+      { id: 'primary', name: '华东生产桶', location: '阿里云 OSS · 杭州', bucket: 'lianjing-production', purpose: '当前写入', usage: '423.6 GiB', count: '12,486 件素材', health: '连接正常', checked: '今天 14:32', growth: '+18.4 GiB' },
+      { id: 'distribution', name: '视频分发桶', location: '腾讯云 COS · 上海', bucket: 'lianjing-distribution', purpose: '历史素材', usage: '180.2 GiB', count: '8,204 件素材', health: '连接正常', checked: '今天 14:28', growth: '−2.1 GiB', previous: true, capacityWarning: true },
+      { id: 'local', name: '内置本地磁盘', location: '本机磁盘', bucket: '', purpose: '备用', usage: '16.5 GiB', count: '612 件素材', health: '未检测', checked: '', growth: '暂无数据' },
+      { id: 'backup', name: '华北备用桶', location: 'S3 兼容 · 北京', bucket: 'lianjing-backup', purpose: '备用', usage: '0 B', count: '0 件素材', health: '检测失败', checked: '今天 13:45', growth: '暂无数据' },
+      { id: 'retired', name: '旧测试桶', location: '阿里云 OSS · 上海', bucket: 'lianjing-test', purpose: '已退役', usage: '0 B', count: '0 件素材', health: '已退役', checked: '', growth: '暂无数据' },
+    ];
+    const byId = (id) => document.getElementById(id);
+    const scenario = byId('scenario');
+    const role = byId('role');
+    const search = byId('search');
+    const retiredToggle = byId('retired-toggle');
+    const report = byId('report');
+    const operation = byId('operation');
+    const backup = byId('backup');
+    const confirm = byId('confirm-action');
+    let retired = false;
+    const queries = { active: '', retired: '' };
+    let activeView = 'overview';
+    let activeOperation;
+    let reportOpener;
+
+    function values(bucket) {
+      if (scenario.value !== 'missing') return bucket;
+      return { ...bucket, usage: '暂不可用', count: '', health: '暂无检测结果', checked: '', growth: '暂无数据', capacityWarning: false };
+    }
+
+    function actions(bucket) {
+      if (role.value === 'read' || ['primary', 'retired'].includes(bucket.id)) return '';
+      const switchLabel = bucket.previous ? '回切至此桶' : '设为默认写入';
+      const retirement = bucket.id === 'local' ? '' : `<button class="ghost" data-operation="retire" data-id="${bucket.id}">退役检查</button>`;
+      return `<details class="row-menu"><summary class="button" aria-label="${bucket.name}的操作">操作 ▾</summary><div class="menu"><button class="ghost" data-operation="switch" data-id="${bucket.id}">${switchLabel}</button>${retirement}</div></details>`;
+    }
+
+    function renderList() {
+      const query = search.value.trim().toLocaleLowerCase();
+      const matches = (bucket) => `${bucket.name} ${bucket.location} ${bucket.bucket}`.toLocaleLowerCase().includes(query);
+      const filtered = buckets.filter((bucket) => retired === (bucket.id === 'retired') && bucket.id !== 'primary' && matches(bucket));
+      const rows = retired ? filtered : [buckets[0], ...filtered];
+      byId('storage-rows').innerHTML = rows.map((record) => {
+        const bucket = values(record);
+        const tone = bucket.health === '连接正常' ? 'good' : bucket.health === '检测失败' ? 'warn' : '';
+        return `<tr class="${bucket.id === 'primary' ? 'current' : ''}">
+          <td><strong>${bucket.name}</strong><p class="small muted">${bucket.location}</p></td>
+          <td><span class="tag">${bucket.purpose}</span></td>
+          <td class="numbers"><strong>${bucket.usage}</strong><p class="small muted">${bucket.count}</p>${bucket.capacityWarning ? '<span class="tag warn">容量告警</span>' : ''}</td>
+          <td><span class="tag ${tone}">${tone ? '<span class="dot" aria-hidden="true"></span>' : ''}${bucket.health}</span><p class="small muted">${bucket.checked}</p></td>
+          <td><div class="actions"><button class="ghost" data-detail="${bucket.id}" aria-label="查看${bucket.name}详情">详情</button>${actions(bucket)}</div></td>
+        </tr>`;
+      }).join('');
+      byId('empty').hidden = filtered.length > 0;
+      byId('empty').textContent = query ? '没有符合搜索的存储。' : retired ? '暂无退役记录。' : '目前只有当前写入存储。';
+      retiredToggle.textContent = retired ? '返回云存储列表' : '查看退役记录';
+      retiredToggle.setAttribute('aria-pressed', String(retired));
+      byId('create-storage').hidden = role.value === 'read';
+    }
+
+    function renderScenario() {
+      const current = values(buckets[0]);
+      const pending = scenario.value === 'pending';
+      const failed = scenario.value === 'failed';
+      byId('overview-usage').textContent = current.usage;
+      byId('overview-count').textContent = current.count;
+      byId('overview-health').textContent = current.health;
+      byId('overview-checked').textContent = failed ? `${current.checked} · 上次检测` : current.checked;
+      byId('site-usage').textContent = scenario.value === 'missing' ? '暂不可用' : '620.3 GiB';
+      byId('list-feedback').hidden = !failed;
+      byId('list-feedback').textContent = '刷新失败，显示上次读取的用量和连接状态。';
+      document.querySelectorAll('[data-pending]').forEach((element) => { element.hidden = !pending; });
+      if (!pending) report.hidden = true;
+      renderList();
+    }
+
+    function navigate(view) {
+      activeView = view;
+      byId('overview').hidden = view !== 'overview';
+      byId('services').hidden = view !== 'services';
+      byId(`${view}-title`).focus();
+    }
+
+    function openDetail(bucket) {
+      byId('detail-title').textContent = bucket.name;
+      byId('detail-report').hidden = bucket.id !== 'primary';
+      const fields = { '服务商和地域': bucket.location, '用途': bucket.purpose, '已登记用量': bucket.usage, '素材数量': bucket.count || '暂不可用', '近 7 天变化': bucket.growth, '连接状态': bucket.health, '最近检测': bucket.checked || '暂无记录' };
+      byId('detail-data').innerHTML = Object.entries(fields).map(([label, value]) => `<div><dt class="muted">${label}</dt><dd>${value}</dd></div>`).join('');
+      byId('detail').showModal();
+    }
+
+    function openOperation(bucket, intent, trigger) {
+      const retiring = intent === 'retire';
+      activeOperation = { bucket, retiring, trigger, checked: false, allowed: false };
+      byId('action-title').textContent = retiring ? `退役检查 · ${bucket.name}` : `${bucket.previous ? '回切' : '切换默认写入'} · ${bucket.name}`;
+      byId('action-summary').textContent = retiring ? '系统会检查登记素材和在途写入。通过后请填写备份恢复记录。' : `当前写入华东生产桶。确认后，新素材将写入${bucket.name}。`;
+      byId('preflight').hidden = true;
+      byId('backup-field').hidden = true;
+      byId('check-action').disabled = false;
+      backup.value = '';
+      confirm.disabled = true;
+      confirm.textContent = retiring ? '确认退役' : '确认切换';
+      operation.showModal();
+    }
+
+    byId('check-action').addEventListener('click', () => {
+      const { bucket, retiring } = activeOperation;
+      activeOperation.checked = true;
+      activeOperation.allowed = retiring ? bucket.count === '0 件素材' : bucket.health !== '检测失败';
+      byId('preflight').hidden = false;
+      byId('preflight').textContent = activeOperation.allowed ? '预检通过（演示）' : retiring ? '该桶仍有登记素材，暂不能退役。' : '连接检测失败，暂不能切换。';
+      byId('backup-field').hidden = !(retiring && activeOperation.allowed);
+      confirm.disabled = !activeOperation.allowed || retiring;
+    });
+    backup.addEventListener('input', () => { confirm.disabled = !activeOperation.allowed || !backup.value.trim(); });
+    confirm.addEventListener('click', () => {
+      const { retiring, checked, allowed } = activeOperation;
+      if (!checked || !allowed || (retiring && !backup.value.trim())) return;
+      byId('preflight').textContent = retiring ? '演示完成。正式环境将在此提交退役。' : '演示完成。正式环境将在此提交写入切换。';
+      activeOperation.allowed = false;
+      byId('check-action').disabled = true;
+      confirm.disabled = true;
+    });
+    operation.addEventListener('close', () => activeOperation?.trigger?.focus());
+    search.addEventListener('input', renderList);
+    role.addEventListener('change', renderList);
+    scenario.addEventListener('change', renderScenario);
+    retiredToggle.addEventListener('click', () => {
+      queries[retired ? 'retired' : 'active'] = search.value;
+      retired = !retired;
+      search.value = queries[retired ? 'retired' : 'active'];
+      renderList();
+    });
+    byId('create-storage').addEventListener('click', () => byId('create').showModal());
+    byId('theme').addEventListener('click', (event) => event.currentTarget.setAttribute('aria-pressed', String(document.documentElement.classList.toggle('dark'))));
+    document.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      const clickedMenu = event.target.closest('details.row-menu');
+      document.querySelectorAll('details.row-menu[open]').forEach((menu) => { if (menu !== clickedMenu) menu.open = false; });
+      if (!button) return;
+      if (button.dataset.navigate) navigate(button.dataset.navigate);
+      if (button.dataset.detail) openDetail(values(buckets.find((bucket) => bucket.id === button.dataset.detail)));
+      if (button.dataset.operation) {
+        clickedMenu.open = false;
+        openOperation(buckets.find((bucket) => bucket.id === button.dataset.id), button.dataset.operation, clickedMenu.querySelector('summary'));
+      }
+      if (button.hasAttribute('data-close')) button.closest('dialog').close();
+      if (button.hasAttribute('data-refresh')) {
+        const originalText = button.textContent;
+        button.disabled = true;
+        button.textContent = '正在刷新…';
+        setTimeout(() => { renderScenario(); button.disabled = false; button.textContent = originalText; }, 380);
+      }
+      if (button.hasAttribute('data-open-report')) {
+        if (button.closest('dialog')) byId('detail').close();
+        if (activeView === 'overview') navigate('services');
+        reportOpener = scenario.value === 'pending' ? byId('services').querySelector('[data-open-report]') : document.querySelector('[data-detail="primary"]:not(#overview [data-detail])');
+        byId('report-text').textContent = scenario.value === 'pending'
+          ? '接口与后台任务仍在使用视频分发桶 · 今天 14:33 上报'
+          : scenario.value === 'failed' ? '服务报告刷新失败。' : scenario.value === 'missing' ? '近期暂无服务上报。' : '近期上报的服务均已采用当前写入位置。';
+        report.hidden = false;
+        report.querySelector('button').focus();
+      }
+      if (button.hasAttribute('data-close-report')) { report.hidden = true; reportOpener?.focus(); }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      const menu = event.target.closest('details.row-menu[open]');
+      if (menu) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
+    });
+    renderScenario();
+  </script>
+</body>
+</html>

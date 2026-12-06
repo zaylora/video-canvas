@@ -30,6 +30,7 @@ export type ApiErrorCode =
   | number
   | "NETWORK_ERROR"
   | "TIMEOUT"
+  | "INVALID_RESPONSE"
   | "UNKNOWN_ERROR"
   | `HTTP_${number}`;
 
@@ -65,15 +66,17 @@ const isApiResponse = (value: unknown): value is ApiResponse => {
  */
 const reject = (error: ApiError, silent = false) => {
   console.error(`[api] ${error.code}: ${error.message}`);
-  if (!silent) {
-    // 有的错误能给用户一个出路（积分不足 → 去充值）：动作由业务模块注册，这里只查表
-    const action = getErrorAction(error.code);
-    toast.error(error.message, {
-      id: `api:${error.code}`,
-      action: action ? { label: action.label, onClick: action.onClick } : undefined,
-    });
-  }
+  if (!silent) showApiError(error);
   return Promise.reject(error);
+};
+
+export const showApiError = (error: ApiError) => {
+  const action = getErrorAction(error.code, error.body?.data);
+  toast.error(action?.message ?? error.message, {
+    id: `api:${error.code}`,
+    description: action?.description,
+    action: action ? { label: action.label, onClick: action.onClick } : undefined,
+  });
 };
 
 /** 业务错误码：账号已被停用（契约 53004） */
@@ -93,7 +96,7 @@ const handleAccountDisabled = (url?: string) => {
 };
 
 const instance: AxiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: import.meta.env.VITE_API_BASE_URL?.trim() || "/api/v1",
   timeout: 2 * 60 * 1000,
   headers: {
     "Content-Type": "application/json",
@@ -156,6 +159,15 @@ instance.interceptors.request.use(
 
 instance.interceptors.response.use(
   (response: AxiosResponse) => {
+    const contentType = String(response.headers["content-type"] ?? "");
+    if (typeof response.data === "string" && /^text\/html\b/i.test(contentType)) {
+      const message = "接口返回了网页，请检查 API 地址或代理配置";
+      logResponse(response.config, response.status, message, false);
+      return reject(
+        new ApiError(message, "INVALID_RESPONSE", response.status),
+        response.config.silent,
+      );
+    }
     logResponse(
       response.config,
       response.status,

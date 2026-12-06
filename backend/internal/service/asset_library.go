@@ -485,6 +485,9 @@ func (s *AssetLibraryService) ListGenerated(ctx context.Context, userID uint64, 
 	for i := range rows {
 		r := &rows[i]
 		av, err := s.views.ViewOf(ctx, &r.Asset)
+		if errors.Is(err, errcode.ErrAssetNotFound) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

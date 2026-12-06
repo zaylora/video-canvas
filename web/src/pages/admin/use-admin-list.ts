@@ -33,6 +33,7 @@ export type AdminPageResult<T> = { list: T[]; total: number };
 export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T>>(
   filterKeys: readonly string[],
   fetcher: (query: Record<string, string | number>) => Promise<R>,
+  fixedQuery?: Record<string, string>,
 ) {
   const [params, setParams] = useSearchParams();
   const keysKey = filterKeys.join(",");
@@ -41,7 +42,8 @@ export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T
     [params, keysKey],
   );
   const [pageSize, setPageSizeState] = useState(ADMIN_PAGE_SIZE);
-  const [result, setResult] = useState<R | null>(null);
+  const [snapshot, setSnapshot] = useState<{ data: R; queryKey: string } | null>(null);
+  const [failedRequest, setFailedRequest] = useState<{ queryKey: string; version: number }>();
   const [state, setState] = useState<LoadStatus>("loading");
   const [refreshing, setRefreshing] = useState(false);
   const [version, setVersion] = useState(0);
@@ -52,7 +54,7 @@ export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T
   });
 
   // 请求只依赖这个字符串：参数没变就不重发
-  const queryKey = JSON.stringify(toListQuery(list, pageSize));
+  const queryKey = JSON.stringify({ ...toListQuery(list, pageSize), ...fixedQuery });
 
   useEffect(() => {
     const mine = ++seq.current;
@@ -61,16 +63,22 @@ export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T
       .current(JSON.parse(queryKey) as Record<string, string | number>)
       .then((next) => {
         if (mine !== seq.current) return;
-        setResult(next);
+        setSnapshot({ data: next, queryKey });
+        setFailedRequest(undefined);
         setState("ready");
       })
       .catch(() => {
         // 全局 toast 已由拦截器弹；有旧数据就留着，没有才显示失败态
-        if (mine === seq.current) setState((prev) => (prev === "ready" ? prev : "error"));
+        if (mine !== seq.current) return;
+        setFailedRequest({ queryKey, version });
+        setState((prev) => (prev === "ready" ? prev : "error"));
       })
       .finally(() => {
         if (mine === seq.current) setRefreshing(false);
       });
+    return () => {
+      seq.current += 1;
+    };
   }, [queryKey, version]);
 
   const setParam = useCallback(
@@ -100,11 +108,13 @@ export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   /** 就地改当前已取到的行（乐观更新用）；之后 reload 会用后端数据覆盖 */
-  const patchItems = useCallback(
-    (fn: (items: T[]) => T[]) =>
-      setResult((prev) => (prev ? { ...prev, list: fn(prev.list) } : prev)),
-    [],
-  );
+  const patchItems = useCallback((fn: (items: T[]) => T[]) => {
+    setSnapshot((prev) =>
+      prev ? { ...prev, data: { ...prev.data, list: fn(prev.data.list) } } : prev,
+    );
+  }, []);
+
+  const result = snapshot?.data ?? null;
 
   return {
     ...list,
@@ -113,6 +123,9 @@ export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T
     total: result?.total ?? 0,
     /** 接口返回的整份结果（取额外字段用，如存储的 default_id） */
     result,
+    currentResult: snapshot?.queryKey === queryKey ? snapshot.data : null,
+    requestFailed:
+      !refreshing && failedRequest?.queryKey === queryKey && failedRequest.version === version,
     state,
     refreshing,
     /** 有搜索词或筛选 */

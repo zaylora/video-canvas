@@ -8,7 +8,7 @@ import {
   type CanvasSession,
 } from "@/components/canvas-workbench/canvas-session";
 import { createTerminatedCanvasSession } from "@/hooks/canvas-session-factories";
-import { holdExitAnimations, installDom } from "@/tests/helpers/dom";
+import { holdExitAnimations, installDom, restoreDomAfterPendingEvents } from "@/tests/helpers/dom";
 import type { ConflictReview } from "@/utils/canvas/collaboration-session";
 
 test("公共同步状态仅在会话有权处理冲突时打开冲突面板", async () => {
@@ -62,7 +62,7 @@ test("公共同步状态仅在会话有权处理冲突时打开冲突面板", as
       await view.unmount();
     }
   } finally {
-    dom.restore();
+    await restoreDomAfterPendingEvents(dom);
   }
 });
 
@@ -135,7 +135,7 @@ test("协作冲突使用清透弹窗，保留定位节点和应用草稿入口",
       await view.unmount();
     }
   } finally {
-    dom.restore();
+    await restoreDomAfterPendingEvents(dom);
   }
 });
 
@@ -219,6 +219,6 @@ test("冲突弹窗保留尚未处理的草稿，最后一笔处理后关闭", as
     }
   } finally {
     releaseExit();
-    dom.restore();
+    await restoreDomAfterPendingEvents(dom);
   }
 });

@@ -49,6 +49,8 @@ type ProbeResult struct {
 type ProbeOptions struct {
 	HTTPClient   *http.Client // 访问签名地址用；为空时用 10 秒超时的默认客户端
 	SkipURLCheck bool         // 跳过“签名地址可访问”：本地磁盘返回的是相对地址，没法由服务端自己去访问
+	Operations   bool
+	DirectUpload bool
 }
 
 // Probe 依次验证一个存储：鉴权与桶 → 写 → 读 → 签名地址访问 → 删。
@@ -61,15 +63,26 @@ func Probe(ctx context.Context, st Storage, opt ProbeOptions) ProbeResult {
 	r := &probeRun{ctx: ctx, st: st, client: client, key: "_probe/" + probeID() + ".txt"}
 
 	steps := []func() error{r.checkBucket, r.write, r.read, r.fetchURL, r.remove}
+	names := probeStepNames
+	if opt.Operations {
+		steps = append(steps[:4:4], r.fetchRange)
+		names = append(names[:4:4], "播放地址 Range")
+		if opt.DirectUpload {
+			steps = append(steps, r.checkDirectSigning)
+			names = append(names, "浏览器直传签发")
+		}
+		steps = append(steps, r.remove)
+		names = append(names, probeStepNames[4])
+	}
 	res := ProbeResult{Steps: make([]ProbeStep, len(steps))}
 	failed := false
 	for i, run := range steps {
 		step := &res.Steps[i]
-		step.Index, step.Name = i+1, probeStepNames[i]
+		step.Index, step.Name = i+1, names[i]
 		switch {
 		case failed:
 			step.Skipped = true
-		case i == probeURLStep && opt.SkipURLCheck:
+		case opt.SkipURLCheck && (i == probeURLStep || (opt.Operations && i == probeURLStep+1)):
 			step.OK, step.Skipped = true, true
 		default:
 			failed = !runProbeStep(step, run)
@@ -172,6 +185,50 @@ func (r *probeRun) fetchURL() error {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("访问地址返回 HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func (r *probeRun) fetchRange() error {
+	address, err := r.st.URL(r.ctx, r.key, time.Minute)
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(r.ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Range", "bytes=0-0")
+	response, err := r.client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusPartialContent {
+		return fmt.Errorf("分段请求返回 HTTP %d", response.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, 2))
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(data, []byte(probeBody[:1])) {
+		return errors.New("分段内容与预期不符")
+	}
+	return nil
+}
+
+func (r *probeRun) checkDirectSigning() error {
+	uploader, ok := r.st.(DirectUploader)
+	if !ok {
+		return errors.New("存储不支持直传凭证")
+	}
+	size := int64(len(probeBody))
+	credential, err := uploader.DirectUpload(r.ctx, DirectUploadRequest{Key: r.key, ContentType: "text/plain", Size: size, MaxSize: size, TTL: time.Minute})
+	if err != nil {
+		return err
+	}
+	if credential == nil || credential.URL == "" {
+		return errors.New("直传凭证不完整")
 	}
 	return nil
 }

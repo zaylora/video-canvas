@@ -84,26 +84,27 @@ func (DramaEpisode) TableName() string { return "drama_episodes" }
 // DramaJob 一次流水线步骤，与一个 River job 一一对应。
 type DramaJob struct {
 	BaseModel
-	UserID         uint64                   `gorm:"not null;index;uniqueIndex:uk_drama_job_approval,priority:1"`
-	DramaID        uint64                   `gorm:"not null;index"`
-	Lane           string                   `gorm:"size:16;not null;default:user"`
-	BatchFrom      int                      `gorm:"not null;default:0"`
-	BatchTo        int                      `gorm:"not null;default:0"`
-	Step           string                   `gorm:"size:16;not null"`
-	Episodes       datatypes.JSONSlice[int] `gorm:"type:jsonb;not null;default:'[]'"`
-	Status         string                   `gorm:"size:16;not null;default:queued"`
-	Progress       int                      `gorm:"not null;default:0"`
-	Credits        int                      `gorm:"not null;default:0"`
-	FrozenCredits  int                      `gorm:"not null;default:0"`
-	ErrorCode      int                      `gorm:"not null;default:0"`
-	ErrorMessage   string                   `gorm:"type:text;not null;default:''"`
-	ConfigSnapshot datatypes.JSON           `gorm:"type:jsonb;not null;default:'{}'"`
-	InputJSON      datatypes.JSON           `gorm:"type:jsonb;not null;default:'{}'"`
-	ModelID        uint64                   `gorm:"not null;default:0"`
-	Output         datatypes.JSON           `gorm:"type:jsonb;not null;default:'{}'"`
-	ApprovalID     *uint64                  `gorm:"uniqueIndex:uk_drama_job_approval,priority:2"`
-	StartedAt      *time.Time
-	FinishedAt     *time.Time
+	OutputStorageID uint64                   `gorm:"not null;default:0;index:idx_drama_jobs_output_storage_id,where:output_storage_id > 0"`
+	UserID          uint64                   `gorm:"not null;index;uniqueIndex:uk_drama_job_approval,priority:1"`
+	DramaID         uint64                   `gorm:"not null;index"`
+	Lane            string                   `gorm:"size:16;not null;default:user"`
+	BatchFrom       int                      `gorm:"not null;default:0"`
+	BatchTo         int                      `gorm:"not null;default:0"`
+	Step            string                   `gorm:"size:16;not null"`
+	Episodes        datatypes.JSONSlice[int] `gorm:"type:jsonb;not null;default:'[]'"`
+	Status          string                   `gorm:"size:16;not null;default:queued"`
+	Progress        int                      `gorm:"not null;default:0"`
+	Credits         int                      `gorm:"not null;default:0"`
+	FrozenCredits   int                      `gorm:"not null;default:0"`
+	ErrorCode       int                      `gorm:"not null;default:0"`
+	ErrorMessage    string                   `gorm:"type:text;not null;default:''"`
+	ConfigSnapshot  datatypes.JSON           `gorm:"type:jsonb;not null;default:'{}'"`
+	InputJSON       datatypes.JSON           `gorm:"type:jsonb;not null;default:'{}'"`
+	ModelID         uint64                   `gorm:"not null;default:0"`
+	Output          datatypes.JSON           `gorm:"type:jsonb;not null;default:'{}'"`
+	ApprovalID      *uint64                  `gorm:"uniqueIndex:uk_drama_job_approval,priority:2"`
+	StartedAt       *time.Time
+	FinishedAt      *time.Time
 }
 
 // TableName 返回 DramaJob 对应的表名。

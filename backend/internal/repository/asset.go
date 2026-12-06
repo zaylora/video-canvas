@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -12,12 +13,44 @@ import (
 
 // AssetRepository 素材表的数据访问。
 type AssetRepository struct {
-	db *gorm.DB
+	db        *gorm.DB
+	lifecycle bool
 }
 
 // NewAssetRepository 创建素材仓储。
 func NewAssetRepository(db *gorm.DB) *AssetRepository {
 	return &AssetRepository{db: db}
+}
+
+// EnableLifecycleHistory 在生成历史里隐藏已回收的素材。
+func (r *AssetRepository) EnableLifecycleHistory() { r.lifecycle = true }
+
+// GenerationStorageTarget 返回任务提交时选定的存储和产物归属。
+func (r *AssetRepository) GenerationStorageTarget(ctx context.Context, userID, taskID uint64) (uint64, uint64, error) {
+	var task model.GenerationTask
+	err := r.db.WithContext(ctx).Select("user_id", "canvas_project_id", "collaboration_epoch", "output_storage_id", "output_owner_id").
+		Where("id = ? AND user_id = ?", taskID, userID).Take(&task).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, userID, nil
+	}
+	if err != nil || task.OutputOwnerID == 0 {
+		return task.OutputStorageID, userID, err
+	}
+	owner, err := NewGenerationTaskRepository(r.db).CanvasGenerationOwner(ctx, &task)
+	if err != nil {
+		return 0, 0, err
+	}
+	if owner != task.OutputOwnerID {
+		return 0, 0, ErrCanvasCollaborationSession
+	}
+	return task.OutputStorageID, owner, nil
+}
+
+// GetGeneratedOutput 按任务和输出槽查询已经登记的生成素材。
+func (r *AssetRepository) GetGeneratedOutput(ctx context.Context, userID, taskID uint64, key string) (*model.Asset, error) {
+	var asset model.Asset
+	err := r.db.WithContext(ctx).Where("user_id = ? AND task_id = ? AND generation_output_key = ?", userID, taskID, key).First(&asset).Error
+	return &asset, translate(err)
 }
 
 // Create 插入素材行，成功后 a.ID 已回填；storage_key 重复返回 ErrDuplicate。
@@ -77,11 +110,19 @@ func (r *AssetRepository) FindBySha256(ctx context.Context, sha string, byteSize
 	if sha == "" {
 		return rows, nil
 	}
-	if err := r.db.WithContext(ctx).Where("sha256 = ? AND byte_size = ?", sha, byteSize).
+	query := r.visibleAssets(r.db.WithContext(ctx).Where("sha256 = ? AND byte_size = ?", sha, byteSize))
+	if err := query.
 		Order("id ASC").Limit(5).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return rows, nil
+}
+
+func (r *AssetRepository) visibleAssets(query *gorm.DB) *gorm.DB {
+	if !r.lifecycle {
+		return query
+	}
+	return query.Where(`NOT EXISTS (SELECT 1 FROM storage_lifecycle_items WHERE asset_id=assets.id AND state IN ('trashed','deleting','deleted'))`)
 }
 
 // SetSha256IfEmpty 给还没有哈希的素材回填 sha256：条件 id = ? AND sha256 = ”，已有哈希时不覆盖，所以重复调用是幂等的；
@@ -94,7 +135,7 @@ func (r *AssetRepository) SetSha256IfEmpty(ctx context.Context, id uint64, sha s
 // WithTx 在单个数据库事务内执行素材相关写操作；回调内只使用传入的仓储。
 func (r *AssetRepository) WithTx(ctx context.Context, fn func(*AssetRepository) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(&AssetRepository{db: tx})
+		return fn(&AssetRepository{db: tx, lifecycle: r.lifecycle})
 	})
 }
 
@@ -187,6 +228,7 @@ func (r *AssetRepository) ListGeneratedByUser(ctx context.Context, userID uint64
 		Where("assets.user_id = ? AND assets.source = ? AND assets.kind = ?", userID, model.AssetSourceGenerated, f.Kind).
 		Where("COALESCE(t.is_test, false) = false").
 		Where("assets.history_hidden_at IS NULL")
+	db = r.visibleAssets(db)
 	switch {
 	case f.CanvasID != 0:
 		db = db.Where("t.canvas_project_id = ?", f.CanvasID)

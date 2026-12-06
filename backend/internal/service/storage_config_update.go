@@ -46,6 +46,9 @@ func (s *StorageConfigService) Update(ctx context.Context, actorID, id uint64, i
 	if row.Builtin {
 		return nil, errcode.ErrStorageBuiltin
 	}
+	if row.RetiredAt != nil {
+		return nil, errcode.ErrStorageVersionConflict
+	}
 
 	// 2. 校验并规范化新配置；服务商创建后不可更改
 	name, ttl, err := validateStorageCommon(in.Name, in.SignedTTLSec)
@@ -71,7 +74,7 @@ func (s *StorageConfigService) Update(ctx context.Context, actorID, id uint64, i
 		if err != nil {
 			return nil, storageNotFound(err)
 		}
-		if assets+intents > 0 {
+		if assets+intents > 0 || row.IsDefault {
 			return nil, errcode.ErrStorageFieldLocked.WithMsg(fmt.Sprintf(
 				"该存储已有 %d 个素材引用，不能修改：%s。如需换桶，请新建一套存储", assets, strings.Join(changed, "、")))
 		}
@@ -85,6 +88,8 @@ func (s *StorageConfigService) Update(ctx context.Context, actorID, id uint64, i
 	})
 	if err != nil {
 		switch {
+		case errors.Is(err, repository.ErrInUse):
+			return nil, errcode.ErrStorageFieldLocked.WithMsg("存储仍有依赖或正在默认写入。如需换桶，请新建一套存储")
 		case errors.Is(err, repository.ErrRevisionConflict):
 			return nil, errcode.ErrStorageVersionConflict
 		case errors.Is(err, repository.ErrDuplicate):
@@ -150,22 +155,13 @@ func (s *StorageConfigService) ReplaceSecret(ctx context.Context, actorID, id ui
 		return nil, errcode.ErrStorageCheckFailed.WithMsg("新凭证测试未通过，未做任何修改：" + failureText(res))
 	}
 
-	// 3. 先带版本更新 AccessKey ID（版本冲突在这里发现，此时密钥还没动），再写密钥；
-	//    写密钥失败就把 ID 改回去，避免新 ID 配旧 Secret
-	err = s.repo.Update(ctx, id, row.Version, map[string]any{"access_key_id": accessKeyID, "updated_by": actorID})
+	err = s.replaceStorageCredentials(ctx, row, actorID, accessKeyID, secretKey)
 	if err != nil {
 		if errors.Is(err, repository.ErrRevisionConflict) {
 			return nil, errcode.ErrStorageVersionConflict
 		}
 		return nil, storageNotFound(err)
 	}
-	if err := s.secrets.SetSecret(ctx, model.StorageSecretName(id), secretKey, actorID); err != nil {
-		if rerr := s.repo.Update(ctx, id, row.Version+1, map[string]any{"access_key_id": row.AccessKeyID, "updated_by": actorID}); rerr != nil {
-			logger.Error("写密钥失败后还原 AccessKey ID 也失败，凭证可能错配，请手动重设", zap.Uint64("storage_id", id), zap.Error(rerr))
-		}
-		return nil, err
-	}
-
 	// 4. 让客户端缓存失效、记录结果与审计（审计不含任何凭证）
 	s.invalidate(id)
 	s.recordResult(ctx, id, res, s.now())
@@ -173,8 +169,37 @@ func (s *StorageConfigService) ReplaceSecret(ctx context.Context, actorID, id ui
 	return s.Get(ctx, id)
 }
 
+func (s *StorageConfigService) replaceStorageCredentials(ctx context.Context, row *model.StorageConfig, actorID uint64, accessKeyID, secretKey string) error {
+	if repo, ok := s.repo.(interface {
+		ReplaceStorageSecret(context.Context, uint64, int, string, *model.AISecret) error
+	}); ok {
+		secrets, ok := s.secrets.(*AIConfigService)
+		if !ok {
+			return errcode.ErrStorageUnavailable
+		}
+		secret, err := secrets.encryptSecret(model.StorageSecretName(row.ID), secretKey, actorID)
+		if err != nil {
+			return err
+		}
+		return repo.ReplaceStorageSecret(ctx, row.ID, row.Version, accessKeyID, secret)
+	}
+	if err := s.repo.Update(ctx, row.ID, row.Version, map[string]any{"access_key_id": accessKeyID, "updated_by": actorID}); err != nil {
+		return err
+	}
+	if err := s.secrets.SetSecret(ctx, model.StorageSecretName(row.ID), secretKey, actorID); err != nil {
+		if rerr := s.repo.Update(ctx, row.ID, row.Version+1, map[string]any{"access_key_id": row.AccessKeyID, "updated_by": actorID}); rerr != nil {
+			logger.Error("写密钥失败后还原 AccessKey ID 失败", zap.Uint64("storage_id", row.ID), zap.Error(rerr))
+		}
+		return err
+	}
+	return nil
+}
+
 // Check 用已存的密钥重新测试一套存储并记录结果。内置本地存储直接测本地目录（没有可访问的绝对地址，跳过签名地址检查）。
 func (s *StorageConfigService) Check(ctx context.Context, actorID, id uint64) (storage.ProbeResult, error) {
+	if _, managed := s.repo.(storageOperationRepo); managed {
+		return s.CheckBucket(ctx, id)
+	}
 	row, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return storage.ProbeResult{}, storageNotFound(err)

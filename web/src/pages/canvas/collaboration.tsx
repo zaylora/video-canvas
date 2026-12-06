@@ -1,7 +1,9 @@
 import { ReactFlowProvider } from "@xyflow/react";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router";
 
+import { uploadCanvasAsset } from "@/api/asset";
+import type { UploadOptions } from "@/api/asset/type";
 import { CanvasEditor } from "@/components/canvas-editor/canvas-editor";
 import { CanvasSessionEnded } from "@/components/canvas-workbench/canvas-session-ended";
 import { Button } from "@/components/ui/button";
@@ -70,6 +72,11 @@ function CollaborativeWorkspace({
   setEntranceCancelled: (cancelled: boolean) => void;
 }) {
   const shortcuts = useEditableCanvasShortcuts();
+  const uploadAsset = useCallback(
+    (file: File, options?: UploadOptions) =>
+      uploadCanvasAsset(snapshot.canvas.id, snapshot.epoch, file, options),
+    [snapshot.canvas.id, snapshot.epoch],
+  );
   const collaboration = useCanvasCollaboration(snapshot);
   const { role, terminalSession, graph, workbench } = collaboration;
   const termination = terminalSession?.state.termination;
@@ -110,6 +117,7 @@ function CollaborativeWorkspace({
       <CanvasEditor
         canvas={snapshot.canvas}
         graphAdapter={graph}
+        uploadAsset={uploadAsset}
         view={view}
         recovery={null}
         menuItems={buildAddNodeItems}

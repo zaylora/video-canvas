@@ -9,6 +9,7 @@ import { getCurrentUserId } from "@/utils/storage/user-id";
 import type { CanvasListItemDto } from "@/api/canvas/type";
 import { rememberCanvasTitle } from "@/utils/canvas/title-cache";
 import { openCanvasWindow } from "@/utils/home/canvas-window";
+import { showProjectDeleted } from "@/utils/home/project-cleanup-result";
 import {
   readCanvasCache,
   removeFromCanvasCache,
@@ -63,6 +64,7 @@ function seedItems(): CanvasListItemDto[] | null {
  * @param pageSize 一次拉多少张
  */
 export function useCanvasList(pageSize: number) {
+  const navigate = useNavigate();
   const [items, setItems] = useState<CanvasListItemDto[]>(() => seedItems() ?? []);
   /** 输入框里的原文，立即更新 */
   const [query, setQuery] = useState("");
@@ -121,28 +123,32 @@ export function useCanvasList(pageSize: number) {
     return () => window.removeEventListener("focus", reload);
   }, [reload]);
 
-  const remove = useCallback(async (id: string) => {
-    setDeleting((prev) => new Set(prev).add(id));
-    try {
-      await deleteCanvas(id);
-      setItems((prev) => prev.filter((item) => item.id !== id));
-      // 画布没了，本机的草稿和视口记录也一起清掉
-      const userId = getCurrentUserId();
-      removeFromCanvasCache(userId, id);
-      if (userId) {
-        void draftStore.remove(userId, id);
-        removeViewport(userId, id);
+  const remove = useCallback(
+    async (id: string) => {
+      setDeleting((prev) => new Set(prev).add(id));
+      try {
+        await deleteCanvas(id);
+        setItems((prev) => prev.filter((item) => item.id !== id));
+        // 画布没了，本机的草稿和视口记录也一起清掉
+        const userId = getCurrentUserId();
+        removeFromCanvasCache(userId, id);
+        if (userId) {
+          void draftStore.remove(userId, id);
+          removeViewport(userId, id);
+        }
+        showProjectDeleted("canvas", id, navigate, reload);
+      } catch {
+        /** 失败提示拦截器已经弹过，这里只把卡片留在原处 */
+      } finally {
+        setDeleting((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
       }
-    } catch {
-      /** 失败提示拦截器已经弹过，这里只把卡片留在原处 */
-    } finally {
-      setDeleting((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-    }
-  }, []);
+    },
+    [navigate, reload],
+  );
 
   return {
     items,

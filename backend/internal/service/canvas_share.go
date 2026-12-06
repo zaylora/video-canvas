@@ -107,7 +107,7 @@ func (s *CanvasShareService) Share(ctx context.Context, user, id uint64, req mod
 	if err == nil && req.Mode == "transfer" {
 		s.invalidateCanvasRoom(ctx, id)
 	}
-	return canvasShareError(err)
+	return canvasShareError(storageDeliveryError(err))
 }
 
 // Receipt checks the original request without starting a new delivery.

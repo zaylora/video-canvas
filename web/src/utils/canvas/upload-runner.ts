@@ -26,19 +26,24 @@ export function createUploadRunner(
   /** 在传的任务：节点 id -> 它的中止控制器 */
   const running = new Map<string, AbortController>();
   /** 留着的文件：上传中和失败后都在，成功或取消就丢 */
-  const files = new Map<string, File | PrepareUpload>();
+  const files = new Map<string, { file: File; uploader: typeof upload } | PrepareUpload>();
 
-  const start = async (id: string, file: File, patch: PatchNode): Promise<UploadOutcome> => {
+  const start = async (
+    id: string,
+    file: File,
+    patch: PatchNode,
+    uploader = upload,
+  ): Promise<UploadOutcome> => {
     const controller = new AbortController();
     running.set(id, controller);
-    files.set(id, file);
+    files.set(id, { file, uploader });
     patch(id, { status: "running", uploadProgress: 0, error: null });
 
     /** 取消或被新的一次上传顶替后，这次的结果不该再碰节点 */
     const current = () => running.get(id) === controller;
     let last = 0;
     try {
-      const asset = await upload(file, {
+      const asset = await uploader(file, {
         signal: controller.signal,
         onProgress: (percent) => {
           // 进度每个整数百分点才写一次，免得大文件把整张画布刷爆；降级重传时允许回退
@@ -101,7 +106,9 @@ export function createUploadRunner(
     retry: async (id: string, patch: PatchNode): Promise<UploadOutcome> => {
       const file = files.get(id);
       if (!file || running.has(id)) return "failed";
-      return typeof file === "function" ? prepare(id, file, patch) : start(id, file, patch);
+      return typeof file === "function"
+        ? prepare(id, file, patch)
+        : start(id, file.file, patch, file.uploader);
     },
     rememberPreparation: (id: string, makeFile: PrepareUpload) => {
       if (!running.delete(id)) return;

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SPRING } from "@/lib/motion";
 import type { UploadTask } from "@/utils/assets/upload-queue";
+import { getErrorAction } from "@/utils/requests/error-actions";
 
 /**
  * 资产库里一个上传中的卡片：文件名 + 进度条，可取消；失败显示原因与「重试」「移除」。
@@ -25,6 +26,7 @@ export function UploadCard({
   const failed = task.status === "failed";
   const queued = task.status === "queued";
   const processing = task.status === "registering";
+  const cleanUp = failed && task.quotaError ? getErrorAction(40018, task.quotaError.data) : null;
 
   return (
     <div
@@ -58,8 +60,13 @@ export function UploadCard({
       {failed ? (
         <>
           <span role="alert" className="text-destructive line-clamp-2 text-xs">
-            {task.error}
+            {cleanUp?.description ?? task.error}
           </span>
+          {cleanUp && (
+            <Button variant="outline" size="xs" onClick={cleanUp.onClick}>
+              {cleanUp.label}
+            </Button>
+          )}
           <Button variant="outline" size="xs" onClick={onRetry}>
             <RotateCcw />
             重试

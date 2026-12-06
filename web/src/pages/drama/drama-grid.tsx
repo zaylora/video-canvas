@@ -7,16 +7,7 @@ import { openDialog } from "@/store/dialog";
 
 import type { DramaSummary } from "@/api/drama/type";
 import { DramaPoster } from "@/components/drama/poster";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ProjectDeleteDialog } from "@/components/home/project-cleanup";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -145,28 +136,14 @@ export function DramaCard({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <AlertDialog open={confirm} onOpenChange={setConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>删除「{drama.title}」？</AlertDialogTitle>
-            <AlertDialogDescription>
-              剧本、资产画布和为它创建的角色卡会一起删除，删除后无法恢复。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                setConfirm(false);
-                onDelete();
-              }}
-            >
-              删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ProjectDeleteDialog
+        open={confirm}
+        setOpen={setConfirm}
+        kind="drama"
+        id={drama.id}
+        title={drama.title}
+        onDelete={onDelete}
+      />
     </motion.div>
   );
 }

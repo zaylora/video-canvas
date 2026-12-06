@@ -1,3 +1,5 @@
+import type { StorageQuotaSummary, StorageUsage } from "@/api/storage-usage";
+
 /** 用户角色：user 普通用户，admin 运营，super_admin 运维 */
 export type UserRole = "user" | "admin" | "super_admin";
 
@@ -34,6 +36,8 @@ export interface UserListItem {
   last_login_at: string | null;
   /** 注册时间（ISO） */
   created_at: string;
+  storage_usage?: StorageUsage;
+  storage_quota?: StorageQuotaSummary;
 }
 
 /** 管理员对账号的最近操作（来自审计日志，详情里最多 3 条） */
@@ -68,6 +72,20 @@ export interface UserDetail extends UserListItem {
   recent_audits: UserAuditBrief[];
 }
 
+/** 用户列表的配额筛选条件 */
+export type UserStorageFilter =
+  /** 已用与在途预留超过有效额度 */
+  | "over_limit"
+  /** 当前有生效的临时扩容 */
+  | "grant_active";
+
+/** 用户列表的存储排序方式 */
+export type UserStorageSort =
+  /** 已用空间从高到低 */
+  | "storage_used"
+  /** 临时扩容优先按到期时间升序 */
+  | "grant_expiry";
+
 /** 用户列表查询参数 */
 export interface ListUsersParams {
   /** 用户名 / 邮箱模糊匹配 */
@@ -76,6 +94,10 @@ export interface ListUsersParams {
   status?: UserStatus;
   /** 角色筛选；不传为全部 */
   role?: UserRole;
+  /** 配额筛选，仅在已授权的用户范围内匹配 */
+  storage_filter?: UserStorageFilter;
+  /** 存储排序，不传则按用户 ID 倒序 */
+  sort?: UserStorageSort;
   /** 页码，从 1 开始 */
   page?: number;
   /** 每页条数，最大 100 */

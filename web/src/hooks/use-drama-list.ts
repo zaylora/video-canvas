@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { useNavigate } from "react-router";
 
 import { deleteDrama, listDramas } from "@/api/drama";
 import type { DramaSummary } from "@/api/drama/type";
+import { showProjectDeleted } from "@/utils/home/project-cleanup-result";
 
 /**
  * 我的短剧列表：按更新时间倒序分页，可按标题搜索，删除成功后就地移除。
@@ -12,6 +13,7 @@ import type { DramaSummary } from "@/api/drama/type";
  * @param keyword 搜索关键词（调用方自行防抖）
  */
 export function useDramaList(pageSize: number, keyword = "") {
+  const navigate = useNavigate();
   const [items, setItems] = useState<DramaSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -45,19 +47,22 @@ export function useDramaList(pageSize: number, keyword = "") {
     void load(1);
   }, [load]);
 
-  const remove = useCallback(async (id: string) => {
-    setDeletingId(id);
-    try {
-      await deleteDrama(id);
-      setItems((prev) => prev.filter((item) => item.id !== id));
-      setTotal((prev) => Math.max(0, prev - 1));
-      toast.success("已删除");
-    } catch {
-      // 请求层已经弹了错误提示
-    } finally {
-      setDeletingId(null);
-    }
-  }, []);
+  const remove = useCallback(
+    async (id: string) => {
+      setDeletingId(id);
+      try {
+        await deleteDrama(id);
+        setItems((prev) => prev.filter((item) => item.id !== id));
+        setTotal((prev) => Math.max(0, prev - 1));
+        showProjectDeleted("drama", id, navigate, () => void load(1));
+      } catch {
+        // 请求层已经弹了错误提示
+      } finally {
+        setDeletingId(null);
+      }
+    },
+    [load, navigate],
+  );
 
   return {
     items,

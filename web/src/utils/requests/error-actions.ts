@@ -2,12 +2,14 @@
 export interface ErrorAction {
   /** 按钮文字 */
   label: string;
+  message?: string;
+  description?: string;
   /** 点击后执行 */
   onClick: () => void;
 }
 
 /** 按错误码生成动作；返回 null 表示当前不适用，不显示按钮 */
-type ErrorActionFactory = () => ErrorAction | null;
+type ErrorActionFactory = (data?: unknown) => ErrorAction | null;
 
 const factories = new Map<number, ErrorActionFactory>();
 
@@ -27,8 +29,8 @@ export function registerErrorAction(code: number, factory: ErrorActionFactory): 
  * @param code 错误码；网络错误等非数字标识没有动作
  * @returns 动作；没有注册或当前不适用返回 null
  */
-export function getErrorAction(code: number | string): ErrorAction | null {
-  return typeof code === "number" ? (factories.get(code)?.() ?? null) : null;
+export function getErrorAction(code: number | string, data?: unknown): ErrorAction | null {
+  return typeof code === "number" ? (factories.get(code)?.(data) ?? null) : null;
 }
 
 /** 清空全部注册（仅测试用） */

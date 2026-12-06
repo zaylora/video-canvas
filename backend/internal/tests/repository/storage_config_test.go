@@ -133,6 +133,52 @@ func TestStorageConfigRepository_SetDefault(t *testing.T) {
 	}
 }
 
+func TestStorageConfigRepository_SetDefaultPreservesPreviousWhenTargetIsDeleted(t *testing.T) {
+	db := isolatedDB(t, storageModels()...)
+	repo := NewStorageConfigRepository(db)
+	ctx := t.Context()
+	current, target := newStorageRow("current"), newStorageRow("target")
+	current.IsDefault = true
+	if err := db.Create([]*model.StorageConfig{current, target}).Error; err != nil {
+		t.Fatal(err)
+	}
+	tx := db.Begin()
+	defer tx.Rollback()
+	if err := tx.Exec("DELETE FROM storage_configs WHERE id = ?", target.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	work, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	go func() { result <- repo.SetDefault(work, target.ID) }()
+	if err := tx.Commit().Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, ErrNotFound) {
+		t.Fatalf("switch to concurrently removed storage should fail: %v", err)
+	}
+	if def, err := repo.GetDefault(ctx); err != nil || def.ID != current.ID {
+		t.Fatalf("failed switch cleared the original default: %+v, %v", def, err)
+	}
+}
+
+func TestStorageConfigRepository_DeleteRejectsDefault(t *testing.T) {
+	db := isolatedDB(t, storageModels()...)
+	repo := NewStorageConfigRepository(db)
+	ctx := t.Context()
+	current := newStorageRow("current")
+	current.IsDefault = true
+	if err := repo.Create(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Delete(ctx, current.ID, time.Now()); !errors.Is(err, ErrStorageIsDefault) {
+		t.Fatalf("deleting the current default should be rejected: %v", err)
+	}
+	if def, err := repo.GetDefault(ctx); err != nil || def.ID != current.ID {
+		t.Fatalf("default storage must be retained: %+v, %v", def, err)
+	}
+}
+
 func TestStorageConfigRepository_ListWithAssetCounts(t *testing.T) {
 	db := isolatedDB(t, storageModels()...)
 	r := NewStorageConfigRepository(db)

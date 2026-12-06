@@ -61,7 +61,7 @@ func (s *DramaShareService) Share(ctx context.Context, user, id uint64, req mode
 	case "view":
 		return shareError(s.repo.Grant(ctx, user, id, recipient))
 	case "copy", "transfer":
-		return shareError(s.deliver(ctx, model.DramaDelivery{UserID: user, DramaID: id, Recipient: recipient, RequestKey: req.RequestKey, Mode: req.Mode}))
+		return shareError(storageDeliveryError(s.deliver(ctx, model.DramaDelivery{UserID: user, DramaID: id, Recipient: recipient, RequestKey: req.RequestKey, Mode: req.Mode})))
 	default:
 		return errcode.ErrInvalidParams
 	}

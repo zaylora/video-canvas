@@ -7,7 +7,7 @@ test("新增管理对象的结果卡和展示卡跳转到现有后台页面", ()
     ["user", "用户管理", "/admin/users"],
     ["register_settings", "注册设置", "/admin/settings/register"],
     ["smtp_settings", "邮件服务", "/admin/settings/email"],
-    ["storage", "存储配置", "/admin/settings/storage"],
+    ["storage", "存储管理", "/admin/settings/storage"],
     ["image_processor", "图片服务", "/admin/settings/image-processor"],
   ]) {
     expect(targetPageLabel(target!)).toBe(label);
