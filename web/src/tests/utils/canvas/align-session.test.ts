@@ -167,7 +167,7 @@ describe("adjustForAlign 改写位置变更", () => {
 });
 
 describe("adjustForAlign 黏性与缩放", () => {
-  const nodes: FlowNode[] = [node("a", 0, 0), node("b", 300, 200)];
+  const nodes: FlowNode[] = [node("a", 0, 0), node("b", 300, 100)];
   const fresh = () => startAlignSession(nodes, [nodes[0]])!;
 
   test("吸住后在释放距离内继续保持，拖出去才松开", () => {
@@ -196,8 +196,64 @@ describe("adjustForAlign 黏性与缩放", () => {
   });
 });
 
+describe("adjustForAlign 只吸附当前画面里的节点", () => {
+  // 画面是画布上 (0,0) 到 (1000,800) 这一块
+  const visible = { x: 0, y: 0, width: 1000, height: 800 };
+
+  test("屏幕外的节点不参与：贴近画面里的节点，不会被屏幕外差更小的拉走", () => {
+    // far 的左边离被拖节点只差 1，比 near 的差 3 更小，但它在画面外
+    const nodes: FlowNode[] = [node("a", 0, 0), node("near", 303, 100), node("far", 301, 5000)];
+    const session = startAlignSession(nodes, [nodes[0]])!;
+    const out = adjustForAlign(session, [move("a", 300, 0)], 1, visible);
+    expect(positionOf(out.changes)?.position.x).toBe(303);
+    // 线只连 near：竖线，画在两个节点之间的空隙（y 60–100）里
+    expect(out.guides?.length).toBeGreaterThan(0);
+    expect(out.guides?.every((g) => g.axis === "x" && g.from === 60 && g.to === 100)).toBe(true);
+  });
+
+  test("看得见但隔得很远的节点照样吸附（同一行两个节点，上边差 3）", () => {
+    const nodes: FlowNode[] = [node("a", 0, 100), node("far", 900, 103)];
+    const session = startAlignSession(nodes, [nodes[0]])!;
+    const out = adjustForAlign(session, [move("a", 10, 100)], 1, visible);
+    expect(positionOf(out.changes)?.position.y).toBe(103);
+  });
+
+  test("只有屏幕外的节点：不吸附，也不画线", () => {
+    const nodes: FlowNode[] = [node("a", 0, 100), node("far", 5000, 103)];
+    const session = startAlignSession(nodes, [nodes[0]])!;
+    const out = adjustForAlign(session, [move("a", 10, 100)], 1, visible);
+    expect(positionOf(out.changes)?.position.y).toBe(100);
+    expect(out.guides).toEqual([]);
+  });
+
+  test("目标只有一部分在画面里也算看得见", () => {
+    const nodes: FlowNode[] = [node("a", 0, 100), node("edge", 960, 103)]; // 960–1060，跨出画面右边
+    const session = startAlignSession(nodes, [nodes[0]])!;
+    const out = adjustForAlign(session, [move("a", 10, 100)], 1, visible);
+    expect(positionOf(out.changes)?.position.y).toBe(103);
+  });
+
+  test("画面里有近有远：近的优先，哪怕远的差更小", () => {
+    // 被拖节点在 (0,100)，往右拖 10：near 的上边差 3 且贴得很近，far 的上边只差 1 但隔了 800
+    const nodes: FlowNode[] = [node("a", 0, 100), node("near", 150, 103), node("far", 900, 101)];
+    const session = startAlignSession(nodes, [nodes[0]])!;
+    const out = adjustForAlign(session, [move("a", 10, 100)], 1, visible);
+    expect(positionOf(out.changes)?.position.y).toBe(103);
+    // 线只连 near：横线，画在两个节点之间的空隙（x 110–150）里
+    expect(out.guides?.length).toBeGreaterThan(0);
+    expect(out.guides?.every((g) => g.axis === "y" && g.from === 110 && g.to === 150)).toBe(true);
+  });
+
+  test("不传画面范围就不过滤", () => {
+    const nodes: FlowNode[] = [node("a", 0, 100), node("far", 5000, 103)];
+    const session = startAlignSession(nodes, [nodes[0]])!;
+    const out = adjustForAlign(session, [move("a", 10, 100)], 1);
+    expect(positionOf(out.changes)?.position.y).toBe(103);
+  });
+});
+
 describe("adjustForAlign 松手那一帧", () => {
-  const nodes: FlowNode[] = [node("a", 0, 0), node("b", 300, 200)];
+  const nodes: FlowNode[] = [node("a", 0, 0), node("b", 300, 100)];
 
   test("xyflow 松手发的是原始坐标：复用最后一次修正量，节点不跳回", () => {
     const session = startAlignSession(nodes, [nodes[0]])!;

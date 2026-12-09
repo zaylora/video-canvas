@@ -121,6 +121,82 @@ describe("findAxisSnap 释放与黏性", () => {
   });
 });
 
+describe("findAxisSnap 远近都能吸，近的优先", () => {
+  // 在 x 轴上找吸附，另一轴是 y：被拖节点 y 0–60，高 60
+  const moving = rect(200, 0);
+
+  test("同一行隔得很远的节点照样吸附", () => {
+    // 像两张人物图并排在同一行：x 方向隔了几千，上边只差 3，要能对齐
+    const far = target("far", rect(5000, 3));
+    expect(findAxisSnap(rect(0, 0), [far], "y", 4, 8)?.delta).toBe(3);
+  });
+
+  test("上下隔得很远的节点照样吸附", () => {
+    expect(findAxisSnap(moving, [target("far", rect(203, 5000))], "x", 4, 8)?.delta).toBe(3);
+  });
+
+  test("差一样近时，另一轴离得更近的目标优先，和传入顺序无关", () => {
+    const close = target("close", rect(203, 70)); // 间隔 10
+    const apart = target("apart", rect(197, 150)); // 间隔 90，差也是 3
+    expect(findAxisSnap(moving, [apart, close], "x", 6, 12)?.lock.targetId).toBe("close");
+    expect(findAxisSnap(moving, [close, apart], "x", 6, 12)?.lock.targetId).toBe("close");
+  });
+
+  test("差更小但远得多：近的优先", () => {
+    const near = target("near", rect(203, 70)); // 差 3，间隔 10
+    const far = target("far", rect(201, 5000)); // 差 1，隔了几千
+    expect(findAxisSnap(moving, [near, far], "x", 4, 8)?.lock.targetId).toBe("near");
+    expect(findAxisSnap(moving, [far, near], "x", 4, 8)?.lock.targetId).toBe("near");
+  });
+
+  test("远得不多时，差更小的仍然能赢", () => {
+    const near = target("near", rect(203, 30)); // 差 3，间隔 0（有重叠）
+    const farther = target("farther", rect(201, 160)); // 差 1，间隔 100
+    expect(findAxisSnap(moving, [near, farther], "x", 4, 8)?.lock.targetId).toBe("farther");
+  });
+
+  test("y 轴看横向间隔：横向离得近的优先", () => {
+    const movingY = rect(0, 200);
+    const near = target("near", rect(150, 203)); // 差 3，横向间隔 50
+    const far = target("far", rect(3000, 201)); // 差 1，横向间隔 2900
+    expect(findAxisSnap(movingY, [far, near], "y", 4, 8)?.lock.targetId).toBe("near");
+  });
+
+  test("近处没有可吸的，远处的照样吸", () => {
+    const near = target("near", rect(260, 70)); // 差 60，不在进入距离内
+    const far = target("far", rect(201, 5000));
+    expect(findAxisSnap(moving, [near, far], "x", 4, 8)?.lock.targetId).toBe("far");
+  });
+});
+
+describe("findAxisSnap 已吸住时遇到更准的目标", () => {
+  const moving = rect(200, 0);
+
+  test("锁在差 6 的目标上，旁边另一个目标差 0：换过去", () => {
+    const old = target("old", rect(206, 100));
+    const better = target("better", rect(200, 100));
+    const lock = { targetId: "old", movingAnchor: 0 as const, value: 206 };
+    const snap = findAxisSnap(moving, [old, better], "x", 4, 8, lock);
+    expect(snap?.lock.targetId).toBe("better");
+    expect(snap?.delta).toBe(0);
+  });
+
+  test("锁在远处的目标上，近处出现了可吸的目标：换到近的，哪怕它的差更大", () => {
+    const far = target("far", rect(202, 3000)); // 差 2，隔了几千
+    const near = target("near", rect(203, 70)); // 差 3，间隔 10
+    const lock = { targetId: "far", movingAnchor: 0 as const, value: 202 };
+    expect(findAxisSnap(moving, [far, near], "x", 4, 8, lock)?.lock.targetId).toBe("near");
+  });
+
+  test("新目标只比旧的好一点点，不换，免得两个目标之间来回跳", () => {
+    const old = target("old", rect(203, 100)); // 差 3
+    const slightlyBetter = target("slightly", rect(202, 100)); // 差 2，只好 1 个单位
+    const lock = { targetId: "old", movingAnchor: 0 as const, value: 203 };
+    const snap = findAxisSnap(moving, [old, slightlyBetter], "x", 4, 8, lock);
+    expect(snap?.lock.targetId).toBe("old");
+  });
+});
+
 describe("alignmentGuides 辅助线只连两个节点之间的空隙", () => {
   test("左右并排、上中下三条边都对齐：画三条横线，只在两个节点之间", () => {
     const guides = alignmentGuides(rect(0, 0, 100, 60), rect(200, 0, 100, 60), "y");

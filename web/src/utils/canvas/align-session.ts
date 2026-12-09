@@ -7,6 +7,7 @@ import {
   RELEASE_PX,
   alignmentGuides,
   findAxisSnap,
+  rectsIntersect,
   type AxisLock,
   type Guide,
   type Rect,
@@ -102,6 +103,7 @@ const shift = (change: NodePositionChange, delta: { x: number; y: number }): Nod
 /**
  * 改写这一批节点变更里被拖节点的位置变更，其余变更原样返回。
  * - zoom：阈值是屏幕像素，除以缩放换成画布坐标；
+ * - visible：当前画面在画布坐标里的范围，只吸附和它有重叠的目标，屏幕外看不见的节点不参与（不传就不过滤）；
  * - 松手那一条（dragging: false）：xyflow 给的仍是原始坐标，必须复用最后一次的修正量，否则节点会在松手瞬间跳回去。
  * guides 为 null 表示这批变更与被拖节点的位置无关，界面上的辅助线不用动。
  * 会改 session 里的锁和 lastDelta。
@@ -110,6 +112,7 @@ export function adjustForAlign(
   session: AlignSession,
   changes: NodeChange<FlowNode>[],
   zoom: number,
+  visible?: Rect,
 ): { changes: NodeChange<FlowNode>[]; guides: Guide[] | null } {
   const index = changes.findIndex(
     (change) => change.type === "position" && change.id === session.nodeId && change.position,
@@ -131,8 +134,11 @@ export function adjustForAlign(
     x: session.rect.x + (change.position!.x - session.start.x),
     y: session.rect.y + (change.position!.y - session.start.y),
   };
-  const x = findAxisSnap(raw, session.targets, "x", enter, release, session.locks.x);
-  const y = findAxisSnap(raw, session.targets, "y", enter, release, session.locks.y);
+  const targets = visible
+    ? session.targets.filter((target) => rectsIntersect(target.rect, visible))
+    : session.targets;
+  const x = findAxisSnap(raw, targets, "x", enter, release, session.locks.x);
+  const y = findAxisSnap(raw, targets, "y", enter, release, session.locks.y);
   session.locks = { x: x?.lock, y: y?.lock };
   session.lastDelta = { x: x?.delta ?? 0, y: y?.delta ?? 0 };
 
