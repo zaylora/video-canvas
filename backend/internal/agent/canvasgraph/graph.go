@@ -87,6 +87,19 @@ func (g *Graph) Marshal() ([]byte, error) {
 	return json.Marshal(out)
 }
 
+// SetValue sets a canvas-level field that is preserved by Marshal.
+func (g *Graph) SetValue(key string, value any) error {
+	if g.rest == nil {
+		g.rest = map[string]json.RawMessage{}
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	g.rest[key] = encoded
+	return nil
+}
+
 // Clone 返回深拷贝，对副本的任何修改都不影响原图。
 func (g *Graph) Clone() *Graph {
 	c := &Graph{rest: g.rest, Nodes: make([]Node, len(g.Nodes)), Edges: make([]Edge, len(g.Edges))}

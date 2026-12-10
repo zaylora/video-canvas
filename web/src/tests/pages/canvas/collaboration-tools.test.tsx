@@ -9,8 +9,11 @@ test("协作小镜在打开面板前恢复待审批与后台进度，只通知�
   const { default: CollaborationPage } = await import("@/pages/canvas/collaboration");
   const { useAgentStore } = await import("@/store/agent");
   const { useAgentSettings } = await import("@/store/agent-settings");
+  const { useDirectorStore } = await import("@/store/director");
   const savedAgent = useAgentStore.getState();
+  const savedDirector = useDirectorStore.getState();
   const { pet } = useAgentSettings.getState();
+  useDirectorStore.getState().reset();
   useAgentSettings.setState({ pet: { ...pet, mode: "hidden" } });
   const canvas = {
     id: "agent-background",
@@ -93,12 +96,14 @@ test("协作小镜在打开面板前恢复待审批与后台进度，只通知�
       expect(notices).toEqual(["后台反馈画布：生成已完成，Agent 正在验收"]);
     } finally {
       await view.unmount();
+      await new Promise<void>((resolve) => dom.win.requestAnimationFrame(() => resolve()));
     }
     sendSettled(6);
     expect(notices).toHaveLength(1);
   } finally {
     get.mockRestore();
     useAgentStore.setState(savedAgent);
+    useDirectorStore.setState(savedDirector);
     useAgentSettings.setState({ pet });
     if (previousNotification)
       Object.defineProperty(globalThis, "Notification", previousNotification);

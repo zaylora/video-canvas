@@ -1,0 +1,1261 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>短剧导入 · 创建普通画布原型</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --background: oklch(1 0 0);
+        --foreground: oklch(0.145 0 0);
+        --card: oklch(1 0 0);
+        --popover: oklch(1 0 0);
+        --primary: oklch(0.205 0 0);
+        --primary-foreground: oklch(0.985 0 0);
+        --secondary: oklch(0.97 0 0);
+        --muted: oklch(0.97 0 0);
+        --muted-foreground: oklch(0.556 0 0);
+        --accent: oklch(0.97 0 0);
+        --border: oklch(0.922 0 0);
+        --ring: oklch(0.708 0 0);
+        --canvas: oklch(0.975 0 0);
+        --canvas-dot: oklch(0 0 0 / 16%);
+        --blue: oklch(0.56 0.17 255);
+        --green: oklch(0.6 0.17 150);
+        --amber: oklch(0.72 0.14 78);
+        --radius: 0.75rem;
+        --ease: cubic-bezier(0.2, 0, 0, 1);
+        --base: 180ms;
+        --exit: 126ms;
+      }
+      .dark {
+        color-scheme: dark;
+        --background: oklch(0.145 0 0);
+        --foreground: oklch(0.985 0 0);
+        --card: oklch(0.205 0 0);
+        --popover: oklch(0.205 0 0);
+        --primary: oklch(0.922 0 0);
+        --primary-foreground: oklch(0.205 0 0);
+        --secondary: oklch(0.269 0 0);
+        --muted: oklch(0.269 0 0);
+        --muted-foreground: oklch(0.708 0 0);
+        --accent: oklch(0.269 0 0);
+        --border: oklch(1 0 0 / 10%);
+        --canvas: oklch(0.13 0 0);
+        --canvas-dot: oklch(1 0 0 / 14%);
+        --blue: oklch(0.72 0.13 255);
+        --green: oklch(0.76 0.17 150);
+        --amber: oklch(0.78 0.12 78);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--background);
+        color: var(--foreground);
+        font:
+          14px/1.5 Inter,
+          -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+      }
+      button,
+      textarea,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      .page {
+        max-width: 1440px;
+        margin: auto;
+        padding: 30px 28px 48px;
+      }
+      .intro {
+        display: flex;
+        align-items: end;
+        justify-content: space-between;
+        gap: 22px;
+        margin: 0 auto 20px;
+      }
+      .eyebrow {
+        color: var(--muted-foreground);
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 5px 0 5px;
+        font-size: clamp(23px, 3vw, 30px);
+        letter-spacing: -0.035em;
+        line-height: 1.2;
+      }
+      .intro p {
+        max-width: 690px;
+        margin: 0;
+        color: var(--muted-foreground);
+      }
+      .actions,
+      .button-row,
+      .toolbar,
+      .tabs {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .button,
+      .tool,
+      .tab {
+        min-height: 36px;
+        padding: 7px 12px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--card);
+        transition:
+          background var(--base) var(--ease),
+          transform 120ms var(--ease),
+          border-color var(--base) var(--ease);
+      }
+      .button:hover,
+      .tool:hover,
+      .tab:hover {
+        background: var(--accent);
+      }
+      .button:active,
+      .tool:active {
+        transform: scale(0.97);
+      }
+      .button.primary {
+        border-color: var(--primary);
+        background: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .button.primary:hover {
+        opacity: 0.9;
+      }
+      .button.ghost {
+        background: transparent;
+      }
+      .workspace {
+        position: relative;
+        height: min(760px, calc(100vh - 190px));
+        min-height: 610px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: var(--canvas);
+        box-shadow: 0 16px 48px oklch(0 0 0 / 6%);
+      }
+      .topbar {
+        position: absolute;
+        inset: 0 0 auto;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 56px;
+        padding: 0 18px;
+        border-bottom: 1px solid var(--border);
+        background: color-mix(in oklch, var(--background) 94%, transparent);
+        backdrop-filter: blur(14px);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-weight: 650;
+      }
+      .brand-icon {
+        display: grid;
+        width: 28px;
+        height: 28px;
+        place-items: center;
+        border-radius: 8px;
+        background: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .saved {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+      .saved-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+      }
+      .spacer {
+        flex: 1;
+      }
+      .theme-toggle {
+        position: absolute;
+        z-index: 7;
+        top: 13px;
+        right: 14px;
+      }
+      .board {
+        position: absolute;
+        inset: 56px 0 0;
+        overflow: auto;
+        background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+        background-size: 20px 20px;
+      }
+      .board-inner {
+        position: relative;
+        min-width: 900px;
+        width: 100%;
+        min-height: 680px;
+      }
+      .edges {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        overflow: visible;
+      }
+      .edge {
+        fill: none;
+        stroke: oklch(0.62 0 0 / 48%);
+        stroke-width: 2.2;
+      }
+      .edge.active {
+        stroke: var(--blue);
+        stroke-width: 2.8;
+      }
+      .edge-label {
+        fill: var(--muted-foreground);
+        font-size: 11px;
+      }
+      .group {
+        position: absolute;
+        border: 1px solid color-mix(in oklch, var(--blue) 28%, var(--border));
+        border-radius: 18px;
+        background: color-mix(in oklch, var(--blue) 3%, transparent);
+      }
+      .group-title {
+        position: absolute;
+        top: 12px;
+        left: 14px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--foreground);
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .group-swatch {
+        width: 9px;
+        height: 9px;
+        border-radius: 3px;
+        background: var(--blue);
+      }
+      .group-edit {
+        padding: 2px 5px;
+        border: 0;
+        background: transparent;
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+      .episode-popover {
+        position: absolute;
+        z-index: 6;
+        top: 207px;
+        left: 374px;
+        display: none;
+        width: 286px;
+        padding: 13px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--popover);
+        box-shadow: 0 12px 32px oklch(0 0 0 / 14%);
+      }
+      .episode-popover.open {
+        display: block;
+        animation: enter var(--base) var(--ease) both;
+      }
+      .episode-popover strong {
+        display: block;
+        margin-bottom: 3px;
+        font-size: 13px;
+      }
+      .episode-popover p {
+        margin: 0 0 9px;
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+      .episode-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 5px;
+      }
+      .episode-chip {
+        min-height: 31px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--card);
+      }
+      .episode-chip[aria-pressed="true"] {
+        border-color: var(--primary);
+        background: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .episode-foot {
+        margin-top: 9px;
+        color: var(--muted-foreground);
+        font-size: 10px;
+      }
+      .node {
+        position: absolute;
+        z-index: 2;
+        width: 218px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 13px;
+        background: var(--card);
+        box-shadow: 0 8px 24px oklch(0 0 0 / 8%);
+        cursor: pointer;
+        transition:
+          box-shadow var(--base) var(--ease),
+          border-color var(--base) var(--ease);
+      }
+      .node.selected {
+        border: 2px solid var(--primary);
+        box-shadow:
+          0 0 0 3px color-mix(in oklch, var(--ring) 18%, transparent),
+          0 10px 24px oklch(0 0 0 / 10%);
+      }
+      .node-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 11px 8px;
+      }
+      .kind {
+        display: grid;
+        width: 24px;
+        height: 24px;
+        place-items: center;
+        border-radius: 7px;
+        background: var(--secondary);
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+      .node-head strong {
+        overflow: hidden;
+        flex: 1;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dots {
+        color: var(--muted-foreground);
+        letter-spacing: 2px;
+      }
+      .thumb {
+        display: grid;
+        height: 116px;
+        place-items: center;
+        overflow: hidden;
+        background: linear-gradient(145deg, oklch(0.82 0.025 250), oklch(0.94 0.02 85));
+        color: oklch(0.32 0.04 255);
+      }
+      .portrait {
+        position: relative;
+        width: 68px;
+        height: 82px;
+        border-radius: 48% 48% 12px 12px;
+        background: linear-gradient(145deg, oklch(0.34 0.05 255), oklch(0.55 0.07 48));
+        box-shadow: inset 0 10px 0 oklch(0.17 0.02 255 / 60%);
+      }
+      .portrait::before {
+        content: "";
+        position: absolute;
+        top: 12px;
+        left: 17px;
+        width: 35px;
+        height: 38px;
+        border-radius: 48%;
+        background: oklch(0.78 0.08 55);
+      }
+      .portrait::after {
+        content: "";
+        position: absolute;
+        top: 47px;
+        left: 8px;
+        width: 52px;
+        height: 35px;
+        border-radius: 40% 40% 6px 6px;
+        background: oklch(0.26 0.035 255);
+      }
+      .landscape {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(
+          180deg,
+          oklch(0.78 0.06 220) 0 44%,
+          oklch(0.47 0.07 145) 45% 65%,
+          oklch(0.3 0.04 145) 66%
+        );
+      }
+      .landscape::before,
+      .landscape::after {
+        content: "";
+        position: absolute;
+        bottom: 18px;
+        width: 100px;
+        height: 55px;
+        background: oklch(0.36 0.05 55);
+        clip-path: polygon(0 40%, 50% 0, 100% 40%, 100% 100%, 0 100%);
+      }
+      .landscape::before {
+        left: 8px;
+      }
+      .landscape::after {
+        right: 8px;
+        transform: scale(0.8);
+        transform-origin: bottom right;
+      }
+      .frame {
+        display: flex;
+        height: 110px;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 8px;
+        background: var(--muted);
+      }
+      .frame i {
+        display: grid;
+        width: 31%;
+        height: 100%;
+        place-items: center;
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        background: var(--card);
+        color: var(--muted-foreground);
+        font-size: 10px;
+        font-style: normal;
+      }
+      .node-note {
+        padding: 8px 10px 10px;
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+      .toolbar {
+        position: absolute;
+        z-index: 4;
+        top: 165px;
+        left: 374px;
+        gap: 3px;
+        padding: 5px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--popover);
+        box-shadow: 0 8px 24px oklch(0 0 0 / 10%);
+      }
+      .tool {
+        min-width: 34px;
+        min-height: 32px;
+        padding: 5px 9px;
+        border-color: transparent;
+        background: transparent;
+        color: var(--foreground);
+        font-size: 12px;
+      }
+      .tool.active {
+        background: var(--secondary);
+      }
+      .divider {
+        height: 22px;
+        border-left: 1px solid var(--border);
+        margin: 0 2px;
+      }
+      .prompt-panel {
+        position: absolute;
+        z-index: 4;
+        top: 382px;
+        left: 364px;
+        width: 420px;
+        padding: 14px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--popover);
+        box-shadow: 0 12px 34px oklch(0 0 0 / 12%);
+        animation: enter var(--base) var(--ease) both;
+      }
+      .panel-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .panel-head strong {
+        font-size: 13px;
+      }
+      .panel-head span {
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 82px;
+        resize: vertical;
+        padding: 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--background);
+        outline: none;
+      }
+      textarea:focus,
+      input:focus {
+        border-color: var(--ring);
+        box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 16%, transparent);
+      }
+      .panel-bottom {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .model {
+        min-height: 34px;
+        padding: 6px 9px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+      .panel-bottom .spacer {
+        flex: 1;
+      }
+      .mini-toolbar {
+        position: absolute;
+        bottom: 15px;
+        left: 15px;
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--popover);
+        box-shadow: 0 6px 18px oklch(0 0 0 / 8%);
+      }
+      .mini-toolbar button {
+        min-width: 34px;
+        min-height: 32px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--muted-foreground);
+      }
+      .mini-toolbar button:hover {
+        background: var(--accent);
+      }
+      .preview {
+        position: fixed;
+        z-index: 20;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 22px;
+        background: oklch(0 0 0 / 44%);
+        backdrop-filter: blur(3px);
+      }
+      .preview.open {
+        display: flex;
+        animation: fade var(--base) var(--ease) both;
+      }
+      .dialog {
+        width: min(760px, 100%);
+        max-height: min(760px, 90vh);
+        overflow: auto;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: var(--card);
+        box-shadow: 0 24px 80px oklch(0 0 0 / 22%);
+        animation: enter var(--base) var(--ease) both;
+      }
+      .dialog-head {
+        display: flex;
+        align-items: start;
+        gap: 16px;
+        padding: 22px 24px 16px;
+        border-bottom: 1px solid var(--border);
+      }
+      .dialog-head h2 {
+        margin: 0 0 4px;
+        font-size: 19px;
+      }
+      .dialog-head p {
+        margin: 0;
+        color: var(--muted-foreground);
+      }
+      .dialog-body {
+        padding: 18px 24px 22px;
+      }
+      .summary-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+      }
+      .stat {
+        padding: 13px;
+        border: 1px solid var(--border);
+        border-radius: 11px;
+        background: var(--background);
+      }
+      .stat strong {
+        display: block;
+        font-size: 22px;
+        letter-spacing: -0.04em;
+      }
+      .stat span {
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+      .section-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 20px 0 9px;
+        font-weight: 650;
+      }
+      .section-title small {
+        color: var(--muted-foreground);
+        font-weight: 400;
+      }
+      .list {
+        display: grid;
+        gap: 7px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 11px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+      }
+      .row input {
+        accent-color: var(--primary);
+      }
+      .row .row-meta {
+        flex: 1;
+      }
+      .row strong {
+        display: block;
+        font-size: 12px;
+      }
+      .row small {
+        color: var(--muted-foreground);
+      }
+      .grouping-options {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .grouping-option {
+        display: flex;
+        align-items: start;
+        gap: 9px;
+        min-height: 76px;
+        padding: 11px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--background);
+        cursor: pointer;
+        transition:
+          border-color var(--base) var(--ease),
+          background var(--base) var(--ease);
+      }
+      .grouping-option:has(input:checked) {
+        border-color: var(--primary);
+        background: color-mix(in oklch, var(--primary) 5%, var(--background));
+      }
+      .grouping-option input {
+        margin-top: 3px;
+        accent-color: var(--primary);
+      }
+      .grouping-option strong {
+        display: block;
+        font-size: 12px;
+      }
+      .grouping-option small {
+        display: block;
+        margin-top: 3px;
+        color: var(--muted-foreground);
+        font-size: 10px;
+        line-height: 1.4;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 7px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        color: var(--muted-foreground);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+      .alert {
+        display: flex;
+        align-items: start;
+        gap: 10px;
+        margin-top: 16px;
+        padding: 12px;
+        border: 1px solid color-mix(in oklch, var(--amber) 45%, var(--border));
+        border-radius: 10px;
+        background: color-mix(in oklch, var(--amber) 8%, var(--card));
+      }
+      .alert strong {
+        display: block;
+        font-size: 12px;
+      }
+      .alert p {
+        margin: 2px 0 0;
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+      .dialog-foot {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 14px 24px;
+        border-top: 1px solid var(--border);
+      }
+      .toast {
+        position: fixed;
+        z-index: 30;
+        bottom: 22px;
+        left: 50%;
+        padding: 10px 14px;
+        transform: translate(-50%, 14px);
+        border-radius: 10px;
+        background: var(--primary);
+        color: var(--primary-foreground);
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity var(--base) var(--ease),
+          transform var(--base) var(--ease);
+      }
+      .toast.show {
+        transform: translate(-50%, 0);
+        opacity: 1;
+      }
+      .state-note {
+        position: absolute;
+        right: 18px;
+        bottom: 17px;
+        max-width: 350px;
+        color: var(--muted-foreground);
+        font-size: 11px;
+        text-align: right;
+      }
+      @keyframes enter {
+        from {
+          opacity: 0;
+          transform: translateY(8px) scale(0.99);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+      }
+      @keyframes fade {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @media (max-width: 850px) {
+        .page {
+          padding: 20px 12px 30px;
+        }
+        .intro {
+          align-items: start;
+          flex-direction: column;
+        }
+        .workspace {
+          height: 720px;
+        }
+        .summary-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .grouping-options {
+          grid-template-columns: 1fr;
+        }
+        .dialog-head,
+        .dialog-body {
+          padding-right: 16px;
+          padding-left: 16px;
+        }
+        .dialog-foot {
+          flex-wrap: wrap;
+          padding: 12px 16px;
+        }
+        .state-note {
+          display: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="intro">
+        <div>
+          <div class="eyebrow">Canvas import · independent creation</div>
+          <h1>脱离源平台，继续短剧创作</h1>
+          <p>
+            剧集、出现集数、编组和连线都是目标画布自己的创作结构；只剥离原平台绑定，不留来源标记。
+          </p>
+        </div>
+        <div class="actions">
+          <button class="button" id="openPreview">查看创建前结构预检</button>
+          <button class="button primary" id="createCanvas">创建普通画布</button>
+        </div>
+      </header>
+
+      <section class="workspace" aria-label="独立短剧创作画布原型">
+        <button class="button theme-toggle" id="themeToggle">切换深色</button>
+        <header class="topbar">
+          <div class="brand"><span class="brand-icon">▦</span><span>雾城 · 新画布</span></div>
+          <span class="saved"><i class="saved-dot"></i>已保存</span>
+          <span class="spacer"></span>
+          <button class="tool" aria-label="撤销">↶</button
+          ><button class="tool" aria-label="重做">↷</button>
+          <button class="button ghost">分享</button>
+          <button class="button primary">生成</button>
+        </header>
+
+        <div class="board">
+          <div class="board-inner" id="boardInner">
+            <svg
+              class="edges"
+              viewBox="0 0 1200 680"
+              preserveAspectRatio="none"
+              aria-label="画布关系连线"
+            >
+              <path class="edge active" d="M 314 196 C 385 196, 370 262, 435 262" />
+              <path class="edge" d="M 314 430 C 385 430, 382 284, 435 284" />
+              <path class="edge" d="M 655 280 C 730 280, 696 390, 775 390" />
+              <text class="edge-label" x="352" y="181">角色参考</text>
+              <text class="edge-label" x="696" y="298">场景参考</text>
+            </svg>
+            <div class="group" style="left: 54px; top: 55px; width: 340px; height: 470px">
+              <div class="group-title">
+                <i class="group-swatch"></i><span class="group-label">角色与场景 · 共用资产</span
+                ><button class="group-edit" aria-label="重命名分组">✎</button>
+              </div>
+            </div>
+            <div class="group" style="left: 410px; top: 55px; width: 610px; height: 470px">
+              <div class="group-title">
+                <i class="group-swatch"></i><span>第 01 集 · 雾港</span
+                ><button class="group-edit" aria-label="重命名分组">✎</button>
+              </div>
+            </div>
+            <article
+              class="node selected"
+              data-node="character"
+              style="left: 92px; top: 112px"
+              tabindex="0"
+              aria-label="角色节点 林默"
+            >
+              <div class="node-head">
+                <span class="kind">人</span><strong>林默</strong><span class="dots">···</span>
+              </div>
+              <div class="thumb"><i class="portrait"></i></div>
+              <div class="node-note">青年男性，深色风衣 · 角色形象</div>
+            </article>
+            <article
+              class="node"
+              data-node="location"
+              style="left: 92px; top: 347px"
+              tabindex="0"
+              aria-label="场景节点 雾港旧街"
+            >
+              <div class="node-head">
+                <span class="kind">景</span><strong>雾港旧街</strong><span class="dots">···</span>
+              </div>
+              <div class="thumb"><i class="landscape"></i></div>
+              <div class="node-note">雨夜、旧街、冷色氛围</div>
+            </article>
+            <article
+              class="node"
+              data-node="shot"
+              style="left: 435px; top: 200px"
+              tabindex="0"
+              aria-label="分镜节点 雨夜相遇"
+            >
+              <div class="node-head">
+                <span class="kind">镜</span><strong>雨夜相遇</strong><span class="dots">···</span>
+              </div>
+              <div class="frame"><i>远景</i><i>推近</i><i>反应</i></div>
+              <div class="node-note">林默走进空巷，停在路灯下</div>
+            </article>
+            <article
+              class="node"
+              data-node="video"
+              style="left: 775px; top: 328px"
+              tabindex="0"
+              aria-label="视频节点 雨夜镜头"
+            >
+              <div class="node-head">
+                <span class="kind">影</span><strong>雨夜镜头</strong><span class="dots">···</span>
+              </div>
+              <div class="thumb"><div class="landscape"></div></div>
+              <div class="node-note">可继续编辑提示词并生成视频</div>
+            </article>
+
+            <nav class="toolbar" aria-label="普通角色节点工具栏">
+              <button class="tool episode-trigger" id="episodeTrigger" title="编辑本画布出现集数">
+                ▦ 出现集数 · 第 1、3 集</button
+              ><span class="divider"></span
+              ><button class="tool active" title="编辑提示词">✎ 编辑</button
+              ><button class="tool" title="替换素材">▧ 素材</button
+              ><button class="tool" title="扩图">⤢ 扩图</button><span class="divider"></span
+              ><button class="tool" title="复制节点">复制</button
+              ><button class="tool" title="更多操作">···</button>
+            </nav>
+
+            <section
+              class="episode-popover"
+              id="episodePopover"
+              aria-label="本画布出现集数"
+              aria-hidden="true"
+            >
+              <strong>本画布出现集数</strong>
+              <p>只关联这张画布的剧集，可随时调整；都不勾选表示全集。</p>
+              <div class="episode-grid">
+                <button class="episode-chip" aria-pressed="true">第 1 集</button>
+                <button class="episode-chip" aria-pressed="false">第 2 集</button>
+                <button class="episode-chip" aria-pressed="true">第 3 集</button>
+                <button class="episode-chip" aria-pressed="false">第 4 集</button>
+              </div>
+              <div class="episode-foot">集目录可在画布设置中继续编辑</div>
+            </section>
+
+            <section class="prompt-panel" id="promptPanel">
+              <div class="panel-head">
+                <strong id="panelTitle">角色形象</strong><span>普通画布生成面板</span
+                ><span class="spacer"></span
+                ><button class="tool" id="closePanel" aria-label="关闭生成面板">×</button>
+              </div>
+              <textarea id="prompt">
+青年男性，黑色短发，深色风衣，神情克制而警觉。电影感侧逆光，低饱和冷色调，半身肖像。</textarea>
+              <div class="panel-bottom">
+                <button class="model">图像模型 · 高质量⌄</button><span class="spacer"></span
+                ><button class="button primary" id="generate">生成形象</button>
+              </div>
+            </section>
+
+            <nav class="mini-toolbar" aria-label="普通画布操作">
+              <button title="缩小">−</button><button title="适应画布">⌗</button
+              ><button title="放大">＋</button><button title="添加节点">＋ 节点</button
+              ><button title="连线模式" id="connectToggle">↗ 连线</button>
+            </nav>
+            <div class="state-note">独立短剧创作画布 · 本地剧集/分组/连线 · 无平台绑定</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div
+      class="preview"
+      id="preview"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="previewTitle"
+      aria-hidden="true"
+    >
+      <section class="dialog">
+        <header class="dialog-head">
+          <div>
+            <h2 id="previewTitle">创建前结构预检</h2>
+            <p>仅用于确认迁移范围；创建后这份预检不会写入画布。</p>
+          </div>
+          <span class="spacer"></span
+          ><button class="tool" id="closePreview" aria-label="关闭">×</button>
+        </header>
+        <div class="dialog-body">
+          <div class="summary-grid">
+            <div class="stat"><strong>24</strong><span>创作节点</span></div>
+            <div class="stat"><strong id="groupCount">6</strong><span>按所选方案编组</span></div>
+            <div class="stat"><strong>31</strong><span>有效连线</span></div>
+            <div class="stat"><strong>6</strong><span>依赖节点自动纳入</span></div>
+          </div>
+          <div class="section-title">
+            选择导入后的编组方式 <small>只改变空间布局，不改变出现集数或连线</small>
+          </div>
+          <div class="grouping-options" role="radiogroup" aria-label="导入后的编组方式">
+            <label class="grouping-option"
+              ><input type="radio" name="grouping" value="episode" /><span
+                ><strong>按集编组</strong
+                ><small>第 01 集、第 02 集；跨集共用资产单独归组。</small></span
+              ></label
+            >
+            <label class="grouping-option"
+              ><input type="radio" name="grouping" value="assetType" /><span
+                ><strong>按资产类型编组</strong
+                ><small>角色、场景、道具、剧本、分镜等分类收纳。</small></span
+              ></label
+            >
+            <label class="grouping-option"
+              ><input type="radio" name="grouping" value="hybrid" checked /><span
+                ><strong>按集与类型混合 <span class="pill">推荐</span></strong
+                ><small>剧本/分镜按集；角色/场景/道具按类型；资产不重复。</small></span
+              ></label
+            >
+            <label class="grouping-option"
+              ><input type="radio" name="grouping" value="workflow" /><span
+                ><strong>按创作阶段编组</strong
+                ><small>按剧本策划、视觉资产、分镜镜头、视频成片等制作阶段整理。</small></span
+              ></label
+            >
+            <label class="grouping-option"
+              ><input type="radio" name="grouping" value="preserve" /><span
+                ><strong>保持原空间布局</strong
+                ><small>尽量保留现有相对位置和可转换分区，但不保留短剧平台身份。</small></span
+              ></label
+            >
+            <label class="grouping-option"
+              ><input type="radio" name="grouping" value="none" /><span
+                ><strong>不自动编组</strong
+                ><small>保留节点关系并平铺，之后由创作者自行整理。</small></span
+              ></label
+            >
+          </div>
+          <div class="section-title">
+            方案预览
+            <small id="groupingSummary"
+              >剧本/分镜按集，人物/场景/道具按类型，共用资产只保留一份</small
+            >
+          </div>
+          <div class="tabs" id="groupPreview">
+            <span class="pill">第 01 集 · 雾港</span><span class="pill">第 02 集 · 雨夜</span
+            ><span class="pill">角色 4</span><span class="pill">场景 3</span
+            ><span class="pill">道具 6</span>
+          </div>
+          <div class="section-title">迁移内容 <small>预检范围独立于编组选择</small></div>
+          <div class="list">
+            <label class="row"
+              ><input type="checkbox" checked /><span class="row-meta"
+                ><strong>角色与场景资产</strong><small>8 个节点 · 2 个组 · 11 条连接</small></span
+              ><span class="pill">结构完整</span></label
+            >
+            <label class="row"
+              ><input type="checkbox" checked /><span class="row-meta"
+                ><strong>分镜与引用素材</strong
+                ><small>10 个节点 · 1 个组 · 14 条连接 · 含 4 个依赖节点</small></span
+              ><span class="pill">已补齐引用</span></label
+            >
+            <label class="row"
+              ><input type="checkbox" checked /><span class="row-meta"
+                ><strong>生成结果与可编辑提示词</strong
+                ><small>6 个节点 · 1 个组 · 6 条连接</small></span
+              ><span class="pill">可继续生成</span></label
+            >
+          </div>
+          <div class="alert">
+            <span>⚠</span>
+            <div>
+              <strong>2 项可选内容无法转换为普通节点</strong>
+              <p>已列出具体节点与受影响关系。确认后将一并排除，不会留下断线、源 ID 或导入诊断。</p>
+            </div>
+            <button class="button" id="reviewIssues">查看</button>
+          </div>
+          <div class="section-title">
+            目标画布保留创作结构 <small>不保留源平台 ID、任务绑定或来源标记</small>
+          </div>
+          <div class="tabs">
+            <span class="pill">剧集目录</span><span class="pill">出现集数</span
+            ><span class="pill">可编辑分组</span><span class="pill">有效连线</span
+            ><span class="pill">节点/素材</span>
+          </div>
+        </div>
+        <footer class="dialog-foot">
+          <button class="button" id="cancelPreview">返回调整范围</button><span class="spacer"></span
+          ><button class="button primary" id="confirmCreate">创建普通画布</button>
+        </footer>
+      </section>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script>
+      const preview = document.querySelector("#preview");
+      const toast = document.querySelector("#toast");
+      const prompt = document.querySelector("#prompt");
+      let toastTimer;
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add("show");
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => toast.classList.remove("show"), 2200);
+      }
+      function setPreview(open) {
+        preview.classList.toggle("open", open);
+        preview.setAttribute("aria-hidden", String(!open));
+      }
+      document.querySelector("#openPreview").addEventListener("click", () => setPreview(true));
+      document.querySelector("#closePreview").addEventListener("click", () => setPreview(false));
+      document.querySelector("#cancelPreview").addEventListener("click", () => setPreview(false));
+      document.querySelector("#createCanvas").addEventListener("click", () => setPreview(true));
+      document.querySelector("#confirmCreate").addEventListener("click", () => {
+        setPreview(false);
+        showToast("已创建独立创作画布；剧集与编组保留，平台绑定已解除");
+      });
+      document
+        .querySelector("#reviewIssues")
+        .addEventListener("click", () => showToast("原型演示：这里展开不兼容节点和受影响关系清单"));
+      document.querySelector("#themeToggle").addEventListener("click", (event) => {
+        const dark = document.body.classList.toggle("dark");
+        event.currentTarget.textContent = dark ? "切换浅色" : "切换深色";
+      });
+      const groupingChoices = {
+        episode: {
+          count: "5",
+          summary: "按剧集整理叙事内容；共用角色/场景/道具单独成组",
+          groups: [
+            "第 01 集 · 雾港",
+            "第 02 集 · 雨夜",
+            "第 03 集 · 来信",
+            "共用角色 4",
+            "共用场景 3",
+          ],
+        },
+        assetType: {
+          count: "6",
+          summary: "所有节点按创作资产类型归组，剧集关系仍通过出现集数保留",
+          groups: ["角色 4", "场景 3", "道具 6", "剧本 3", "分镜 5", "视频/音频 3"],
+        },
+        hybrid: {
+          count: "6",
+          summary: "剧本/分镜按集，人物/场景/道具按类型，共用资产只保留一份",
+          groups: [
+            "第 01 集 · 雾港",
+            "第 02 集 · 雨夜",
+            "角色 4",
+            "场景 3",
+            "道具 6",
+            "共用资产 2",
+          ],
+        },
+        workflow: {
+          count: "5",
+          summary: "按制作流程整理节点，适合导入后继续逐阶段生成与批量处理",
+          groups: ["剧本策划 3", "视觉资产 13", "分镜镜头 5", "视频成片 3", "声音 2"],
+        },
+        preserve: {
+          count: "4",
+          summary: "保留原有相对空间关系，可转换分区变成普通画布分组",
+          groups: ["原角色区 4", "原场景区 3", "第 01 集镜头区", "第 02 集镜头区"],
+        },
+        none: {
+          count: "0",
+          summary: "不创建分组；保留必要关系和出现集数，由创作者之后整理",
+          groups: ["无自动分组 · 节点平铺", "剧集目录与出现集数仍保留"],
+        },
+      };
+      document.querySelectorAll('input[name="grouping"]').forEach((input) => {
+        input.addEventListener("change", (event) => {
+          const choice = groupingChoices[event.currentTarget.value];
+          document.querySelector("#groupCount").textContent = choice.count;
+          document.querySelector("#groupingSummary").textContent = choice.summary;
+          document.querySelector("#groupPreview").replaceChildren(
+            ...choice.groups.map((group) => {
+              const pill = document.createElement("span");
+              pill.className = "pill";
+              pill.textContent = group;
+              return pill;
+            }),
+          );
+        });
+      });
+      const episodePopover = document.querySelector("#episodePopover");
+      document.querySelector("#episodeTrigger").addEventListener("click", () => {
+        const open = episodePopover.classList.toggle("open");
+        episodePopover.setAttribute("aria-hidden", String(!open));
+      });
+      document.querySelectorAll(".episode-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          chip.setAttribute("aria-pressed", String(chip.getAttribute("aria-pressed") !== "true"));
+          const selected = [...document.querySelectorAll('.episode-chip[aria-pressed="true"]')].map(
+            (item) => item.textContent.replace("第 ", "").replace(" 集", ""),
+          );
+          document.querySelector("#episodeTrigger").textContent = selected.length
+            ? `▦ 出现集数 · 第 ${selected.join("、")} 集`
+            : "▦ 出现集数 · 全集";
+        });
+      });
+      document.querySelectorAll("[data-node]").forEach((node) => {
+        node.addEventListener("click", () => {
+          document
+            .querySelectorAll("[data-node]")
+            .forEach((item) => item.classList.toggle("selected", item === node));
+          const title =
+            node.dataset.node === "character"
+              ? "角色形象"
+              : node.dataset.node === "location"
+                ? "场景图像"
+                : node.dataset.node === "shot"
+                  ? "分镜内容"
+                  : "视频生成";
+          document.querySelector("#panelTitle").textContent = title;
+          document.querySelector("#generate").textContent =
+            node.dataset.node === "video" ? "生成视频" : "继续创作";
+          showToast(`已选中普通节点：${node.querySelector("strong").textContent}`);
+        });
+      });
+      document
+        .querySelector("#closePanel")
+        .addEventListener("click", () => (document.querySelector("#promptPanel").hidden = true));
+      document
+        .querySelector("#generate")
+        .addEventListener("click", () => showToast("原型演示：任务提交到当前普通画布"));
+      document.querySelector("#connectToggle").addEventListener("click", (event) => {
+        event.currentTarget.classList.toggle("active");
+        showToast(
+          event.currentTarget.classList.contains("active") ? "连线模式已开启" : "连线模式已关闭",
+        );
+      });
+      document.querySelector(".group-edit").addEventListener("click", () => {
+        const label = document.querySelector(".group-label");
+        const name = window.prompt("编辑普通画布分组名称", label.textContent);
+        if (name && name.trim()) {
+          label.textContent = name.trim();
+          showToast("分组名称已更新");
+        }
+      });
+      document
+        .querySelector("#prompt")
+        .addEventListener("input", () =>
+          document.querySelector("#panelTitle").setAttribute("data-edited", "true"),
+        );
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") setPreview(false);
+      });
+    </script>
+  </body>
+</html>

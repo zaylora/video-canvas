@@ -10,6 +10,7 @@ import (
 // DramaImportSpec 描述已选定的剧集及本次需要承接的内容。
 type DramaImportSpec struct {
 	Episodes []DramaImportEpisode
+	Grouping DramaImportGrouping
 	All      bool
 	Script   bool
 	Assets   bool
@@ -17,6 +18,24 @@ type DramaImportSpec struct {
 	Timeline bool
 	Extra    []Node
 }
+
+// DramaImportGrouping selects a spatial grouping policy without changing story semantics.
+type DramaImportGrouping string
+
+const (
+	// DramaImportGroupByEpisode groups imported nodes by episode.
+	DramaImportGroupByEpisode DramaImportGrouping = "episode"
+	// DramaImportGroupByAssetType groups nodes by asset kind.
+	DramaImportGroupByAssetType DramaImportGrouping = "assetType"
+	// DramaImportGroupHybrid groups story nodes by episode and assets by type.
+	DramaImportGroupHybrid DramaImportGrouping = "hybrid"
+	// DramaImportGroupByWorkflow groups nodes by creative workflow stage.
+	DramaImportGroupByWorkflow DramaImportGrouping = "workflow"
+	// DramaImportGroupPreserveLayout keeps the source spatial layout.
+	DramaImportGroupPreserveLayout DramaImportGrouping = "preserve"
+	// DramaImportGroupNone creates no parent groups.
+	DramaImportGroupNone DramaImportGrouping = "none"
+)
 
 // DramaImportEpisode 提供尚未同步到专属画布的剧本文本。
 type DramaImportEpisode struct {
@@ -35,24 +54,6 @@ type DramaImportReport struct {
 	Gaps             []string `json:"gaps"`
 }
 
-// ImportedRelation 是无法继续作为画布连线的原关系。它保留原端点、端口和原因，
-// 使导入后的用户可以定位并手动修复关系，而不是只看到一段不可追踪的文字。
-type ImportedRelation struct {
-	OriginalEdgeID string                   `json:"originalEdgeId,omitempty"`
-	Source         ImportedRelationEndpoint `json:"source"`
-	Target         ImportedRelationEndpoint `json:"target"`
-	Reason         string                   `json:"reason"`
-	Field          string                   `json:"field,omitempty"`
-}
-
-// ImportedRelationEndpoint 定位原节点、映射后的节点及端口。
-type ImportedRelationEndpoint struct {
-	OriginalID string `json:"originalId,omitempty"`
-	NodeID     string `json:"nodeId,omitempty"`
-	Label      string `json:"label,omitempty"`
-	Handle     string `json:"handle,omitempty"`
-}
-
 // DramaImportResult 是独立的目标图及预览信息。
 type DramaImportResult struct {
 	Graph  *Graph
@@ -64,7 +65,7 @@ type dramaImportBuilder struct {
 	source    *Graph
 	oldToNew  map[string]string
 	dest      map[string]Node
-	buckets   map[int][]Node
+	buckets   map[string][]Node
 	edgesFrom map[string][]string
 	spec      DramaImportSpec
 	options   Options
@@ -78,7 +79,16 @@ func BuildDramaImport(source *Graph, spec DramaImportSpec, opt Options) (*DramaI
 	}
 	builder := dramaImportBuilder{
 		result: &DramaImportResult{Graph: graph}, source: source, oldToNew: map[string]string{}, dest: map[string]Node{},
-		buckets: map[int][]Node{}, edgesFrom: map[string][]string{}, spec: spec, options: opt,
+		buckets: map[string][]Node{}, edgesFrom: map[string][]string{}, spec: spec, options: opt,
+	}
+	plan := make([]map[string]any, 0, len(spec.Episodes))
+	for _, episode := range spec.Episodes {
+		if episode.Number > 0 {
+			plan = append(plan, map[string]any{"number": episode.Number, "title": episode.Title})
+		}
+	}
+	if err := graph.SetValue("episodePlan", map[string]any{"episodes": plan}); err != nil {
+		return nil, err
 	}
 	builder.addNodes(source)
 	builder.groupNodes()
@@ -158,42 +168,68 @@ func (builder *dramaImportBuilder) addNode(node Node, episode int) {
 	if old := node.ID(); old != "" {
 		builder.oldToNew[old] = id
 	}
+	if builder.spec.Grouping == DramaImportGroupPreserveLayout {
+		node.SetPosition(builder.absoluteSourcePosition(node))
+	}
 	node["id"] = id
 	for _, key := range []string{"parentId", "extent", "selected", "dragging", "measured"} {
 		delete(node, key)
 	}
 	builder.dest[id] = node
-	builder.buckets[episode] = append(builder.buckets[episode], node)
+	data := node.Data()
+	meta := importMap(data["drama"])
+	refs := builder.episodeRefs(meta, episode)
+	if isStoryNode(node, meta) && len(refs) > 0 {
+		data["episodeRefs"] = refs
+	} else if len(builder.spec.Episodes) > 0 {
+		builder.copyEpisodeUsage(data, meta)
+	}
+	key := builder.groupKey(node, meta, refs)
+	if key != "" {
+		builder.buckets[key] = append(builder.buckets[key], node)
+	}
 	builder.result.Report.Nodes++
 }
 
-func (builder *dramaImportBuilder) groupNodes() {
-	startY := 0.0
-	episodes := append([]DramaImportEpisode{{Title: "共用资产"}}, builder.spec.Episodes...)
-	for _, episode := range episodes {
-		nodes := builder.buckets[episode.Number]
-		if len(nodes) == 0 {
-			continue
+func (builder *dramaImportBuilder) absoluteSourcePosition(node Node) Point {
+	position := node.Position()
+	parentID := node.ParentID()
+	visited := map[string]bool{}
+	for parentID != "" && !visited[parentID] {
+		visited[parentID] = true
+		parent := builder.source.Node(parentID)
+		if parent == nil {
+			break
 		}
-		label := episode.Title
-		if episode.Number > 0 {
-			label = fmt.Sprintf("第 %02d 集 · %s", episode.Number, episode.Title)
-		}
-		id := builder.options.newID("g_")
-		columns := min(4, len(nodes))
-		height := float64((len(nodes)+columns-1)/columns)*510 + 70
-		group := Node{"id": id, "type": "group", "data": map[string]any{"label": label},
-			"width": float64(columns)*700 + 50, "height": height}
-		group.SetPosition(Point{Y: startY})
-		builder.result.Graph.Nodes = append(builder.result.Graph.Nodes, group)
-		for index, node := range nodes {
-			node["parentId"] = id
-			node.SetPosition(Point{X: float64(index%columns)*700 + 42, Y: float64(index/columns)*510 + 66})
-			builder.result.Graph.Nodes = append(builder.result.Graph.Nodes, node)
-		}
-		builder.result.Report.Groups++
-		startY += height + 120
+		parentPosition := parent.Position()
+		position.X += parentPosition.X
+		position.Y += parentPosition.Y
+		parentID = parent.ParentID()
 	}
+	return position
+}
+
+func (builder *dramaImportBuilder) episodeRefs(meta map[string]any, fallback int) []int {
+	selected := make(map[int]bool, len(builder.spec.Episodes))
+	for _, episode := range builder.spec.Episodes {
+		selected[episode.Number] = true
+	}
+	refs := make([]int, 0, len(builder.spec.Episodes))
+	for _, value := range anySlice(meta["episodes"]) {
+		number := int(num(value))
+		if number > 0 && selected[number] && !slices.Contains(refs, number) {
+			refs = append(refs, number)
+		}
+	}
+	if len(refs) == 0 && fallback > 0 && selected[fallback] {
+		refs = append(refs, fallback)
+	}
+	slices.Sort(refs)
+	return refs
+}
+
+func isStoryNode(node Node, meta map[string]any) bool {
+	return node.Kind() == KindScript || node.Kind() == KindStoryboard || meta["scriptDocument"] != nil || meta["board"] != nil || meta["final"] != nil || meta["video"] != nil || meta["timelineAsset"] != nil
 }
 
 func (builder *dramaImportBuilder) addEdges(source *Graph) {
@@ -241,31 +277,10 @@ func (builder *dramaImportBuilder) preserveEdgeDetails(edge Edge, from, to, reas
 	if target == nil {
 		return
 	}
-	value := ImportedRelation{
-		OriginalEdgeID: edge.ID(), Reason: reason,
-		Source: builder.relationEndpoint(edge.Source(), from, str(edge["sourceHandle"])),
-		Target: builder.relationEndpoint(edge.Target(), to, str(edge["targetHandle"])),
-	}
-	list := importedRelationValues(target.Data()["importedRelations"])
-	encoded := map[string]any{"originalEdgeId": value.OriginalEdgeID, "source": value.Source, "target": value.Target, "reason": value.Reason}
-	list = append(list, encoded)
-	target.Data()["importedRelations"] = list
-	detail := fmt.Sprintf("原连线：%s → %s（端口 %s → %s）", value.Source.Label, value.Target.Label, value.Source.Handle, value.Target.Handle)
+	fromLabel, toLabel := builder.sourceNode(edge.Source()).Label(), builder.sourceNode(edge.Target()).Label()
+	detail := fmt.Sprintf("未转换连线：%s → %s（%s）", fromLabel, toLabel, reason)
 	builder.result.Report.RelationsOmitted++
 	builder.result.Report.Gaps = append(builder.result.Report.Gaps, detail)
-}
-
-func (builder *dramaImportBuilder) relationEndpoint(originalID, nodeID, handle string) ImportedRelationEndpoint {
-	endpoint := ImportedRelationEndpoint{OriginalID: originalID, NodeID: nodeID, Handle: handle}
-	if node := builder.dest[nodeID]; node != nil {
-		endpoint.Label = node.Label()
-	}
-	if nodeID == "" {
-		if node := builder.sourceNode(originalID); node != nil {
-			endpoint.Label = node.Label()
-		}
-	}
-	return endpoint
 }
 
 func (builder *dramaImportBuilder) sourceNode(id string) Node {
@@ -317,12 +332,19 @@ func importMap(value any) map[string]any {
 	return object
 }
 
+func anySlice(value any) []any {
+	items, _ := value.([]any)
+	return items
+}
+
 func (builder *dramaImportBuilder) rewriteData(node Node) {
 	data := node.Data()
-	if node.Kind() == KindCharacter {
-		builder.copyEpisodeUsage(data)
+	generatedActiveOutput := str(data["taskId"]) != "" || data["generationRevision"] != nil
+	activeOutputID := str(data["activeOutputId"])
+	if node.Kind() == KindCharacter && generatedActiveOutput && len(anySlice(data["outputs"])) == 0 {
+		data["generated"] = true
 	}
-	for _, field := range []string{"drama", "dramaLayoutGroup", "taskId", "pendingTaskIds", "voiceTaskId", "errorTaskRef",
+	for _, field := range []string{"drama", "dramaLayoutGroup", "importedRelations", "taskId", "pendingTaskIds", "voiceTaskId", "errorTaskRef",
 		"generationRevision", "voiceAfterImage", "voiceError", "characterImageTaskId", "storyboardSplitRunning", "error"} {
 		delete(data, field)
 	}
@@ -341,7 +363,11 @@ func (builder *dramaImportBuilder) rewriteData(node Node) {
 	builder.rewritePromptVariants(node, importMap(data["promptVariants"]))
 	outputs, _ := data["outputs"].([]any)
 	for _, output := range outputs {
-		delete(importMap(output), "taskId")
+		item := importMap(output)
+		if str(item["taskId"]) != "" || (generatedActiveOutput && (activeOutputID == "" || str(item["id"]) == activeOutputID)) {
+			item["generated"] = true
+		}
+		delete(item, "taskId")
 	}
 }
 
@@ -371,10 +397,10 @@ func (builder *dramaImportBuilder) rewriteStoryboardRefs(node Node) {
 	}
 }
 
-func (builder *dramaImportBuilder) copyEpisodeUsage(data map[string]any) {
+func (builder *dramaImportBuilder) copyEpisodeUsage(data, drama map[string]any) {
 	available := make([]int, 0, len(builder.spec.Episodes))
 	selected := make([]int, 0, len(builder.spec.Episodes))
-	source, known := importMap(data["drama"])["episodes"].([]any)
+	source, known := drama["episodes"].([]any)
 	for _, episode := range builder.spec.Episodes {
 		if episode.Number <= 0 || slices.Contains(available, episode.Number) {
 			continue
@@ -387,12 +413,16 @@ func (builder *dramaImportBuilder) copyEpisodeUsage(data map[string]any) {
 	if len(available) == 0 {
 		return
 	}
-	character := importMap(data["character"])
-	if character == nil {
-		character = map[string]any{"name": str(data["label"]), "look": defaultCharacterLook, "description": "", "extras": []any{}, "voice": nil}
-		data["character"] = character
+	usage := map[string]any{"available": available, "selected": selected}
+	data["episodeUsage"] = usage
+	if data["kind"] == KindCharacter {
+		character := importMap(data["character"])
+		if character == nil {
+			character = map[string]any{"name": str(data["label"]), "look": defaultCharacterLook, "description": "", "extras": []any{}, "voice": nil}
+			data["character"] = character
+		}
+		character["episodeUsage"] = usage
 	}
-	character["episodeUsage"] = map[string]any{"available": available, "selected": selected, "source": source}
 }
 
 func (builder *dramaImportBuilder) rewriteNodeID(node Node, object map[string]any, key, field string) {
@@ -405,13 +435,8 @@ func (builder *dramaImportBuilder) rewriteNodeID(node Node, object map[string]an
 		return
 	}
 	delete(object, key)
-	list := importedRelationValues(node.Data()["importedRelations"])
-	node.Data()["importedRelations"] = append(list, ImportedRelation{
-		Source: builder.relationEndpoint(old, "", ""), Target: builder.relationEndpoint("", node.ID(), ""),
-		Reason: "reference_outside_scope", Field: field,
-	})
 	builder.result.Report.RelationsOmitted++
-	builder.result.Report.ScopeOmissions = append(builder.result.Report.ScopeOmissions, "一处节点引用的目标不在导入范围")
+	builder.result.Report.ScopeOmissions = append(builder.result.Report.ScopeOmissions, fmt.Sprintf("%s 引用了未导入的节点，引用已移除", field))
 }
 
 func (builder *dramaImportBuilder) rewriteMentions(prompt string, target Node, field string) string {
@@ -422,34 +447,7 @@ func (builder *dramaImportBuilder) rewriteMentions(prompt string, target Node, f
 		}
 		builder.result.Report.RelationsOmitted++
 		builder.result.Report.ScopeOmissions = append(builder.result.Report.ScopeOmissions, "一处提示词引用的节点不在导入范围")
-		list := importedRelationValues(target.Data()["importedRelations"])
-		list = append(list, map[string]any{
-			"source": map[string]any{"originalId": parts[2], "label": parts[1]},
-			"target": map[string]any{"nodeId": target.ID(), "label": target.Label()},
-			"reason": "prompt_outside_scope", "field": field,
-		})
-		target.Data()["importedRelations"] = list
+		builder.result.Report.ScopeOmissions = append(builder.result.Report.ScopeOmissions, fmt.Sprintf("%s 中引用的节点未导入", field))
 		return strings.TrimSpace(parts[1])
 	})
-}
-
-func importedRelationValues(value any) []any {
-	if list, ok := value.([]any); ok {
-		out := make([]any, 0, len(list))
-		for _, item := range list {
-			if detail, ok := item.(string); ok {
-				item = map[string]any{"reason": "legacy", "detail": detail}
-			}
-			out = append(out, item)
-		}
-		return out
-	}
-	if list, ok := value.([]string); ok {
-		out := make([]any, 0, len(list))
-		for _, item := range list {
-			out = append(out, map[string]any{"reason": "legacy", "detail": item})
-		}
-		return out
-	}
-	return nil
 }
