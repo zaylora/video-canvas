@@ -764,6 +764,39 @@ describe("画布协作增量", () => {
     ).toEqual({ "data.assetId": "52" });
   });
 
+  test("协作同步保留剧情节点归集和资产出现集数", () => {
+    const before = graph();
+    const script = {
+      ...before.nodes[0]!,
+      data: { ...before.nodes[0]!.data, kind: "script", episodeRefs: [1] },
+    };
+    const asset = {
+      ...before.nodes[1]!,
+      data: {
+        ...before.nodes[1]!.data,
+        episodeUsage: { available: [1, 2], selected: [1] },
+      },
+    };
+    const initial = { ...before, nodes: [script, asset] };
+    const edited = {
+      ...initial,
+      nodes: [
+        { ...script, data: { ...script.data, episodeRefs: [1, 2] } },
+        { ...asset, data: { ...asset.data, episodeUsage: { available: [1, 2], selected: [2] } } },
+      ],
+    };
+    const changes = diffCollaborationGraph(initial, edited);
+    expect(changes).toEqual([
+      { kind: "node", id: "first", fields: { "data.episodeRefs": [1, 2] } },
+      {
+        kind: "node",
+        id: "second",
+        fields: { "data.episodeUsage": { available: [1, 2], selected: [2] } },
+      },
+    ]);
+    expect(applyCollaborationChanges(initial, changes)).toEqual(edited);
+  });
+
   test("分镜、角色素材和导演台跟随确认版本同步，提交只携带素材 ID", () => {
     const nodes = [
       {

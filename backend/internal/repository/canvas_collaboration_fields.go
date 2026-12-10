@@ -123,6 +123,10 @@ func validCollaborationField(kind, name string, value json.RawMessage) bool {
 		return kind == "node" && validCollaborationText(value, 64000)
 	case "data.text":
 		return kind == "node" && validCollaborationText(value, 64000)
+	case "data.episodeRefs":
+		return kind == "node" && validEpisodeRefs(value)
+	case "data.episodeUsage":
+		return kind == "node" && validCollaborationStructured("data.episodeUsage", value)
 	case "data.model":
 		return kind == "node" && validCollaborationText(value, 255)
 	case "data.params":

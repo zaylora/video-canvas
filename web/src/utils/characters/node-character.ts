@@ -271,9 +271,10 @@ export function takeCharacterFile(file: File, want: "image" | "audio"): Characte
  */
 export function characterImageUploaded(data: CanvasNodeData): boolean {
   if (data.kind !== "character") return false;
+  if (data.generated) return false;
   const activeId = activeOutputIdOf(data);
   const active = readOutputs(data).find((output) => output.id === activeId);
-  return !!active && !active.taskId;
+  return !!active && !active.taskId && !active.generated;
 }
 
 /** 选好 / 传好素材后写回节点：要改的字段，和被拒的素材的原因（界面就地提示） */

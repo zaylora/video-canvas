@@ -68,27 +68,28 @@ func validCollaborationCreationData(kind string, data map[string]json.RawMessage
 		return false
 	}
 	for key, value := range data {
-		if key == "kind" && kind == "node" {
-			continue
-		}
-		name := "data." + key
-		if name == collaborationFiledImages && nodeKind != "video" {
-			return false
-		}
-		if key == "outpaintFrom" {
-			if kind != "node" || nodeKind != "image" || !validCollaborationRecordID(collaborationString(value)) {
-				return false
-			}
-			continue
-		}
-		if expected := collaborationStructuredKinds[name]; expected != "" && nodeKind != expected {
-			return false
-		}
-		if name == collaborationGenerationInputField || name == collaborationOutputField || !validCollaborationField(kind, name, value) {
+		if !validCollaborationCreationDatum(kind, nodeKind, key, value) {
 			return false
 		}
 	}
 	return true
+}
+
+func validCollaborationCreationDatum(kind, nodeKind, key string, value json.RawMessage) bool {
+	if key == "kind" && kind == "node" {
+		return true
+	}
+	name := "data." + key
+	if name == collaborationFiledImages && nodeKind != "video" {
+		return false
+	}
+	if key == "outpaintFrom" {
+		return kind == "node" && nodeKind == "image" && validCollaborationRecordID(collaborationString(value))
+	}
+	if expected := collaborationStructuredKinds[name]; expected != "" && nodeKind != expected {
+		return false
+	}
+	return name != collaborationGenerationInputField && name != collaborationOutputField && validCollaborationField(kind, name, value)
 }
 
 func validCollaborationEdgeBody(body map[string]json.RawMessage) bool {
@@ -189,10 +190,8 @@ func validateCollaborationBaseline(canvasID, revision uint64, vertexRecords, edg
 func closeCollaborationStructure(canvasID, base uint64, records []model.CanvasCollaborationRecord, result *CanvasCollaborationCommit,
 	vertices, edges map[string]collaborationLink, removed map[string]bool,
 ) ([]model.CanvasCollaborationRecord, error) {
-	for _, vertex := range vertices {
-		if vertex.Parent != "" && (vertex.Kind != "node" || vertices[vertex.Parent].Kind != "group") {
-			return nil, ErrCanvasCollaborationInvalidBatch
-		}
+	if err := validateCollaborationParents(vertices); err != nil {
+		return nil, err
 	}
 	endpoints := make(map[[2]string]collaborationLink, len(edges))
 	edgeIDs := make([]string, 0, len(edges))
@@ -203,21 +202,11 @@ func closeCollaborationStructure(canvasID, base uint64, records []model.CanvasCo
 	for _, id := range edgeIDs {
 		edge := edges[id]
 		if removed[edge.Source] || removed[edge.Target] {
-			if edge.Revision > base {
-				result.Conflicts = append(result.Conflicts, CanvasCollaborationConflict{Kind: "edge", ID: edge.RecordID, Revision: edge.Revision})
-				continue
-			}
-			if len(result.Changes) >= 500 {
-				return nil, ErrCanvasCollaborationInvalidBatch
-			}
-			body, err := json.Marshal(map[string]string{"target": edge.Target})
+			var err error
+			records, err = closeRemovedCollaborationEdge(canvasID, base, records, result, edge)
 			if err != nil {
 				return nil, err
 			}
-			record := model.CanvasCollaborationRecord{CanvasID: canvasID, Kind: "edge", RecordID: edge.RecordID, Body: datatypes.JSON(body)}
-			markCollaborationDeleted(&record, result.Revision+1)
-			records = append(records, record)
-			result.Changes = append(result.Changes, CanvasCollaborationChange{Kind: "edge", ID: edge.RecordID, Action: "delete"})
 			continue
 		}
 		if err := checkCollaborationEdgePair(vertices, endpoints, edge, base, result); err != nil {
@@ -225,6 +214,33 @@ func closeCollaborationStructure(canvasID, base uint64, records []model.CanvasCo
 		}
 	}
 	return records, nil
+}
+
+func validateCollaborationParents(vertices map[string]collaborationLink) error {
+	for _, vertex := range vertices {
+		if vertex.Parent != "" && (vertex.Kind != "node" || vertices[vertex.Parent].Kind != "group") {
+			return ErrCanvasCollaborationInvalidBatch
+		}
+	}
+	return nil
+}
+
+func closeRemovedCollaborationEdge(canvasID, base uint64, records []model.CanvasCollaborationRecord, result *CanvasCollaborationCommit, edge collaborationLink) ([]model.CanvasCollaborationRecord, error) {
+	if edge.Revision > base {
+		result.Conflicts = append(result.Conflicts, CanvasCollaborationConflict{Kind: "edge", ID: edge.RecordID, Revision: edge.Revision})
+		return records, nil
+	}
+	if len(result.Changes) >= 500 {
+		return nil, ErrCanvasCollaborationInvalidBatch
+	}
+	body, err := json.Marshal(map[string]string{"target": edge.Target})
+	if err != nil {
+		return nil, err
+	}
+	record := model.CanvasCollaborationRecord{CanvasID: canvasID, Kind: "edge", RecordID: edge.RecordID, Body: datatypes.JSON(body)}
+	markCollaborationDeleted(&record, result.Revision+1)
+	result.Changes = append(result.Changes, CanvasCollaborationChange{Kind: "edge", ID: edge.RecordID, Action: "delete"})
+	return append(records, record), nil
 }
 
 func checkCollaborationEdgePair(vertices map[string]collaborationLink, endpoints map[[2]string]collaborationLink, edge collaborationLink, base uint64, result *CanvasCollaborationCommit) error {

@@ -39,6 +39,8 @@ const nodeFields = [
   "data.params",
   referenceField,
   "data.text",
+  "data.episodeRefs",
+  "data.episodeUsage",
   "parentId",
 ];
 const groupFields = [...commonFields, "width", "height", "data.color", "data.labelColor"];

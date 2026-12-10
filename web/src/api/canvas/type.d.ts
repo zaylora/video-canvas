@@ -1,7 +1,15 @@
 import type { EditorTimeline } from "@/components/timeline-editor/types";
 import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 
-import type { DirectorScene, NodeCharacter, NodeDrama, NodeOutput, NodeStoryboard } from "@/types";
+import type {
+  CanvasEpisodePlan,
+  DirectorScene,
+  EpisodeUsage,
+  NodeCharacter,
+  NodeDrama,
+  NodeOutput,
+  NodeStoryboard,
+} from "@/types";
 
 export interface CanvasArchivePreviewDto {
   title: string;
@@ -59,6 +67,8 @@ export interface PersistedCanvasNodeDto {
     fileName?: string | null;
     /** 文本节点生成的正文 */
     text?: string | null;
+    episodeRefs?: number[];
+    episodeUsage?: EpisodeUsage;
     /** 生成失败原因 */
     error?: string | null;
     /** 生成失败时的任务编号 */
@@ -146,6 +156,7 @@ export interface CanvasGraphDto {
   edges: PersistedCanvasEdgeDto[];
   /** 视口位置与缩放 */
   viewport: { x: number; y: number; zoom: number };
+  episodePlan?: CanvasEpisodePlan;
 }
 
 /** 列表页使用的展示数据，字段已在 API 层转换成前端命名。 */

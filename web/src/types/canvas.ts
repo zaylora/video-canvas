@@ -46,6 +46,10 @@ export type CanvasNodeData = {
   fileName?: string;
   /** 文本节点生成出来的正文 */
   text?: string | null;
+  /** 剧情/资产节点在本画布中的集数归属，不绑定短剧平台。 */
+  episodeRefs?: number[];
+  /** 资产在本画布中的使用集数。 */
+  episodeUsage?: EpisodeUsage;
   /** 生成失败的原因，摆给用户看的那句 */
   error?: string | null;
   /** 生成失败时的任务编号（task_ref），失败那一刻记下，重开画布后仍能拿它查日志 */
@@ -82,7 +86,8 @@ export type CanvasNodeData = {
   outputs?: NodeOutput[];
   importedOutputs?: NodeOutput[];
   outputSelection?: "none";
-  importedRelations?: ImportedRelation[];
+  /** 旧画布主图由生成任务产出时的来源标记，导入后用于保留生成能力。 */
+  generated?: boolean;
   sourcePrompt?: string;
   promptVariants?: Record<string, string>;
   /** 当前选中的 outputs[].id */
@@ -105,27 +110,6 @@ export type CanvasNodeData = {
   drama?: NodeDrama;
   /** 上次自动分组的组 ID，用于尊重手动解组。 */
   dramaLayoutGroup?: string;
-};
-
-export type ImportedRelationEndpoint = {
-  originalId?: string;
-  nodeId?: string;
-  label?: string;
-  handle?: string;
-};
-
-export type ImportedRelation = {
-  originalEdgeId?: string;
-  source?: ImportedRelationEndpoint;
-  target?: ImportedRelationEndpoint;
-  reason:
-    | "outside_scope"
-    | "incompatible_or_cycle"
-    | "prompt_outside_scope"
-    | "reference_outside_scope"
-    | "legacy";
-  field?: string;
-  detail?: string;
 };
 
 /** 角色卡节点上的一份素材引用（补充图、音频音色）：只存素材 id 和地址，不复制文件 */
@@ -175,8 +159,12 @@ export type NodeCharacter = {
   voicePrompt?: string;
   /** 生成声音选的音频模型 key；缺省或已下架时取音频模型清单的第一个。记在节点上，节点卸载、刷新后都还在 */
   voiceModel?: string;
-  episodeUsage?: { available: number[]; selected: number[]; source: number[] | null };
+  episodeUsage?: EpisodeUsage;
 };
+
+export type EpisodeUsage = { available: number[]; selected: number[] };
+
+export type CanvasEpisodePlan = { episodes: Array<{ number: number; title: string }> };
 
 /**
  * 短剧资产元数据（契约 §4，后端拆解时写入、前端「出现集数」读写）。
@@ -210,6 +198,8 @@ export type NodeOutput = {
   assetId: string;
   /** 产出这一版的任务 */
   taskId?: string;
+  /** 这一版曾由模型生成；导出到独立画布后不保留源任务 ID。 */
+  generated?: boolean;
   /** 产出这一版的模型 */
   model?: string;
   /** 入列时间，毫秒 */

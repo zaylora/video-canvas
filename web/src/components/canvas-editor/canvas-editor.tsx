@@ -370,6 +370,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     sessionRef.current = session;
   }, []);
   const initial = useMemo(() => deserializeGraph(canvas.graph), [canvas.graph]);
+  const episodePlanRef = useRef(initial.episodePlan);
   const [nodes, setNodes] = useState(initial.nodes);
   const virtualizeNodes = graphAdapter.virtualizeLargeGraph && nodes.length >= 200;
   const [edges, setEdges] = useEdgesState<CanvasEdge>(initial.edges);
@@ -452,6 +453,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
             tracksGestures
               ? (id) => previousCollaborationGraph.current.nodes.some((node) => node.id === id)
               : undefined,
+            episodePlanRef.current,
           )
         : null,
     [getViewport, tracksGestures],
@@ -539,6 +541,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
         localUploads,
       );
       previousCollaborationGraph.current = graph;
+      episodePlanRef.current = graph.episodePlan;
       renderedNodes.current = nextNodes;
       renderedEdges.current = nextEdges;
       changeSaveRef.current = false;

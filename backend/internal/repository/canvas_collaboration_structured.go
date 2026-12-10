@@ -89,6 +89,9 @@ func validCollaborationStructured(field string, raw json.RawMessage) bool {
 	if !json.Valid(raw) || len(raw) > 512*1024 {
 		return false
 	}
+	if field == "data.episodeRefs" {
+		return validEpisodeRefs(raw)
+	}
 	value := decodeCollaborationObject(raw)
 	if !validCollaborationStructuredShape(field, value) {
 		return false
@@ -117,6 +120,8 @@ func validCollaborationStructured(field string, raw json.RawMessage) bool {
 // validCollaborationStructuredShape 只接受编辑器定义的创作节点数据结构。
 func validCollaborationStructuredShape(field string, value collaborationObject) bool {
 	switch field {
+	case "data.episodeUsage":
+		return validEpisodeUsage(value)
 	case collaborationTimelineField:
 		return validCollaborationTimeline(value)
 	case collaborationManualReferences:
@@ -138,12 +143,23 @@ func validCollaborationStructuredShape(field string, value collaborationObject) 
 	}
 }
 
+func validEpisodeRefs(raw json.RawMessage) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) != nil {
+		return false
+	}
+	_, ok := readEpisodeNumbers(value)
+	return ok
+}
+
 func validEpisodeUsage(raw any) bool {
 	if raw == nil {
 		return true
 	}
 	episodes, _ := raw.(collaborationObject)
-	if len(episodes) != 3 || !collaborationObjectFields(episodes, "", "", "", "available selected source") {
+	if (len(episodes) != 2 && len(episodes) != 3) || !collaborationObjectFields(episodes, "", "", "", "available selected source") {
 		return false
 	}
 	available, ok := readEpisodeNumbers(episodes["available"])
