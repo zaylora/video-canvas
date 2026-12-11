@@ -110,3 +110,68 @@ func TestDramaCanvasImportRetainsOutOfScopeStructuredReferences(t *testing.T) {
 		t.Fatalf("missing converted nodes: %v", fields)
 	}
 }
+
+func TestDramaCanvasImportRewritesFiledImageSourceReferences(t *testing.T) {
+	source, err := canvasgraph.Parse([]byte(`{
+		"nodes":[
+			{"id":"role","type":"canvas","data":{"kind":"character","label":"角色","drama":{"episodes":[1]}}},
+			{"id":"shot","type":"canvas","data":{"kind":"video","label":"镜头","drama":{"episodes":[1]},"filedImageRefs":["source:role","asset:51"]}}
+		],
+		"edges":[{"id":"role-shot","source":"role","target":"shot"}]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := canvasgraph.BuildDramaImport(source, canvasgraph.DramaImportSpec{
+		Episodes: []canvasgraph.DramaImportEpisode{{Number: 1}}, Assets: true, Media: true,
+	}, canvasgraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roleID string
+	var refs []any
+	for _, node := range result.Graph.Nodes {
+		switch node.Kind() {
+		case canvasgraph.KindCharacter:
+			roleID = node.ID()
+		case canvasgraph.KindVideo:
+			refs, _ = node.Data()["filedImageRefs"].([]any)
+		}
+	}
+	if roleID == "" || len(refs) != 2 || refs[0] != "source:"+roleID || refs[1] != "asset:51" {
+		t.Fatalf("备案来源应指向转换后的节点且保留素材引用: role=%q refs=%#v", roleID, refs)
+	}
+}
+
+func TestDramaCanvasImportArchivesOutOfScopeFiledImageSource(t *testing.T) {
+	source, err := canvasgraph.Parse([]byte(`{"nodes":[{"id":"shot","type":"canvas","data":{"kind":"video","label":"镜头","drama":{"episodes":[1],"video":{}},"filedImageRefs":["source:outside","asset:51"]}}],"edges":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := canvasgraph.BuildDramaImport(source, canvasgraph.DramaImportSpec{
+		Episodes: []canvasgraph.DramaImportEpisode{{Number: 1}}, Media: true,
+	}, canvasgraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shot canvasgraph.Node
+	for _, node := range result.Graph.Nodes {
+		if node.Kind() == canvasgraph.KindVideo {
+			shot = node
+		}
+	}
+	if shot == nil {
+		t.Fatal("缺少转换后的视频节点")
+	}
+	refs, _ := shot.Data()["filedImageRefs"].([]any)
+	if len(refs) != 1 || refs[0] != "asset:51" {
+		t.Fatalf("范围外来源不应残留，素材引用应保留: %#v", refs)
+	}
+	relations, _ := json.Marshal(shot.Data()["importedRelations"])
+	if !strings.Contains(string(relations), `"field":"filedImageRefs"`) || !strings.Contains(string(relations), `"originalId":"outside"`) {
+		t.Fatalf("范围外备案来源应留下可定位提示: %s", relations)
+	}
+	if result.Report.RelationsOmitted != 1 {
+		t.Fatalf("遗漏关系应计入报告: %+v", result.Report)
+	}
+}
