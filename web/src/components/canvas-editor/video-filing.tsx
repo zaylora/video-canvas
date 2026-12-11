@@ -24,6 +24,7 @@ export function useVideoFiling(
   images: TaskNodeModel["filingImages"],
   required: string[],
 ) {
+  const canvasFiling = useCanvasFiling();
   const ids = [...new Set(images.map((image) => image.id))].join(",");
   const [version, setVersion] = useState(0);
   const [result, setResult] = useState<{
@@ -32,6 +33,13 @@ export function useVideoFiling(
   }>();
   const key = JSON.stringify([modelKey, ids, version]);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
+  useEffect(() => {
+    if (!canvasFiling || !ids) return;
+    const referenced = new Set(ids.split(","));
+    return canvasFiling.subscribeStatusChanged((changed) => {
+      if ([...changed].some((id) => referenced.has(id))) reload();
+    });
+  }, [canvasFiling, ids, reload]);
   useEffect(() => {
     if (!modelKey) return;
     let active = true;

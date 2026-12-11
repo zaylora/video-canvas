@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ScanFace } from "lucide-react";
 
 import type { FilingBatch } from "@/api/virtual-human/filing-batch";
@@ -36,6 +44,8 @@ type CanvasFilingActions = {
   start: (request: CanvasFilingRequest) => void;
   show: (assetId?: string) => void;
   imageSummaries: ReadonlyMap<string, ImageFilingSummary> | "unavailable" | null;
+  notifyStatusChanged: (assetIds: ReadonlySet<string>) => void;
+  subscribeStatusChanged: (listener: (assetIds: ReadonlySet<string>) => void) => () => void;
 };
 
 const CanvasFilingContext = createContext<CanvasFilingActions | null>(null);
@@ -78,6 +88,7 @@ export function CanvasFilingProvider({
   const [batchSeed, setBatchSeed] = useState<FilingBatch>();
   const [batchAsset, setBatchAsset] = useState<string>();
   const [detail, setDetail] = useState<{ id: string; replaceImageId?: string } | null>(null);
+  const statusListeners = useRef(new Set<(assetIds: ReadonlySet<string>) => void>());
   const humans = useVirtualHumans();
   const drawerNodes = open ? nodes : null;
   const rows = useMemo(
@@ -91,6 +102,16 @@ export function CanvasFilingProvider({
   const assetIds = useMemo(() => new Set(rows.map((row) => row.asset.id)), [rows]);
   const closeRequest = useCallback(() => setRequest(null), []);
   const { reload } = humans;
+  const subscribeStatusChanged = useCallback(
+    (listener: (assetIds: ReadonlySet<string>) => void) => {
+      statusListeners.current.add(listener);
+      return () => statusListeners.current.delete(listener);
+    },
+    [],
+  );
+  const notifyStatusChanged = useCallback((assetIds: ReadonlySet<string>) => {
+    for (const listener of statusListeners.current) listener(assetIds);
+  }, []);
   const show = useCallback(
     (assetId?: string) => {
       setFocus(assetId);
@@ -106,8 +127,17 @@ export function CanvasFilingProvider({
   /** 读到了真人库、但管理员还没配可用渠道：不出徽标、入口和按钮，免得点了只弹「没有可用渠道」 */
   const unconfigured = filingUnconfigured(humans);
   const context = useMemo<CanvasFilingActions | null>(
-    () => (unconfigured ? null : { start: setRequest, show, imageSummaries }),
-    [unconfigured, show, imageSummaries],
+    () =>
+      unconfigured
+        ? null
+        : {
+            start: setRequest,
+            show,
+            imageSummaries,
+            notifyStatusChanged,
+            subscribeStatusChanged,
+          },
+    [unconfigured, show, imageSummaries, notifyStatusChanged, subscribeStatusChanged],
   );
   const showBatch = (batch?: FilingBatch, assetId?: string) => {
     setBatchSeed(batch);
@@ -187,6 +217,7 @@ export function CanvasFilingProvider({
               seed={batchSeed}
               onHuman={openHuman}
               assetIds={batchAsset ? new Set([batchAsset]) : assetIds}
+              onStatusChanged={notifyStatusChanged}
               embedded
             />
           ) : (

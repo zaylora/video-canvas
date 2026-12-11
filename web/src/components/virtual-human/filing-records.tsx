@@ -113,8 +113,13 @@ export function FilingRecordsBody({
   onHuman,
   previewAssets,
   assetIds,
+  onStatusChanged,
   embedded,
-}: Omit<FilingRecordsProps, "onClose"> & { assetIds?: ReadonlySet<string>; embedded?: boolean }) {
+}: Omit<FilingRecordsProps, "onClose"> & {
+  assetIds?: ReadonlySet<string>;
+  onStatusChanged?: (assetIds: ReadonlySet<string>) => void;
+  embedded?: boolean;
+}) {
   const [batch, setBatch] = useState(seed ?? null);
   const [page, setPage] = useState<FilingBatchPage | null>(null);
   const [filter, setFilter] = useState<FilingBatchFilter>("all");
@@ -208,7 +213,17 @@ export function FilingRecordsBody({
     id &&
     run(async () => {
       try {
-        setBatch(await actOnFilingBatch(id, value));
+        const next = await actOnFilingBatch(id, value);
+        setBatch(next);
+        if (value !== "pause") {
+          onStatusChanged?.(
+            new Set(
+              next.items.flatMap((item) =>
+                item.current_asset_id ? [item.asset_id, item.current_asset_id] : [item.asset_id],
+              ),
+            ),
+          );
+        }
       } catch (error) {
         const current = await getFilingBatch(id, true).catch(() => null);
         if (current) setBatch(current);
