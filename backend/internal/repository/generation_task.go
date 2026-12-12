@@ -256,57 +256,67 @@ func (r *GenerationTaskRepository) InsertLedger(ctx context.Context, entry *mode
 // InsertTask 插入任务。命中 (user_id, idempotency_key) 唯一索引时 DO NOTHING，inserted=false，事务不会被污染。
 // 任务编号 task_ref 由主键编码得到，所以先从序列取号定下主键，再和任务一起写入（调用方已指定 id 时沿用）。
 func (r *GenerationTaskRepository) InsertTask(ctx context.Context, t *model.GenerationTask) (bool, error) {
-	if t.ID == 0 {
-		var id uint64
-		if err := r.db.WithContext(ctx).
-			Raw("SELECT nextval(pg_get_serial_sequence(?, 'id'))", t.TableName()).Scan(&id).Error; err != nil {
-			return false, err
-		}
-		t.ID = id
+	if err := r.prepareTaskID(ctx, t); err != nil {
+		return false, err
 	}
 	t.TaskRef = idcodec.Encode(t.ID)
-	// 任务与 created 事件同事务写入：命中幂等唯一索引（没写入任务）时不产生事件
 	var inserted bool
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := guardGenerationCanvas(tx, t); err != nil {
 			return err
 		}
-		budget := t.BudgetRequest
-		if key, scoped := model.CanvasAutomationFromContext(ctx); scoped {
-			var err error
-			budget, err = automationTaskBudget(tx, key, t)
-			if err != nil {
-				return err
-			}
+		if err := reserveTaskBudget(ctx, tx, t); err != nil {
+			return err
 		}
-		if budget != nil && t.CanvasProjectID != nil {
-			group, err := reserveCanvasGenerationBudget(tx, budget, *t.CanvasProjectID, t.UserID, t.CollaborationEpoch, t.Credits)
-			if err != nil {
-				return err
-			}
-			t.BudgetGroupID = group
-		}
-		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(t)
-		if res.Error != nil {
-			return res.Error
-		}
-		inserted = res.RowsAffected > 0
-		if !inserted {
-			return nil
-		}
-		if t.CollaborationEpoch > 0 {
-			if err := writeGenerationStart(tx, t); err != nil {
-				return err
-			}
-		}
-		return insertTaskEvent(tx, &model.GenerationTaskEvent{
-			TaskID: t.ID, Event: model.TaskEventCreated, ToStatus: t.Status,
-		})
+		var err error
+		inserted, err = createGenerationTask(tx, t)
+		return err
 	})
 	if err != nil {
 		return false, err
 	}
 	return inserted, nil
+}
+
+func (r *GenerationTaskRepository) prepareTaskID(ctx context.Context, task *model.GenerationTask) error {
+	if task.ID != 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Raw("SELECT nextval(pg_get_serial_sequence(?, 'id'))", task.TableName()).Scan(&task.ID).Error
+}
+
+func reserveTaskBudget(ctx context.Context, tx *gorm.DB, task *model.GenerationTask) error {
+	budget := task.BudgetRequest
+	if key, scoped := model.CanvasAutomationFromContext(ctx); scoped {
+		var err error
+		budget, err = automationTaskBudget(tx, key, task)
+		if err != nil {
+			return err
+		}
+	}
+	if budget == nil || task.CanvasProjectID == nil {
+		return nil
+	}
+	group, err := reserveCanvasGenerationBudget(tx, budget, *task.CanvasProjectID, task.UserID, task.CollaborationEpoch, task.Credits)
+	if err != nil {
+		return err
+	}
+	task.BudgetGroupID = group
+	return nil
+}
+
+func createGenerationTask(tx *gorm.DB, task *model.GenerationTask) (bool, error) {
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(task)
+	if res.Error != nil || res.RowsAffected == 0 {
+		return false, res.Error
+	}
+	if task.CollaborationEpoch > 0 {
+		if err := writeGenerationStart(tx, task); err != nil {
+			return false, err
+		}
+	}
+	err := insertTaskEvent(tx, &model.GenerationTaskEvent{TaskID: task.ID, Event: model.TaskEventCreated, ToStatus: task.Status})
+	return err == nil, err
 }
 
 // EventDetailKey 是 UpdateIf 的 fields 里的保留键：值是 map[string]any，会被取出来写进本次状态迁移产生的事件的 detail_json，
@@ -319,30 +329,14 @@ const EventDetailKey = "$event_detail"
 // from 只有一个状态时它就是迁移前状态；有多个且需要判断时，先 SELECT … FOR UPDATE 读出真实的迁移前状态，
 // 这样 from_status 不会因为并发而写错，也不会为每次轮询多一次查询。
 func (r *GenerationTaskRepository) UpdateIf(ctx context.Context, id uint64, from []string, fields map[string]any, bumpVersion bool) (*model.GenerationTask, error) {
-	set := make(map[string]any, len(fields)+1)
-	var detail map[string]any
-	for k, v := range fields {
-		if k == EventDetailKey {
-			detail, _ = v.(map[string]any)
-			continue
-		}
-		set[k] = v
-	}
-	if bumpVersion {
-		set["version"] = gorm.Expr("version + 1")
-	}
+	set, detail := taskUpdateFields(fields, bumpVersion)
 	to, hasStatus := set["status"].(string)
 
 	var t model.GenerationTask
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		prev := ""
-		if len(from) == 1 {
-			prev = from[0]
-		}
-		if hasStatus && len(from) > 1 && needPrevStatus(from, to) {
-			if err := tx.Raw("SELECT status FROM generation_tasks WHERE id = ? FOR UPDATE", id).Scan(&prev).Error; err != nil {
-				return err
-			}
+		prev, err := previousTaskStatus(tx, id, from, to, hasStatus)
+		if err != nil {
+			return err
 		}
 		res := tx.Model(&t).Clauses(clause.Returning{}).
 			Where("id = ? AND status IN ?", id, from).Updates(set)
@@ -352,30 +346,62 @@ func (r *GenerationTaskRepository) UpdateIf(ctx context.Context, id uint64, from
 		if res.RowsAffected == 0 {
 			return ErrStateConflict
 		}
-		if !hasStatus {
-			return nil
-		}
-		event, ok := taskEventFor(prev, t.Status)
-		if !ok {
-			return nil
-		}
-		ev := &model.GenerationTaskEvent{TaskID: id, Event: event, FromStatus: prev, ToStatus: t.Status}
-		if event == model.TaskEventSubmitted && t.ProviderTaskID != "" && detail == nil {
-			detail = map[string]any{"provider_task_id_set": true}
-		}
-		if len(detail) > 0 {
-			raw, err := json.Marshal(detail)
-			if err != nil {
-				return fmt.Errorf("编码任务事件详情失败：%w", err)
-			}
-			ev.DetailJSON = datatypes.JSON(raw)
-		}
-		return insertTaskEvent(tx, ev)
+		return recordTaskUpdateEvent(tx, id, prev, &t, hasStatus, detail)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &t, nil
+}
+
+func taskUpdateFields(fields map[string]any, bumpVersion bool) (map[string]any, map[string]any) {
+	set := make(map[string]any, len(fields)+1)
+	var detail map[string]any
+	for key, value := range fields {
+		if key == EventDetailKey {
+			detail, _ = value.(map[string]any)
+			continue
+		}
+		set[key] = value
+	}
+	if bumpVersion {
+		set["version"] = gorm.Expr("version + 1")
+	}
+	return set, detail
+}
+
+func previousTaskStatus(tx *gorm.DB, id uint64, from []string, to string, hasStatus bool) (string, error) {
+	if len(from) == 1 {
+		return from[0], nil
+	}
+	if !hasStatus || !needPrevStatus(from, to) {
+		return "", nil
+	}
+	var previous string
+	err := tx.Raw("SELECT status FROM generation_tasks WHERE id = ? FOR UPDATE", id).Scan(&previous).Error
+	return previous, err
+}
+
+func recordTaskUpdateEvent(tx *gorm.DB, id uint64, previous string, task *model.GenerationTask, hasStatus bool, detail map[string]any) error {
+	if !hasStatus {
+		return nil
+	}
+	event, ok := taskEventFor(previous, task.Status)
+	if !ok {
+		return nil
+	}
+	entry := &model.GenerationTaskEvent{TaskID: id, Event: event, FromStatus: previous, ToStatus: task.Status}
+	if event == model.TaskEventSubmitted && task.ProviderTaskID != "" && detail == nil {
+		detail = map[string]any{"provider_task_id_set": true}
+	}
+	if len(detail) > 0 {
+		raw, err := json.Marshal(detail)
+		if err != nil {
+			return fmt.Errorf("编码任务事件详情失败：%w", err)
+		}
+		entry.DetailJSON = datatypes.JSON(raw)
+	}
+	return insertTaskEvent(tx, entry)
 }
 
 // needPrevStatus 判断多个 from 的情况下是否需要读出真实的迁移前状态：

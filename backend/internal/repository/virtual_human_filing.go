@@ -36,24 +36,9 @@ func (r *VirtualHumanRepository) SaveFiling(ctx context.Context, img *model.Virt
 	}
 	var saved bool
 	err := r.WithTx(ctx, func(tx *VirtualHumanRepository) error {
-		if restart {
-			var photo model.VirtualHumanImage
-			if err := tx.db.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("id = ? AND user_id = ?", img.ID, img.UserID).Take(&photo).Error; err != nil {
-				return translate(err)
-			}
-		}
-		var before model.VirtualHumanImage
-		err := tx.filingImages(ctx).Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "f"}}).
-			Where("f.id = ? AND f.user_id = ? AND f.filing_revision = ?", img.FilingID, img.UserID, img.FilingRevision).Take(&before).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
+		before, eligible, err := tx.lockFilingForSave(ctx, img, restart)
+		if err != nil || !eligible {
 			return err
-		}
-		if before.FilingPaused && before.FilingPhase == model.FilingQueued && !restart {
-			return nil
 		}
 		if restart {
 			if err := tx.replaceImageAsset(img, before.AssetID); err != nil {
@@ -64,10 +49,32 @@ func (r *VirtualHumanRepository) SaveFiling(ctx context.Context, img *model.Virt
 		if err != nil || !saved {
 			return err
 		}
-		return tx.recordFilingUpdate(before, img, restart)
+		return tx.recordFilingUpdate(*before, img, restart)
 	})
 	img.FilingProviderCalls = nil
 	return saved && err == nil, err
+}
+
+func (r *VirtualHumanRepository) lockFilingForSave(ctx context.Context, img *model.VirtualHumanImage, restart bool) (*model.VirtualHumanImage, bool, error) {
+	if restart {
+		var photo model.VirtualHumanImage
+		if err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND user_id = ?", img.ID, img.UserID).Take(&photo).Error; err != nil {
+			return nil, false, translate(err)
+		}
+	}
+	var before model.VirtualHumanImage
+	err := r.filingImages(ctx).Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "f"}}).
+		Where("f.id = ? AND f.user_id = ? AND f.filing_revision = ?", img.FilingID, img.UserID, img.FilingRevision).Take(&before).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if before.FilingPaused && before.FilingPhase == model.FilingQueued && !restart {
+		return &before, false, nil
+	}
+	return &before, true, nil
 }
 
 func (r *VirtualHumanRepository) recordFilingUpdate(before model.VirtualHumanImage, img *model.VirtualHumanImage, restart bool) error {

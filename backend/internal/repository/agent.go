@@ -60,7 +60,6 @@ func (r *AgentRepository) AddRunUsage(ctx context.Context, id uint64, steps, cre
 	return nil
 }
 
-// AppendEvent 给会话追加一条事件。序号在同一事务里用 UPDATE … RETURNING 原子地分配，
 // ListEvents 列出会话里序号大于 afterSeq 的事件，按序号升序，最多 limit 条（<=0 取默认值）。
 func (r *AgentRepository) ListEvents(ctx context.Context, sessionID uint64, afterSeq int64, limit int) ([]model.AgentEvent, error) {
 	if limit <= 0 {
@@ -72,7 +71,6 @@ func (r *AgentRepository) ListEvents(ctx context.Context, sessionID uint64, afte
 	return out, err
 }
 
-// ListEventsBefore 列出会话里序号小于 beforeSeq 的最新 limit 条事件，按序号升序（beforeSeq<=0 不设上界，limit<=0 取默认值）。
 // GetCanvas 按 id + user_id 读画布（含 payload_json），不存在或不属于该用户返回 ErrNotFound。
 // Agent 的工具只能碰运行所属用户自己的画布。
 func (r *AgentRepository) GetCanvas(ctx context.Context, userID, id uint64) (*model.CanvasProject, error) {

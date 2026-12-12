@@ -67,90 +67,115 @@ type PublishedModel struct {
 func (r *AIConfigRepository) SaveModel(ctx context.Context, in SaveModelInput) (*model.AIConfigRevision, error) {
 	var rev *model.AIConfigRevision
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 1. upsert 指针行：新建时写初始值，已存在时只同步冗余字段（不动 enabled / sort）
-		if err := upsertPointer(tx, in); err != nil {
+		ptr, replayed, err := prepareModelSave(tx, in, &rev)
+		if err != nil || replayed {
 			return err
 		}
-		var ptr model.AIModel
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&ptr, "key = ?", in.Pointer.Key).Error; err != nil {
+		if err := applyModelSaveMetadata(tx, ptr, in); err != nil {
 			return err
 		}
-		// 助手重放先返回原审计；正常更新在持有同一模型行锁时比对，防止人工保存穿过 SHA 检查。
-		if in.Audit != nil {
-			var prior model.AIAuditLog
-			var detail map[string]any
-			if err := json.Unmarshal(in.Audit.DetailJSON, &detail); err != nil {
-				return err
-			}
-			err := tx.Where("action = ? AND target_key = ? AND detail_json->>'approval_id' = ? AND detail_json->>'index' = ?", model.AuditModelUpdate, in.Pointer.Key, detail["approval_id"], fmt.Sprint(detail["index"])).First(&prior).Error
-			if err == nil {
-				in.Audit.ID = prior.ID
-				return tx.First(&rev, *ptr.PublishedRevisionID).Error
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-		}
-		if in.BaseSHA256 != "" {
-			var current model.AIConfigRevision
-			if ptr.PublishedRevisionID == nil {
-				return ErrRevisionConflict
-			}
-			if err := tx.First(&current, *ptr.PublishedRevisionID).Error; err != nil {
-				return err
-			}
-			if configbody.ModelSHA256(current.BodyJSON, ptr.Enabled) != in.BaseSHA256 || (in.ExpectedEnabled != nil && *in.ExpectedEnabled != ptr.Enabled) {
-				return ErrRevisionConflict
-			}
-		}
-		if in.Enabled != nil {
-			if err := tx.Model(&ptr).Update("enabled", *in.Enabled).Error; err != nil {
-				return err
-			}
-		}
-		if in.Audit != nil {
-			if err := tx.Create(in.Audit).Error; err != nil {
-				return err
-			}
-		}
-		// 2. 已有配置行：原地覆盖
-		if ptr.PublishedRevisionID != nil {
-			var cur model.AIConfigRevision
-			if err := tx.First(&cur, *ptr.PublishedRevisionID).Error; err == nil {
-				cur.BodyJSON, cur.CreatedBy, cur.Note = model.JSONText(in.Body), in.CreatedBy, in.Note
-				if err := tx.Model(&cur).Select("body_json", "created_by", "note").Updates(&cur).Error; err != nil {
-					return err
-				}
-				rev = &cur
-				return nil
-			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-		}
-		// 3. 第一次保存：插入唯一的一行并让指针指向它
-		n := &model.AIConfigRevision{
-			Target:     in.Pointer.Target,
-			TargetKey:  in.Pointer.Key,
-			RevisionNo: 1,
-			BodyJSON:   model.JSONText(in.Body),
-			Status:     model.RevisionPublished,
-			CreatedBy:  in.CreatedBy,
-			Note:       in.Note,
-		}
-		if err := tx.Create(n).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&model.AIModel{}).Where("key = ?", in.Pointer.Key).
-			Update("published_revision_id", n.ID).Error; err != nil {
-			return err
-		}
-		rev = n
-		return nil
+		rev, err = persistModelRevision(tx, ptr, in)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return rev, nil
+}
+
+func prepareModelSave(tx *gorm.DB, in SaveModelInput, rev **model.AIConfigRevision) (*model.AIModel, bool, error) {
+	if err := upsertPointer(tx, in); err != nil {
+		return nil, false, err
+	}
+	var ptr model.AIModel
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&ptr, "key = ?", in.Pointer.Key).Error; err != nil {
+		return nil, false, err
+	}
+	replayed, err := replayModelAudit(tx, &ptr, in, rev)
+	if err != nil || replayed {
+		return &ptr, replayed, err
+	}
+	if err := validateModelSaveBase(tx, &ptr, in); err != nil {
+		return nil, false, err
+	}
+	return &ptr, false, nil
+}
+
+func replayModelAudit(tx *gorm.DB, ptr *model.AIModel, in SaveModelInput, rev **model.AIConfigRevision) (bool, error) {
+	if in.Audit == nil {
+		return false, nil
+	}
+	var detail map[string]any
+	if err := json.Unmarshal(in.Audit.DetailJSON, &detail); err != nil {
+		return false, err
+	}
+	var prior model.AIAuditLog
+	err := tx.Where("action = ? AND target_key = ? AND detail_json->>'approval_id' = ? AND detail_json->>'index' = ?", model.AuditModelUpdate, in.Pointer.Key, detail["approval_id"], fmt.Sprint(detail["index"])).First(&prior).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	in.Audit.ID = prior.ID
+	if ptr.PublishedRevisionID == nil {
+		return true, ErrNotFound
+	}
+	return true, tx.First(rev, *ptr.PublishedRevisionID).Error
+}
+
+func validateModelSaveBase(tx *gorm.DB, ptr *model.AIModel, in SaveModelInput) error {
+	if in.BaseSHA256 == "" {
+		return nil
+	}
+	if ptr.PublishedRevisionID == nil {
+		return ErrRevisionConflict
+	}
+	var current model.AIConfigRevision
+	if err := tx.First(&current, *ptr.PublishedRevisionID).Error; err != nil {
+		return err
+	}
+	if configbody.ModelSHA256(current.BodyJSON, ptr.Enabled) != in.BaseSHA256 || (in.ExpectedEnabled != nil && *in.ExpectedEnabled != ptr.Enabled) {
+		return ErrRevisionConflict
+	}
+	return nil
+}
+
+func applyModelSaveMetadata(tx *gorm.DB, ptr *model.AIModel, in SaveModelInput) error {
+	if in.Enabled != nil {
+		if err := tx.Model(ptr).Update("enabled", *in.Enabled).Error; err != nil {
+			return err
+		}
+	}
+	if in.Audit != nil {
+		return tx.Create(in.Audit).Error
+	}
+	return nil
+}
+
+func persistModelRevision(tx *gorm.DB, ptr *model.AIModel, in SaveModelInput) (*model.AIConfigRevision, error) {
+	if ptr.PublishedRevisionID != nil {
+		var current model.AIConfigRevision
+		err := tx.First(&current, *ptr.PublishedRevisionID).Error
+		if err == nil {
+			current.BodyJSON, current.CreatedBy, current.Note = model.JSONText(in.Body), in.CreatedBy, in.Note
+			if err := tx.Model(&current).Select("body_json", "created_by", "note").Updates(&current).Error; err != nil {
+				return nil, err
+			}
+			return &current, nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+	}
+	revision := &model.AIConfigRevision{Target: in.Pointer.Target, TargetKey: in.Pointer.Key, RevisionNo: 1, BodyJSON: model.JSONText(in.Body), Status: model.RevisionPublished, CreatedBy: in.CreatedBy, Note: in.Note}
+	if err := tx.Create(revision).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&model.AIModel{}).Where("key = ?", in.Pointer.Key).Update("published_revision_id", revision.ID).Error; err != nil {
+		return nil, err
+	}
+	return revision, nil
 }
 
 // upsertPointer 创建或更新模型指针行；冲突更新会锁住已有行直到事务结束。
