@@ -10,6 +10,7 @@ import {
   previewDramaCanvasImport,
   type CreateDramaImport,
   type DramaImportContent,
+  type DramaImportGrouping,
   type DramaImportJob,
   type DramaImportPreview,
   type DramaImportScope,
@@ -38,6 +39,15 @@ const CONTENT_LABEL: Record<DramaImportContent, string> = {
   media: "媒体与所有候选版本",
   timeline: "已保存的剪辑时间线",
 };
+const GROUPING_OPTIONS: Array<{ value: DramaImportGrouping; label: string; description: string }> =
+  [
+    { value: "episode", label: "按集编组", description: "每集内容放入独立分组" },
+    { value: "assetType", label: "按资产类型", description: "角色、场景、道具、剧本和媒体分组" },
+    { value: "hybrid", label: "按集与类型混合", description: "先按集划分，再按内容类型归组" },
+    { value: "workflow", label: "按创作阶段", description: "按剧本、资产、分镜、生成与剪辑归组" },
+    { value: "preserve", label: "保持原空间布局", description: "尽量保留源节点相对位置" },
+    { value: "none", label: "不自动编组", description: "节点直接放在普通画布上" },
+  ];
 
 export function CanvasImportDialog() {
   const [open, setOpen] = useState(false);
@@ -86,7 +96,11 @@ function ImportBody({
 }) {
   const { drama, save } = useWorkspace();
   const navigate = useNavigate();
-  const [scope, setScope] = useState<DramaImportScope>({ episodes: [], content: ALL_CONTENT });
+  const [scope, setScope] = useState<DramaImportScope>({
+    episodes: [],
+    content: ALL_CONTENT,
+    grouping: "hybrid",
+  });
   const [customTitle, setCustomTitle] = useState<string>();
   const title = customTitle ?? defaultImportTitle(drama.title, scope.episodes);
   const [preview, setPreview] = useState<DramaImportPreview | null>(null);
@@ -216,6 +230,12 @@ function ImportBody({
     setPreview(null);
   };
 
+  const chooseGrouping = (grouping: DramaImportGrouping) => {
+    setScope((current) => ({ ...current, grouping }));
+    setPreview(null);
+    setAcceptedGaps(false);
+  };
+
   const [latestFinished, ...earlier] = history.filter(
     (item) => item.status === "succeeded" && item.canvas_id,
   );
@@ -276,6 +296,29 @@ function ImportBody({
                   >
                     第 {episode.no} 集
                   </Button>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="space-y-2" disabled={busy || recovering}>
+              <legend className="text-sm font-medium">画布编组方式</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {GROUPING_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={scope.grouping === option.value}
+                    className={`rounded-lg border p-3 text-left transition-colors ${
+                      scope.grouping === option.value
+                        ? "border-primary bg-primary/5"
+                        : "hover:bg-muted/60"
+                    }`}
+                    onClick={() => chooseGrouping(option.value)}
+                  >
+                    <span className="block text-sm font-medium">{option.label}</span>
+                    <span className="text-muted-foreground mt-1 block text-xs">
+                      {option.description}
+                    </span>
+                  </button>
                 ))}
               </div>
             </fieldset>
