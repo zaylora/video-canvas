@@ -26,15 +26,27 @@ const (
 	dramaImportTTL      = 15 * time.Minute
 )
 
+// DramaCanvasImportRepository is the persistence boundary used by the import service.
+type DramaCanvasImportRepository interface {
+	Snapshot(context.Context, bool, func(repository.DramaCanvasImportSnapshot, repository.DramaTx) error) error
+	ByKey(context.Context, uint64, string) (*model.DramaCanvasImport, error)
+	List(context.Context, uint64, uint64, uint64) ([]model.DramaCanvasImport, error)
+	Origin(context.Context, uint64, uint64) (*model.DramaCanvasImport, error)
+	CheckSource(context.Context, uint64, uint64) error
+	CanvasExists(context.Context, uint64, uint64) bool
+	Publish(context.Context, uint64, int) error
+	FailIfQueued(context.Context, uint64, int) error
+}
+
 // DramaCanvasImportService previews and accepts a saved short drama snapshot for independent editing.
 type DramaCanvasImportService struct {
-	repo   *repository.DramaCanvasImportRepository
+	repo   DramaCanvasImportRepository
 	secret []byte
 	url    func(string) string
 }
 
 // NewDramaCanvasImportService creates the import service with a secret for signing preview receipts.
-func NewDramaCanvasImportService(repo *repository.DramaCanvasImportRepository, secret string, fileURL func(string) string) *DramaCanvasImportService {
+func NewDramaCanvasImportService(repo DramaCanvasImportRepository, secret string, fileURL func(string) string) *DramaCanvasImportService {
 	return &DramaCanvasImportService{repo: repo, secret: []byte(secret), url: fileURL}
 }
 
@@ -78,7 +90,7 @@ type dramaImportPlan struct {
 // Preview reads an owner-only snapshot and signs the resulting report without writing project data.
 func (service *DramaCanvasImportService) Preview(ctx context.Context, user, dramaID uint64, scope model.DramaCanvasImportScope) (*DramaCanvasImportPreview, error) {
 	var preview *DramaCanvasImportPreview
-	err := service.repo.Snapshot(ctx, true, func(repo *repository.DramaCanvasImportRepository, tx repository.DramaTx) error {
+	err := service.repo.Snapshot(ctx, true, func(repo repository.DramaCanvasImportSnapshot, tx repository.DramaTx) error {
 		plan, err := service.plan(ctx, repo, tx, user, dramaID, scope, "preview")
 		if err != nil {
 			return err
@@ -110,7 +122,7 @@ func (service *DramaCanvasImportService) Create(ctx context.Context, user, drama
 		return view, err
 	}
 	var row *model.DramaCanvasImport
-	err = service.repo.Snapshot(ctx, false, func(repo *repository.DramaCanvasImportRepository, tx repository.DramaTx) error {
+	err = service.repo.Snapshot(ctx, false, func(repo repository.DramaCanvasImportSnapshot, tx repository.DramaTx) error {
 		var acceptErr error
 		row, acceptErr = service.accept(ctx, repo, tx, user, dramaID, request, digest)
 		return acceptErr
@@ -125,7 +137,7 @@ func (service *DramaCanvasImportService) Create(ctx context.Context, user, drama
 	return &result, nil
 }
 
-func (service *DramaCanvasImportService) accept(ctx context.Context, repo *repository.DramaCanvasImportRepository, tx repository.DramaTx, user, dramaID uint64, request model.CreateDramaCanvasImportReq, digest string) (*model.DramaCanvasImport, error) {
+func (service *DramaCanvasImportService) accept(ctx context.Context, repo repository.DramaCanvasImportSnapshot, tx repository.DramaTx, user, dramaID uint64, request model.CreateDramaCanvasImportReq, digest string) (*model.DramaCanvasImport, error) {
 	plan, err := service.plan(ctx, repo, tx, user, dramaID, request.DramaCanvasImportScope, "preview")
 	if err != nil {
 		return nil, err
@@ -233,7 +245,7 @@ func dramaImportView(row model.DramaCanvasImport, source bool) DramaCanvasImport
 	return view
 }
 
-func (service *DramaCanvasImportService) plan(ctx context.Context, repo *repository.DramaCanvasImportRepository, tx repository.DramaTx, user, dramaID uint64, scope model.DramaCanvasImportScope, namespace string) (*dramaImportPlan, error) {
+func (service *DramaCanvasImportService) plan(ctx context.Context, repo repository.DramaCanvasImportSnapshot, tx repository.DramaTx, user, dramaID uint64, scope model.DramaCanvasImportScope, namespace string) (*dramaImportPlan, error) {
 	source, err := readDramaImport(ctx, repo, tx, user, dramaID, scope)
 	if err != nil {
 		return nil, err
