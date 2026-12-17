@@ -122,13 +122,13 @@ func TestCanvasCollaborationStructuredNodes(t *testing.T) {
 			BaseRevision: base, OpID: op, Changes: []repository.CanvasCollaborationChange{change}})
 	}
 	created, err := commit(owner, project.Revision, "create-role", repository.CanvasCollaborationChange{Kind: "node", ID: "role", Action: "create",
-		Value: json.RawMessage(fmt.Sprintf(`{"position":{"x":0,"y":0},"data":{"kind":"character","label":"角色","character":{"name":"甲","look":"基础形象","description":"","extras":[{"assetId":"%d"}],"voice":null}}}`, asset.ID))})
+		Value: json.RawMessage(fmt.Sprintf(`{"position":{"x":0,"y":0},"data":{"kind":"character","label":"角色","character":{"name":"甲","look":"基础形象","description":"","extras":[{"assetId":"%d"}],"voice":null,"episodeUsage":{"available":[1,2],"selected":[1]}}}}`, asset.ID))})
 	if err != nil || len(created.Changes) != 1 || !strings.Contains(string(created.Changes[0].Value), "/files/owner/private.png") {
 		t.Fatalf("创建时应确认角色素材: %+v, %v", created, err)
 	}
 	role := func(name, id string) repository.CanvasCollaborationChange {
 		return repository.CanvasCollaborationChange{Kind: "node", ID: "role", Fields: map[string]json.RawMessage{
-			"data.character": json.RawMessage(fmt.Sprintf(`{"name":%q,"look":"基础形象","description":"","extras":[{"assetId":%q}],"voice":null}`, name, id)),
+			"data.character": json.RawMessage(fmt.Sprintf(`{"name":%q,"look":"基础形象","description":"","extras":[{"assetId":%q}],"voice":null,"episodeUsage":{"available":[1,2],"selected":[2]}}`, name, id)),
 		}}
 	}
 	updated, err := commit(editor, created.Revision, "rename-role", role("乙", fmt.Sprint(asset.ID)))
@@ -157,6 +157,41 @@ func TestCanvasCollaborationStructuredNodes(t *testing.T) {
 	encoded, err := json.Marshal(replay.Events)
 	if err != nil || strings.Contains(string(encoded), "owner/private.png") || !strings.Contains(string(encoded), "/api/v1/canvas-media/") {
 		t.Fatalf("所有回放事件应使用画布素材地址: %s, %v", encoded, err)
+	}
+}
+
+func TestCanvasCollaborationEpisodeSemantics(t *testing.T) {
+	_, repo, owner, _, _, project := newCollaborationFixture(t)
+	commit := func(base uint64, op string, change repository.CanvasCollaborationChange) (*repository.CanvasCollaborationCommit, error) {
+		return repo.Commit(t.Context(), owner, project.ID, repository.CanvasCollaborationBatch{
+			Epoch: project.CollaborationEpoch, BaseRevision: base, OpID: op, Changes: []repository.CanvasCollaborationChange{change},
+		})
+	}
+	created, err := repo.Commit(t.Context(), owner, project.ID, repository.CanvasCollaborationBatch{
+		Epoch: project.CollaborationEpoch, BaseRevision: project.Revision, OpID: "create-episode-nodes", Changes: []repository.CanvasCollaborationChange{
+			{Kind: "node", ID: "script", Action: "create", Value: json.RawMessage(`{"position":{"x":0,"y":0},"data":{"kind":"script","label":"第 1 集剧本","episodeRefs":[1]}}`)},
+			{Kind: "node", ID: "asset", Action: "create", Value: json.RawMessage(`{"position":{"x":10,"y":20},"data":{"kind":"image","label":"港口","episodeUsage":{"available":[1,2],"selected":[1]}}}`)},
+		},
+	})
+	if err != nil || len(created.Changes) != 2 {
+		t.Fatalf("应创建带本地集数语义的节点: %+v, %v", created, err)
+	}
+	updated, err := commit(created.Revision, "edit-episode-nodes", repository.CanvasCollaborationChange{Kind: "node", ID: "script", Fields: map[string]json.RawMessage{
+		"data.episodeRefs": json.RawMessage(`[1,2]`),
+	}})
+	if err != nil || len(updated.Changes) != 1 || string(updated.Changes[0].Fields["data.episodeRefs"]) != `[1,2]` {
+		t.Fatalf("剧情归集应能通过协作编辑: %+v, %v", updated, err)
+	}
+	updated, err = commit(updated.Revision, "edit-asset-usage", repository.CanvasCollaborationChange{Kind: "node", ID: "asset", Fields: map[string]json.RawMessage{
+		"data.episodeUsage": json.RawMessage(`{"available":[1,2],"selected":[2]}`),
+	}})
+	if err != nil || len(updated.Changes) != 1 || string(updated.Changes[0].Fields["data.episodeUsage"]) != `{"available":[1,2],"selected":[2]}` {
+		t.Fatalf("资产出现集数应能通过协作编辑: %+v, %v", updated, err)
+	}
+	if _, err := commit(updated.Revision, "bad-episode-ref", repository.CanvasCollaborationChange{Kind: "node", ID: "script", Fields: map[string]json.RawMessage{
+		"data.episodeRefs": json.RawMessage(`[0,2]`),
+	}}); !errors.Is(err, repository.ErrCanvasCollaborationInvalidBatch) {
+		t.Fatalf("应拒绝无效集号: %v", err)
 	}
 }
 

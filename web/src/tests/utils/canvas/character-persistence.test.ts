@@ -20,6 +20,27 @@ const node = (id: string, data: Partial<CanvasNode["data"]>): CanvasNode => ({
 });
 
 describe("角色卡节点的存取：数据内嵌在画布里", () => {
+  test("本地剧集计划、剧情节点集数和资产使用集数可持久化往返", () => {
+    const episodePlan = { episodes: [{ number: 1, title: "开场" }] };
+    const graph = serializeGraph(
+      [
+        node("script", { episodeRefs: [1] }),
+        node("actor", {
+          episodeUsage: { available: [1], selected: [1] },
+          character: emptyCharacter("林晚"),
+        }),
+      ],
+      [],
+      viewport,
+      undefined,
+      episodePlan,
+    );
+    const restored = deserializeGraph(JSON.parse(JSON.stringify(graph)));
+    expect(restored.episodePlan).toEqual(episodePlan);
+    expect(restored.nodes[0].data.episodeRefs).toEqual([1]);
+    expect(restored.nodes[1].data.episodeUsage).toEqual({ available: [1], selected: [1] });
+  });
+
   test("存档带上 character（含补充图和音频音色），主图沿用 assetId / src", () => {
     const character = {
       ...emptyCharacter("林晚"),

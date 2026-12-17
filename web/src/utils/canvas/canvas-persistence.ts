@@ -3,7 +3,7 @@ import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 import type { Viewport } from "@xyflow/react";
 import type { CanvasGraphDto } from "@/api/canvas/type";
 import { ANIMATED_EDGE_OPTIONS } from "@/constants/canvas";
-import type { CanvasEdge, FlowNode } from "@/types";
+import type { CanvasEdge, CanvasEpisodePlan, FlowNode } from "@/types";
 
 import { createDefaultScene, normalizeScene } from "@/utils/director/scene";
 
@@ -64,6 +64,7 @@ export function serializeGraph(
   edges: CanvasEdge[],
   viewport: Viewport,
   wasProjected?: (id: string) => boolean,
+  episodePlan?: CanvasEpisodePlan,
 ): CanvasGraphDto {
   const included = nodes.filter(
     (node) =>
@@ -121,6 +122,8 @@ export function serializeGraph(
         ...(rest.assetSource !== undefined ? { assetSource: rest.assetSource } : {}),
         ...(rest.fileName !== undefined ? { fileName: rest.fileName } : {}),
         ...(rest.text !== undefined ? { text: rest.text } : {}),
+        ...(rest.episodeRefs !== undefined ? { episodeRefs: rest.episodeRefs } : {}),
+        ...(rest.episodeUsage !== undefined ? { episodeUsage: rest.episodeUsage } : {}),
         ...(interrupted
           ? { error: outpaintInterruptedMessage(rest.params) }
           : rest.error !== undefined
@@ -129,7 +132,7 @@ export function serializeGraph(
         ...(rest.outputs?.length ? { outputs: rest.outputs } : {}),
         ...(rest.importedOutputs?.length ? { importedOutputs: rest.importedOutputs } : {}),
         ...(rest.outputSelection ? { outputSelection: rest.outputSelection } : {}),
-        ...(rest.importedRelations?.length ? { importedRelations: rest.importedRelations } : {}),
+        ...(rest.generated ? { generated: true } : {}),
         ...(rest.sourcePrompt ? { sourcePrompt: rest.sourcePrompt } : {}),
         ...(rest.promptVariants ? { promptVariants: rest.promptVariants } : {}),
         ...(rest.activeOutputId !== undefined ? { activeOutputId: rest.activeOutputId } : {}),
@@ -170,6 +173,7 @@ export function serializeGraph(
         ...(edge.targetHandle !== undefined ? { targetHandle: edge.targetHandle } : {}),
       })),
     viewport,
+    ...(episodePlan ? { episodePlan } : {}),
   };
 }
 
@@ -283,5 +287,6 @@ export function deserializeGraph(graph?: Partial<CanvasGraphDto> | null) {
     nodes: normalizeFlowNodes(restoreCutOutputs(nodes.map(deserializeNode), edges)),
     edges: edges.map((edge) => ({ ...edge, ...ANIMATED_EDGE_OPTIONS })) as CanvasEdge[],
     viewport,
+    episodePlan: graph?.episodePlan,
   };
 }

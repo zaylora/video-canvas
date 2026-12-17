@@ -571,6 +571,40 @@ describe("characterImageUploaded：主图是不是用户自己给的", () => {
     expect(characterImageUploaded(node("gen"))).toBe(false);
   });
 
+  test("独立导入画布只保留生成来源标记、不保留任务 ID 时仍显示生成面板", () => {
+    expect(
+      characterImageUploaded({
+        ...node("gen"),
+        outputs: [{ ...output("gen"), generated: true }, output("up")],
+      }),
+    ).toBe(false);
+  });
+
+  test("独立导入画布保留生成标记，继续显示生成面板", () => {
+    expect(
+      characterImageUploaded({
+        ...node("gen"),
+        outputs: [{ ...output("gen"), generated: true }],
+      }),
+    ).toBe(false);
+  });
+
+  test("真实上传素材仍按普通画布规则隐藏生成面板", () => {
+    expect(characterImageUploaded(node("up"))).toBe(true);
+  });
+
+  test("旧版导入角色主图使用节点级生成标记保留生成面板", () => {
+    expect(
+      characterImageUploaded({
+        kind: "character",
+        label: "林晚",
+        src: "/generated.png",
+        assetId: "generated",
+        generated: true,
+      } as CanvasNodeData),
+    ).toBe(false);
+  });
+
   test("还没有主图的空角色卡不是", () => {
     expect(characterImageUploaded({ kind: "character", label: "x" } as CanvasNodeData)).toBe(false);
   });

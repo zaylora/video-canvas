@@ -48,7 +48,6 @@ import { useCanvasFiling } from "./canvas-filing";
 import { resolveToolbar, useNodeExtensions } from "./extensions";
 import { useNodePreview } from "./preview-context";
 import { CharacterEpisodeUsage } from "./character-episode-usage";
-import { ImportedRelationDetails } from "./imported-relation-details";
 
 /** 标题行（13px 字加 8px 间距）在画布 100% 时离卡片顶边的高度，随缩放一起缩 */
 const TITLE_ROW_HEIGHT = 28;
@@ -147,13 +146,12 @@ export function NodeOverlays({
       ? { ...data, src: undefined, outputs: undefined, importedOutputs: undefined }
       : mediaData,
   );
-  const hasEpisodeUsage =
-    data.kind === "character" && !!data.character?.episodeUsage?.available.length;
-  const importedRelations = data.importedRelations?.length ? data.importedRelations : undefined;
+  const episodeUsage = data.episodeUsage ?? data.character?.episodeUsage;
+  const hasEpisodeUsage = !!episodeUsage?.available.length;
   const toolbarMode = resolveToolbar(
     gate,
     data,
-    hasEpisodeUsage || importedRelations ? () => true : toolbarVisible,
+    hasEpisodeUsage ? () => true : toolbarVisible,
     readOnly,
   );
   /** 点「扩图」：只进入扩图模式、摆出框和面板，不生成任何图片；没有能做扩图的模型就不进 */
@@ -307,10 +305,12 @@ export function NodeOverlays({
               libraryDisabledReason={library?.disabledReason}
               onGridPick={startGridSplit}
               leading={
-                toolbarExtra?.({ id, data }) ??
-                (hasEpisodeUsage && data.character ? (
-                  <CharacterEpisodeUsage id={id} character={data.character} />
-                ) : null)
+                <>
+                  {toolbarExtra?.({ id, data })}
+                  {hasEpisodeUsage && episodeUsage ? (
+                    <CharacterEpisodeUsage id={id} usage={episodeUsage} />
+                  ) : null}
+                </>
               }
               extra={
                 filing && filingImage ? (
@@ -337,10 +337,7 @@ export function NodeOverlays({
                         )}
                       </ChromeButton>
                     </ChromeTooltip>
-                    {importedRelations && <ImportedRelationDetails relations={importedRelations} />}
                   </>
-                ) : importedRelations ? (
-                  <ImportedRelationDetails relations={importedRelations} />
                 ) : undefined
               }
             />
