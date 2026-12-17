@@ -64,6 +64,24 @@ func TestProjectSharedCanvasLegacyCharacter(t *testing.T) {
 	}
 }
 
+func TestProjectSharedCanvasAcceptsImportedActiveOutputID(t *testing.T) {
+	raw := []byte(`{"nodes":[{"id":"video","type":"canvas","data":{"kind":"video","assetId":"51","src":"/files/video.mp4","activeOutputId":"take_abc","importedOutputs":[{"id":"take_abc","assetId":"51","mediaType":"video","src":"/files/version.mp4"}]}}],"edges":[]}`)
+	got, err := canvasdoc.ProjectShared(raw, func(id string) string { return "/reader/" + id })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), `"activeOutputId":"take_abc"`) {
+		t.Fatalf("导入视频版本选择应保留: %s", got)
+	}
+}
+
+func TestProjectSharedCanvasRejectsUnknownImportedActiveOutputID(t *testing.T) {
+	raw := []byte(`{"nodes":[{"id":"video","type":"canvas","data":{"kind":"video","assetId":"51","activeOutputId":"take_missing","importedOutputs":[{"id":"take_abc","assetId":"51","mediaType":"video"}]}}],"edges":[]}`)
+	if _, err := canvasdoc.ProjectShared(raw, func(id string) string { return "/reader/" + id }); err == nil {
+		t.Fatal("活动版本不存在时应拒绝共享投影")
+	}
+}
+
 func TestProjectSharedCanvasTextWithDirectoryName(t *testing.T) {
 	raw := []byte(`{"nodes":[{"type":"canvas","data":{"kind":"script","text":"说明 /files/ 目录的用途"}}]}`)
 	got, err := canvasdoc.ProjectShared(raw, func(string) string { return "" })
