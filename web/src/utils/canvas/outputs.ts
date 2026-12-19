@@ -147,3 +147,12 @@ export const MEDIA_KIND_OF = {
   video: "video",
   audio: "audio",
 } as const satisfies Record<NodeOutput["mediaType"], NodeKind>;
+
+/** 音频参考跟随当前采用的产物，旧节点仍可直接读取 assetId。 */
+export function currentAudioId(
+  data: OutputData & Pick<CanvasNodeData, "kind">,
+): string | undefined {
+  if (data.kind !== "audio") return undefined;
+  const active = activeOutputIdOf(data);
+  return readOutputs(data).find((output) => output.id === active)?.assetId ?? data.assetId;
+}
