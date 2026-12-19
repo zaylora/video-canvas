@@ -300,7 +300,7 @@ func legacyDramaPrompt(step string) model.DramaPromptSetting {
 // presetSetting 复制选中版本的创作正文，不接收客户端正文。
 func presetSetting(row model.DramaPromptPreset) model.DramaPromptSetting {
 	return model.DramaPromptSetting{Source: "preset", ID: idcodec.ID(row.ID), Label: row.Name, Version: row.Revision,
-		Bodies: map[string]string{DramaPromptPages(row.Step)[0]: row.Body}}
+		Bodies: map[string]string{DramaPromptPages(row.Step)[0]: presetBody(row)}}
 }
 
 // snapshotPreset 校验分类、可选状态和修订号，过期时绝不替换用户的选择。
