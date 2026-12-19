@@ -21,7 +21,8 @@ export function useDeletedAudioIds() {
 
 export const deletedAudioIdsNow = () => useDeletedAudio.getState().ids;
 
-export function useUploadedAudio(id: string | undefined, source?: string): boolean {
+/** 来源未确认时返回 undefined，避免角色详情短暂把上传音色当作可直接解绑的音色。 */
+export function useUploadedAudio(id: string | undefined, source?: string): boolean | undefined {
   const [checked, setChecked] = useState<{ id: string; uploaded: boolean }>();
   useEffect(() => {
     if (!id || source) return;
@@ -36,7 +37,8 @@ export function useUploadedAudio(id: string | undefined, source?: string): boole
       active = false;
     };
   }, [id, source]);
-  return source ? source === "upload" : checked?.id === id && checked?.uploaded === true;
+  if (source) return source === "upload";
+  return checked?.id === id ? checked?.uploaded : undefined;
 }
 
 export function currentAudioId(data: CanvasNodeData): string | undefined {
