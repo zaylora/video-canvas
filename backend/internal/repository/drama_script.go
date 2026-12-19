@@ -97,7 +97,7 @@ func (r *DramaRepository) saveElement(ctx context.Context, e *model.DramaScriptE
 	if !have[e.ID] {
 		return ErrScriptRowMissing
 	}
-	return db.Model(e).Select("scene_id", "position", "type", "text", "character_id", "extension").Updates(e).Error
+	return db.Model(e).Select("scene_id", "position", "type", "text", "character_id", "extension", "language").Updates(e).Error
 }
 
 func (r *DramaRepository) deleteStale(ctx context.Context, userID, episodeID uint64, have scriptIDSet, keepScene, keepEl map[uint64]bool) error {

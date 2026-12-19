@@ -1523,6 +1523,7 @@
     "makeDefault": "设为默认",
     "copyOriginal": "复制原内置",
     "createPrompt": "新建提示词",
+    "promptLanguage": "提示词语言",
     "promptCategory": "提示词分类",
     "filterStatus": "筛选状态",
     "presetsDisabled": "内置提示词管理暂未启用。",

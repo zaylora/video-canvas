@@ -1523,6 +1523,7 @@
     "makeDefault": "Set as default",
     "copyOriginal": "Copy original preset",
     "createPrompt": "New prompt",
+    "promptLanguage": "Prompt language",
     "promptCategory": "Prompt category",
     "filterStatus": "Filter by status",
     "presetsDisabled": "Built-in prompt management is disabled.",

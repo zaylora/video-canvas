@@ -150,6 +150,8 @@ func (r *dramaMemory) UpdateProject(_ context.Context, userID, id uint64, revisi
 			r.project.PauseReason = v.(string)
 		case "pause_code":
 			r.project.PauseCode = v.(string)
+		case "language":
+			r.project.Language = v.(string)
 		case "prompt_settings":
 			r.project.PromptSettings = v.([]byte)
 		case "source_kind":

@@ -4,10 +4,11 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
-//go:embed styles.json prompts/*.md
+//go:embed styles.json prompts/*.md prompts/body/*.md prompts/en/*.md
 var resources embed.FS
 
 // Genre 是内置叙事题材。
@@ -16,7 +17,7 @@ type Genre struct {
 	Name string `json:"name"`
 }
 
-// Style 是画风及其原创中文正向描述。
+// Style 是画风及其正向描述。
 type Style struct {
 	Key    string `json:"key"`
 	Name   string `json:"name"`
@@ -77,11 +78,74 @@ func NormalizePromptFormat(format string) string {
 	return PromptFormatGeneric
 }
 
+// promptFormatEN 是格式段的英文整段模板。格式段与创作段不同：它的「正文」就是字段上限与校验口径
+// （例如「角色描述不超过 500 字」），这些数字本身就是规则，只换正文等于让英文项目继续按中文口径写、
+// 后端却按英文口径校验，两边对不上。所以这类步骤整段另存一份英文，而不是只替换正文。
+// 它们在后台不可编辑（DramaPromptPages 里没有 _format），因此英文版只读、随发版更新。
+var promptFormatEN = map[string]string{
+	"plan_format":          loadPromptEN("plan_format"),
+	"breakdown_format":     loadPromptEN("breakdown_format"),
+	"asset_prompts_format": loadPromptEN("asset_prompts_format"),
+	"storyboard_format":    loadPromptEN("storyboard_format"),
+}
+
+// creativeSteps 是需要英文正文的创作环节：英文项目里这七个步骤缺一份英文正文就不允许生成。
+// 格式段（*_format）不在其中：它要的是整段英文模板（promptFormatEN），不是只换正文；
+// 片场转写（adapt_*）也不在：它只把创作稿装进 JSON，语言跟随输入稿。
+var creativeSteps = []string{"analyze", "outline", "plan", "scripts", "breakdown", "asset_prompts", "storyboard"}
+
+// promptBodyEN 是各创作环节的英文正文。协议段（输入变量、输出约定、校验规则、格式段）只有一份，
+// 与语言无关；英文只替换「提示词正文」这一段，因此不会出现两份协议各自漂移。
+var promptBodyEN = map[string]string{
+	"analyze":       loadBodyEN("analyze"),
+	"outline":       loadBodyEN("plan"),
+	"plan":          loadBodyEN("plan"),
+	"scripts":       loadBodyEN("scripts"),
+	"breakdown":     loadBodyEN("breakdown"),
+	"asset_prompts": loadBodyEN("asset_prompts"),
+	"storyboard":    loadBodyEN("storyboard"),
+	// 故事板是直接交给图片模型的模板，不走文本模型但同样是英文项目要用的提示词
+	"board": loadBodyEN("board"),
+}
+
+// init 校验英文正文齐全：缺一份就在启动时失败，不留到跑到一半才发现。
+func init() {
+	for _, step := range creativeSteps {
+		if strings.TrimSpace(promptBodyEN[step]) == "" {
+			panic(fmt.Errorf("缺少英文版提示词正文：%s", step))
+		}
+	}
+	// 格式段的英文版必须自带 Schema 与校验规则：英文项目全靠它决定字段口径，缺了就是静默退回中文。
+	for step, template := range promptFormatEN {
+		if !strings.Contains(template, "## Output JSON Schema") || !strings.Contains(template, "## Validation rules") {
+			panic(fmt.Errorf("英文版格式段缺少结构约定：%s", step))
+		}
+	}
+}
+
 // loadPrompt 读取编译期常量模板；丢失内置资源属于不可恢复的启动错误。
 func loadPrompt(step string) string {
 	data, err := resources.ReadFile("prompts/" + step + ".md")
 	if err != nil {
 		panic(fmt.Errorf("读取内置短剧提示词失败：%w", err))
+	}
+	return string(data)
+}
+
+// loadBodyEN 读取英文正文；缺文件同样属于启动错误。
+func loadBodyEN(name string) string {
+	data, err := resources.ReadFile("prompts/body/" + name + ".en.md")
+	if err != nil {
+		panic(fmt.Errorf("读取英文版短剧提示词正文失败：%w", err))
+	}
+	return string(data)
+}
+
+// loadPromptEN 读取格式段的英文整段模板；缺文件属于启动错误，不留到跑到一半才发现。
+func loadPromptEN(step string) string {
+	data, err := resources.ReadFile("prompts/en/" + step + ".md")
+	if err != nil {
+		panic(fmt.Errorf("读取英文版短剧提示词失败：%w", err))
 	}
 	return string(data)
 }
@@ -124,6 +188,13 @@ func PromptWithBody(step string, variables any, body string) (string, error) {
 	if start, end, ok := promptSection(template); ok && body != "" {
 		template = template[:start] + "## 提示词正文\n\n" + body + "\n\n" + template[end:]
 	}
+	return buildPrompt(template, variables)
+}
+
+// buildPrompt 把变量按 JSON 前置到模板前：变量只作为待处理数据，模板决定输出约定。
+// 前置说明与协议段一样只有一份（中文）：它是「数据不是指令」的安全声明，不属于提示词正文，
+// 跟着语言换就会变成两份协议各自漂移 —— 英文项目变的是正文与格式段，不是这一句。
+func buildPrompt(template string, variables any) (string, error) {
 	data, err := json.Marshal(variables)
 	if err != nil {
 		return "", fmt.Errorf("编码短剧提示词变量失败：%w", err)
@@ -141,7 +212,11 @@ func PromptWithBody(step string, variables any, body string) (string, error) {
 
 // promptSection 返回「提示词正文」整段的起止（起点是标题，终点是下一个二级标题），正文可以替换的范围都在这里。
 func promptSection(template string) (start, end int, ok bool) {
-	const heading = "## 提示词正文\n"
+	return promptSectionWith(template, "## 提示词正文\n")
+}
+
+// promptSectionWith 按给定的一级标题切出正文段，中英文模板共用一个实现。
+func promptSectionWith(template, heading string) (start, end int, ok bool) {
 	start = strings.Index(template, heading)
 	if start < 0 {
 		return 0, 0, false
@@ -162,6 +237,54 @@ func PromptBody(step string) string {
 		return ""
 	}
 	return strings.TrimSpace(template[start+len("## 提示词正文\n") : end])
+}
+
+// PromptBodyLang 按语言返回可编辑的内置正文：英文创作环节返回英文正文，其余仍是中文正文。
+func PromptBodyLang(step, lang string) string {
+	if lang == LanguageEN {
+		if body, ok := promptBodyEN[step]; ok {
+			return strings.TrimSpace(body)
+		}
+		// 格式段的英文版是整段模板，正文段取它自己的，任务快照里记的才是模型真正读过的那份
+		if template, ok := promptFormatEN[step]; ok {
+			if start, end, ok := promptSectionWith(template, "## Prompt body\n"); ok {
+				return strings.TrimSpace(template[start+len("## Prompt body\n") : end])
+			}
+		}
+	}
+	return PromptBody(step)
+}
+
+// PromptWithBodyLang 按语言拼装提示词：英文项目用英文正文，协议段与格式段保持唯一一份。
+// body 为空表示走内置正文；英文创作环节没有英文正文时直接报错，不做静默回落。
+// 格式段见 promptFormatEN；片场转写没有英文正文，继续用中文正文（它们只重排、不改写内容）。
+func PromptWithBodyLang(step string, variables any, body, lang string) (string, error) {
+	// 格式段整段走英文模板：正文、Schema 与校验口径一起换，不能只换正文。
+	if lang == LanguageEN {
+		if template, ok := promptFormatEN[step]; ok {
+			return buildPrompt(template, variables)
+		}
+	}
+	template, ok := promptTemplates[step]
+	if !ok {
+		return "", fmt.Errorf("不支持的短剧提示词步骤：%s", step)
+	}
+	if body == "" && lang == LanguageEN {
+		en, ok := promptBodyEN[step]
+		if !ok {
+			// 片场转写只重排内容、不规定口径，没有英文正文也照常走；
+			// 创作环节缺英文正文是配置错误，直接报错，不做静默回落。
+			if slices.Contains(creativeSteps, step) {
+				return "", fmt.Errorf("该环节还没有英文版提示词：%s", step)
+			}
+			return buildPrompt(template, variables)
+		}
+		body = en
+	}
+	if start, end, ok := promptSection(template); ok && body != "" {
+		template = template[:start] + "## 提示词正文\n\n" + body + "\n\n" + template[end:]
+	}
+	return buildPrompt(template, variables)
 }
 
 // SkillBlock 只注入写作方法，技能脚本不执行，正文最多一万六千字。

@@ -4,22 +4,44 @@ import { Check, Trash2 } from "lucide-react";
 import type { ScriptIntExt } from "@/api/drama/type";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { type ScriptLanguage } from "@/utils/drama/episode-label";
 import type { EditorScene } from "@/utils/drama/script-doc";
 import { FLIP_COLLISION } from "./popup-flip";
 
-/** 内外景选项；再点一次已选中的项清空 */
-const INT_EXT: { value: ScriptIntExt; label: string }[] = [
-  { value: "interior", label: "内" },
-  { value: "exterior", label: "外" },
-  { value: "interior_exterior", label: "内外" },
-];
-
-const INT_EXT_TEXT: Record<ScriptIntExt, string> = {
-  "": "",
-  interior: "内",
-  exterior: "外",
-  interior_exterior: "内外",
+/**
+ * 内外景选项；再点一次已选中的项清空。
+ * 存的是 `interior` / `exterior` / `interior_exterior`，显示字样跟着成片语言走：
+ * 英文项目用 INT. / EXT. / INT./EXT.，与英文剧本渲染出来的场次标题逐字一致，否则中英混排看得人发懵。
+ */
+const INT_EXT: Record<ScriptLanguage, { value: ScriptIntExt; label: string }[]> = {
+  zh: [
+    { value: "interior", label: "内" },
+    { value: "exterior", label: "外" },
+    { value: "interior_exterior", label: "内外" },
+  ],
+  en: [
+    { value: "interior", label: "INT." },
+    { value: "exterior", label: "EXT." },
+    { value: "interior_exterior", label: "INT./EXT." },
+  ],
 };
+
+const INT_EXT_TEXT: Record<ScriptLanguage, Record<ScriptIntExt, string>> = {
+  zh: { "": "", interior: "内", exterior: "外", interior_exterior: "内外" },
+  en: { "": "", interior: "INT.", exterior: "EXT.", interior_exterior: "INT./EXT." },
+};
+
+/** 时间选项；后端接受任意文本，这里给常用的几个，英文项目写英文词 */
+const TIMES: Record<ScriptLanguage, string[]> = {
+  zh: ["日", "夜", "清晨", "黄昏", "傍晚", "深夜"],
+  en: ["DAY", "NIGHT", "MORNING", "DUSK", "EVENING", "LATE NIGHT"],
+};
+
+/** 场次标题上的固定字样 */
+const WORDS = {
+  zh: { time: "时间", intExt: "内外景", location: "地点" },
+  en: { time: "Time", intExt: "INT./EXT.", location: "LOCATION" },
+} as const;
 
 /**
  * 只读的场次标题（剧本已锁定）：只显示有值的时间、内外景、地点和短标题，不出现下拉和占位词。
@@ -31,24 +53,23 @@ function ReadOnlyHeading({
   scene,
   label,
   locationName,
+  language,
 }: {
   scene: EditorScene;
   label: string;
   locationName: string | null;
+  language: ScriptLanguage;
 }) {
   return (
     <div data-scene-heading={scene.key} className={ROW}>
       <span className={NO}>{label}</span>
       {scene.timeLabel && <span>{scene.timeLabel}</span>}
-      {INT_EXT_TEXT[scene.intExt] && <span>{INT_EXT_TEXT[scene.intExt]}</span>}
+      {INT_EXT_TEXT[language][scene.intExt] && <span>{INT_EXT_TEXT[language][scene.intExt]}</span>}
       {locationName && <span>{locationName}</span>}
       {scene.title && <span className={TITLE}>{scene.title}</span>}
     </div>
   );
 }
-
-/** 时间选项；后端接受任意文本，这里给常用的几个 */
-const TIMES = ["日", "夜", "清晨", "黄昏", "傍晚", "深夜"];
 
 /**
  * 场次标题里的小菜单（时间、内外景）：和人物 / 地点选择同一套半透明弹层，不用浏览器原生下拉。
@@ -144,6 +165,7 @@ export function SceneHeading({
   unconfirmed,
   editable,
   canDelete,
+  language,
   onChange,
   onPickLocation,
   onDelete,
@@ -154,26 +176,38 @@ export function SceneHeading({
   unconfirmed: boolean;
   editable: boolean;
   canDelete: boolean;
+  /** 成片语言：场次标题里的内外景、时间与地点字样按它选 */
+  language: ScriptLanguage;
   onChange: (patch: Partial<EditorScene>) => void;
   onPickLocation: (anchor: HTMLElement) => void;
   onDelete: () => void;
 }) {
-  if (!editable) return <ReadOnlyHeading scene={scene} label={label} locationName={locationName} />;
+  if (!editable) {
+    return (
+      <ReadOnlyHeading
+        scene={scene}
+        label={label}
+        locationName={locationName}
+        language={language}
+      />
+    );
+  }
+  const words = WORDS[language];
   return (
     <div data-scene-heading={scene.key} className={ROW}>
       <span className={NO}>{label}</span>
       <HeadingMenu
-        label="时间"
+        label={words.time}
         value={scene.timeLabel}
         display={scene.timeLabel}
-        options={TIMES.map((t) => ({ value: t, label: t }))}
+        options={TIMES[language].map((t) => ({ value: t, label: t }))}
         onChange={(timeLabel) => onChange({ timeLabel })}
       />
       <HeadingMenu
-        label="内外景"
+        label={words.intExt}
         value={scene.intExt}
-        display={INT_EXT_TEXT[scene.intExt]}
-        options={INT_EXT}
+        display={INT_EXT_TEXT[language][scene.intExt]}
+        options={INT_EXT[language]}
         onChange={(v) => onChange({ intExt: v as ScriptIntExt })}
       />
       <button
@@ -181,7 +215,7 @@ export function SceneHeading({
         onClick={(e) => onPickLocation(e.currentTarget)}
         className={cn(PILL, !locationName && "text-muted-foreground font-normal")}
       >
-        {locationName ?? "地点"}
+        {locationName ?? words.location}
       </button>
       {unconfirmed && (
         <span className="bg-status-info size-1.5 self-center rounded-full" title="待确认" />

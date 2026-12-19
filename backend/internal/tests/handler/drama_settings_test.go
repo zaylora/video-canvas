@@ -57,10 +57,10 @@ func (r *settingsHTTPRepo) Units(_ context.Context, user, id uint64, from, to in
 	}
 	return out, nil
 }
-func (r *settingsHTTPRepo) Prompts(_ context.Context, user uint64, step string) ([]model.DramaPrompt, error) {
+func (r *settingsHTTPRepo) Prompts(_ context.Context, user uint64, step, language string) ([]model.DramaPrompt, error) {
 	out := []model.DramaPrompt{}
 	for _, p := range r.prompts {
-		if p.UserID == user && (step == "" || p.Step == step) {
+		if p.UserID == user && (step == "" || p.Step == step) && (language == "" || p.Language == language) {
 			out = append(out, p)
 		}
 	}

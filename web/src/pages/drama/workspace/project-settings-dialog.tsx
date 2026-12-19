@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { DRAMA_ERR, isDramaError } from "@/api/drama/errors";
@@ -17,6 +18,7 @@ import {
   type PromptLibrary,
 } from "@/components/drama/prompts/use-prompt-library";
 import { AgentModelPicker } from "@/components/drama/agent-model-picker";
+import { ChipPopover, LanguageList, languageName } from "@/components/drama/pickers";
 import { ModelMenu } from "@/components/drama/video-model-menu";
 import { DialogSession } from "@/components/dialog-session";
 import { Button } from "@/components/ui/button";
@@ -33,7 +35,7 @@ import { useModelSwitchStore } from "@/store/drama-model-switch";
 import { pickBoardModel } from "@/utils/drama/board-input";
 import { CUSTOM_STYLE_KEY } from "@/utils/drama/options";
 import { isCurrentPreset, PROMPT_STEPS, sameChoice } from "@/utils/drama/prompts";
-import { secondsLock, type StartPrompts } from "@/utils/drama/start-settings";
+import { secondsLock, reconcilePrompts, type StartPrompts } from "@/utils/drama/start-settings";
 
 import { useWorkspace } from "./context";
 
@@ -137,17 +139,36 @@ export function ProjectSettingsBody({
 }) {
   const { drama, patch } = useWorkspace();
   const imageRemote = useRemoteModels("image");
+  const { setLanguage: setLibraryLanguage } = library;
+  // 提示词目录与内置正文按成片语言分开：项目是英文就只能列英文的
+  useEffect(() => {
+    setLibraryLanguage(drama.language);
+  }, [setLibraryLanguage, drama.language]);
   const [value, setValue] = useState<StartPrompts>(() => settingsToPrompts(drama.promptSettings));
   const [imageModels, setImageModels] = useState<DramaImageModels>(() => drama.imageModels);
   const [textModel, setTextModel] = useState(drama.textModel);
+  const { t } = useTranslation("home");
+  const [language, setLanguage] = useState(drama.language);
   const [editor, setEditor] = useState<{ step: PromptStep; item: MyPrompt | null } | null>(null);
   const [saving, setSaving] = useState(false);
-  const changed = changedSteps(drama.promptSettings, value);
+  /**
+   * 要显示和提交的选择：没换语言时就是用户改的那份；
+   * 换了语言就把旧语言的预设 / 我的提示词换成本语言的默认项——它们在新语言下不成立，
+   * 原样提交后端只会回「这条提示词是另一种语言的」。
+   */
+  const picked = useMemo(
+    () =>
+      language === drama.language
+        ? value
+        : reconcilePrompts(value, library.mine, library.skills, library.presets),
+    [language, drama.language, value, library.mine, library.skills, library.presets],
+  );
+  const changed = changedSteps(drama.promptSettings, picked);
   const stale = PROMPT_STEPS.find(
     ({ key }) =>
       changed.includes(key) &&
-      value[key].source === "preset" &&
-      (library.presetStatus !== "ready" || !isCurrentPreset(value[key], library.presets[key])),
+      picked[key].source === "preset" &&
+      (library.presetStatus !== "ready" || !isCurrentPreset(picked[key], library.presets[key])),
   );
   const promptNotice =
     stale &&
@@ -157,20 +178,30 @@ export function ProjectSettingsBody({
         ? "内置提示词目录加载失败，请重试或保留已保存的提示词"
         : `${stale.name}的内置提示词已变更，请重新选择`);
   const changedModels = changedImageModels(drama.imageModels, imageModels);
+  // 已经写过剧本就不能再改语言：提示词、剧本方言、资源命名都已经按旧语言落过，改完只会中英夹生
+  const languageLocked = drama.episodes.some((ep) => ep.scriptStatus !== "empty");
+  const languageChanged = language !== drama.language;
   const boardChanged = imageModels.board !== drama.imageModels.board;
   const textChanged = textModel !== drama.textModel;
 
   const done = async () => {
     if (saving || stale) return;
-    if (changed.length === 0 && changedModels.length === 0 && !boardChanged && !textChanged) {
+    if (
+      changed.length === 0 &&
+      changedModels.length === 0 &&
+      !boardChanged &&
+      !textChanged &&
+      !languageChanged
+    ) {
       onClose();
       return;
     }
     setSaving(true);
     try {
       await patch({
+        ...(languageChanged ? { language } : {}),
         ...(changed.length > 0
-          ? { prompts: Object.fromEntries(changed.map((step) => [step, value[step]])) }
+          ? { prompts: Object.fromEntries(changed.map((step) => [step, picked[step]])) }
           : {}),
         ...(changedModels.length > 0 || boardChanged ? { imageModels } : {}),
         ...(textChanged ? { textModel } : {}),
@@ -218,6 +249,36 @@ export function ProjectSettingsBody({
       </DialogHeader>
       <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-2 py-4">
         <ProjectStyleSummary />
+        <Section label={t("dramaWorkspace.productionLanguage")}>
+          <div className="grid gap-2 px-3">
+            {languageLocked ? (
+              <div
+                className="text-muted-foreground text-[13px]"
+                title={t("dramaWorkspace.productionLanguageHint")}
+              >
+                {t("dramaWorkspace.productionLanguageLocked", { language: languageName(language) })}
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  <ChipPopover variant="field" label={languageName(language)} set width="w-[210px]">
+                    {(close) => (
+                      <LanguageList
+                        value={language}
+                        onPick={(key) => {
+                          setLanguage(key);
+                          // 目录跟着换语言：旧语言的预设与我的提示词不再列出来
+                          setLibraryLanguage(key);
+                          close();
+                        }}
+                      />
+                    )}
+                  </ChipPopover>
+                </div>
+              </>
+            )}
+          </div>
+        </Section>
         <div className="bg-chrome-hover/60 mx-3 rounded-xl px-3 py-2 text-[13px]">
           修改只影响之后发起的任务，还没生成的资产会换成新的图片模型
         </div>
@@ -263,7 +324,7 @@ export function ProjectSettingsBody({
         <Section label="提示词">
           <PromptRows
             kind={drama.sourceKind === "script" ? "script" : "novel"}
-            value={value}
+            value={picked}
             library={library}
             saved={drama.promptSettings}
             onChange={(step: PromptStep, choice: PromptChoice) =>
@@ -295,9 +356,10 @@ export function ProjectSettingsBody({
   );
 }
 
-/** 打开后才加载提示词库，关闭即释放 */
+/** 打开后才加载提示词库，关闭即释放；目录一开始就按项目的成片语言取，省一次清空重拉 */
 function ProjectSettingsContent({ onClose }: { onClose: () => void }) {
-  const library = usePromptLibrary();
+  const { drama } = useWorkspace();
+  const library = usePromptLibrary(drama.language);
   return <ProjectSettingsBody library={library} onClose={onClose} />;
 }
 

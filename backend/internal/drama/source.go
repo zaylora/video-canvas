@@ -12,6 +12,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	textunicode "golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 )
 
 // MaxSourceRunes 是提取后原文允许的最大 Unicode 字符数。
@@ -28,10 +31,11 @@ func ParseSource(filename string, data []byte) (string, error) {
 	var source string
 	switch strings.ToLower(filepath.Ext(filename)) {
 	case ".txt", ".md":
-		if !utf8.Valid(data) {
-			return "", fmt.Errorf("%w：文本必须使用 UTF-8 编码", ErrSourceInvalid)
+		text, err := decodeTextSource(data)
+		if err != nil {
+			return "", err
 		}
-		source = string(data)
+		source = text
 	case ".docx":
 		var err error
 		source, err = parseDocx(data)
@@ -56,6 +60,32 @@ func ParseSource(filename string, data []byte) (string, error) {
 		}
 	}
 	return source, nil
+}
+
+// decodeTextSource 处理 txt/md 的 BOM：UTF-8 去 BOM，UTF-16 按 BOM 指定的字节序解码，
+// 其余一律要求合法 UTF-8。只做无歧义的 BOM 判定，不猜 GBK/Big5——同形字节序列无法可靠区分。
+func decodeTextSource(data []byte) (string, error) {
+	switch {
+	case bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}):
+		data = data[3:]
+	case bytes.HasPrefix(data, []byte{0xFF, 0xFE}):
+		return decodeUTF16(data, textunicode.LittleEndian)
+	case bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
+		return decodeUTF16(data, textunicode.BigEndian)
+	}
+	if !utf8.Valid(data) {
+		return "", fmt.Errorf("%w：文本必须使用 UTF-8 编码", ErrSourceInvalid)
+	}
+	return string(data), nil
+}
+
+// decodeUTF16 用 BOM 指定的字节序解码，结果必须仍是合法 UTF-8。
+func decodeUTF16(data []byte, order textunicode.Endianness) (string, error) {
+	out, _, err := transform.Bytes(textunicode.UTF16(order, textunicode.ExpectBOM).NewDecoder(), data)
+	if err != nil || !utf8.Valid(out) {
+		return "", fmt.Errorf("%w：UTF-16 正文无法解码", ErrSourceInvalid)
+	}
+	return string(out), nil
 }
 
 // parseDocx 只流式读取 word/document.xml 的正文段落，不包含页眉、批注和文档属性。
