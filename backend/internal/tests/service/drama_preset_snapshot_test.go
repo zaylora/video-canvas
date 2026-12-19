@@ -57,7 +57,7 @@ func TestDramaPresetBoardSnapshotAndConflict(t *testing.T) {
 	if err := createWithModels(memory, svc, "", model.DramaImageModels{}); err != nil {
 		t.Fatal(err)
 	}
-	board := &store.rows[5]
+	board := &store.rows[6]
 	assertBoardPresetSnapshot(t, svc, memory, board.Body, false, false)
 	board.Body = "新版 {{画面}}"
 	board.Revision++

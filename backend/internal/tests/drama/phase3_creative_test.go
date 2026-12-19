@@ -14,7 +14,7 @@ import (
 var fieldName = regexp.MustCompile(`\b[a-z]+(?:_[a-z]+)+\b|` + "`")
 
 func TestCreativeBodiesNameNoFields(t *testing.T) {
-	for _, step := range []string{"plan", "scripts", "breakdown", "asset_prompts", "storyboard"} {
+	for _, step := range []string{"plan", "scripts", "breakdown", "asset_prompts", "scene_views", "storyboard"} {
 		t.Run(step, func(t *testing.T) {
 			body := drama.PromptBody(step)
 			if body == "" {

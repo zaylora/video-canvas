@@ -114,12 +114,13 @@ export const mapJob = (raw: BackendJobView): DramaJob => ({
 /** 没有提示词设置（老项目）时各环节都是内置 */
 const BUILTIN_SETTING = { source: "builtin", label: "内置" } as const;
 
-/** 六个环节的提示词设置：缺的环节补成内置 */
+/** 七个环节的提示词设置：缺的环节补成内置 */
 export const mapPromptSettings = (raw: Partial<PromptSettings> | undefined): PromptSettings => ({
   plan: raw?.plan ?? BUILTIN_SETTING,
   scripts: raw?.scripts ?? BUILTIN_SETTING,
   assets: raw?.assets ?? BUILTIN_SETTING,
   asset_prompts: raw?.asset_prompts ?? BUILTIN_SETTING,
+  scene_views: raw?.scene_views ?? BUILTIN_SETTING,
   video: raw?.video ?? BUILTIN_SETTING,
   board: raw?.board ?? BUILTIN_SETTING,
 });

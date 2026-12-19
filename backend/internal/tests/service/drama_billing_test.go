@@ -60,9 +60,10 @@ func TestDramaAssetPromptsRetryKeepsNewAssetList(t *testing.T) {
 	r := newDramaMemory()
 	r.project.Ratio = "9:16"
 	dramaAddEpisode(r, 1, "正文")
-	asset := drama.Asset{Type: "character", Name: "林川", Aliases: []string{}, Episodes: []int{1}, Description: "人物"}
+	r.project.PromptSettings = []byte(`{"asset_prompts":{"source":"mine","id":3,"bodies":{"asset_prompts":"父任务资产模板"}}}`)
+	asset := drama.Asset{Type: "scene", Name: "村口", Aliases: []string{}, Episodes: []int{1}, Description: "村口夜景"}
 	raw, _ := json.Marshal(drama.BreakdownOutput{Assets: []drama.Asset{asset}})
-	good, _ := json.Marshal(drama.AssetPromptsOutput{Prompts: []drama.AssetPrompt{{NodeID: "new", Prompt: "角色正向描述"}}})
+	good, _ := json.Marshal(drama.AssetPromptsOutput{Prompts: []drama.AssetPrompt{{NodeID: "new", Prompt: "场景正向描述"}}})
 	// 拆解：创作段、格式段；提示词：创作段、格式段两次非法；接续任务：创作段、格式段
 	e := &dramaTextStreamer{outputs: []string{"拆解稿", string(raw), "提示词稿", `{bad`, `{bad`, "提示词稿二", string(good)}}
 	c := &dramaPipelineCanvas{created: []service.DramaCanvasAsset{{NodeID: "new", Asset: asset}}}
@@ -74,6 +75,7 @@ func TestDramaAssetPromptsRetryKeepsNewAssetList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.project.PromptSettings = []byte(scenePreset(t))
 	if err = s.HandleDrama(ctx, 7, 1, uint64(j.ID)); err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +87,11 @@ func TestDramaAssetPromptsRetryKeepsNewAssetList(t *testing.T) {
 	if err = s.HandleDrama(ctx, 7, 1, r.jobs[1].ID); err != nil {
 		t.Fatal(err)
 	}
+	if len(e.prompts) != 7 || !strings.Contains(e.prompts[2], "父任务资产模板") || !strings.Contains(e.prompts[5], "父任务资产模板") || r.jobs[1].FrozenCredits != 10 {
+		t.Fatal("自动补写应继承拆解入队时的资产模板和估价")
+	}
 	last := e.prompts[len(e.prompts)-1]
-	if r.jobs[1].Status != "succeeded" || c.prompts["new"] != "角色正向描述" || !strings.Contains(last, `"node_id":"new"`) {
+	if r.jobs[1].Status != "succeeded" || c.prompts["new"] != "场景正向描述" || !strings.Contains(last, `"node_id":"new"`) {
 		t.Fatalf("job=%+v prompts=%v prompt=%s", r.jobs[1], c.prompts, last)
 	}
 	// 失败的提示词不扣费，成功的拆解与接续任务各扣一次。

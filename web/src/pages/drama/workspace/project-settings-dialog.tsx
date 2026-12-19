@@ -142,7 +142,15 @@ export function ProjectSettingsBody({
   const [textModel, setTextModel] = useState(drama.textModel);
   const [editor, setEditor] = useState<{ step: PromptStep; item: MyPrompt | null } | null>(null);
   const [saving, setSaving] = useState(false);
+  /** 个人场景模板编辑后 ID 不变。点完成时仍要重新取正文快照，切到其他来源则按当前选择保存。 */
+  const [editedSceneId, setEditedSceneId] = useState<string>();
   const changed = changedSteps(drama.promptSettings, value);
+  const refreshScene =
+    editedSceneId !== undefined &&
+    value.scene_views.source === "mine" &&
+    value.scene_views.id === editedSceneId &&
+    !changed.includes("scene_views");
+  if (refreshScene) changed.push("scene_views");
   const stale = PROMPT_STEPS.find(
     ({ key }) =>
       changed.includes(key) &&
@@ -202,6 +210,7 @@ export function ProjectSettingsBody({
           library={library}
           onClose={(saved) => {
             if (saved) {
+              if (saved.step === "scene_views") setEditedSceneId(saved.id);
               setValue((prev) => ({ ...prev, [saved.step]: { source: "mine", id: saved.id } }));
             }
             setEditor(null);
@@ -266,6 +275,7 @@ export function ProjectSettingsBody({
             value={value}
             library={library}
             saved={drama.promptSettings}
+            refreshScene={refreshScene}
             onChange={(step: PromptStep, choice: PromptChoice) =>
               setValue((prev) => ({ ...prev, [step]: choice }))
             }

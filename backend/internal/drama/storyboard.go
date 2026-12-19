@@ -14,7 +14,7 @@ const draftMaxChars = 20000
 // draftStep 是只输出纯文本创作稿的步骤：分镜、剧本、资产拆解、资产图提示词各有一段创作稿。
 func draftStep(step string) bool {
 	switch step {
-	case "storyboard", "scripts", "breakdown", "asset_prompts", "plan":
+	case "storyboard", "scripts", "breakdown", "asset_prompts", "scene_views", "plan":
 		return true
 	}
 	return false

@@ -58,6 +58,7 @@ const columnCount = 5;
 function PresetTable({
   rows,
   defaultId,
+  isScene,
   loading,
   onEdit,
   onAction,
@@ -65,6 +66,8 @@ function PresetTable({
 }: {
   rows: AdminPreset[];
   defaultId: string | undefined;
+  /** 场景组仅用于起草个人模板，其他组用于新项目的预选。 */
+  isScene: boolean;
   loading: boolean;
   onEdit: (edit: PresetEdit) => void;
   onAction: (row: AdminPreset, action: PresetAction) => void;
@@ -106,7 +109,11 @@ function PresetTable({
                 <TableCell className="h-14 min-w-32 px-3 py-3 whitespace-normal font-medium">
                   <div className="flex max-w-64 flex-wrap items-center gap-1.5">
                     <span className="min-w-0 wrap-anywhere">{row.name}</span>
-                    {isDefault && <Tag tone="info">{t("screens.default")}</Tag>}
+                    {isDefault && (
+                      <Tag tone="info">
+                        {t(isScene ? "screens.defaultDraft" : "screens.default")}
+                      </Tag>
+                    )}
                   </div>
                 </TableCell>
                 <TableCell className="text-muted-foreground min-w-32 max-w-72 px-3 py-3 text-xs wrap-anywhere whitespace-normal">
@@ -147,7 +154,7 @@ function PresetTable({
                       <RowMoreMenu label={t("screens.rowMore", { name: row.name })}>
                         {enabled && (
                           <DropdownMenuItem onClick={() => onAction(row, "default")}>
-                            {t("screens.makeDefault")}
+                            {t(isScene ? "screens.makeDefaultDraft" : "screens.makeDefault")}
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem
@@ -200,6 +207,7 @@ export default function DramaPresetsPage() {
 
   const loading = result?.request !== request;
   const group = result?.groups?.find((item) => item.step === step);
+  const isScene = step === "scene_views";
   const rows =
     !loading && group?.default_id
       ? group.items.filter((item) => !filter || item.status === filter)
@@ -219,18 +227,24 @@ export default function DramaPresetsPage() {
   const onAction = (row: AdminPreset, action: PresetAction) => {
     if (!group) return;
     const current = group.items.find((item) => item.id === group.default_id);
+    const actionLabel =
+      action === "default" && isScene
+        ? t("screens.makeDefaultDraft")
+        : t(`screens.${actionKeys[action]}`);
     void confirm({
       title: t("screens.actionTitle", {
-        action: t(`screens.${actionKeys[action]}`),
+        action: actionLabel,
         name: row.name,
       }),
       description:
         action === "default"
-          ? t("screens.defaultPromptHint", { from: current?.name ?? "—", to: row.name })
+          ? isScene
+            ? t("screens.defaultDraftHint", { name: row.name })
+            : t("screens.defaultPromptHint", { from: current?.name ?? "—", to: row.name })
           : action === "enable"
             ? t("screens.enablePromptHint")
             : t("screens.disablePromptHint"),
-      confirmLabel: t(`screens.${actionKeys[action]}`),
+      confirmLabel: actionLabel,
       destructive: action === "archive",
       onConfirm: async () => {
         try {
@@ -241,7 +255,7 @@ export default function DramaPresetsPage() {
             action === "default" ? group.revision : row.revision,
           );
           reload();
-          toast.success(t("screens.actionDone", { action: t(`screens.${actionKeys[action]}`) }));
+          toast.success(t("screens.actionDone", { action: actionLabel }));
         } catch (cause) {
           reload();
           throw cause;
@@ -307,6 +321,7 @@ export default function DramaPresetsPage() {
           <PresetTable
             rows={rows}
             defaultId={group?.default_id}
+            isScene={isScene}
             loading={loading}
             onEdit={setEdit}
             onAction={onAction}

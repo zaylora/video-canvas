@@ -74,6 +74,50 @@ test("后台保护默认项，并可复制原内置为停用模板", async () =>
   }
 });
 
+test("修改场景模板默认项仅影响个人模板起稿，不预选到新项目", async () => {
+  const groups: AdminPresetGroup[] = [
+    {
+      step: "scene_views",
+      revision: 1,
+      default_id: row.id,
+      items: [
+        { ...row, name: "五格全景基准" },
+        { ...row, id: "b", name: "单张全景基准" },
+      ],
+    },
+  ];
+  const read = spyOn(service, "get").mockResolvedValue({ items: groups } as never);
+  const confirm = spyOn(
+    await import("@/components/admin-ui/confirm-dialog"),
+    "confirm",
+  ).mockResolvedValue(false);
+  const mounted = await dom.mount(
+    <TooltipProvider>
+      <DramaPresetsPage />
+    </TooltipProvider>,
+  );
+  try {
+    await dom.click(
+      [...mounted.container.querySelectorAll("button")].find(
+        (button) => button.textContent === "场景模板",
+      ),
+    );
+    expect(mounted.container.querySelector("tbody tr")?.textContent).toContain("默认底稿");
+    await dom.click(mounted.container.querySelector('[aria-label="单张全景基准的更多操作"]'));
+    await dom.click(
+      [...dom.win.document.querySelectorAll('[role="menuitem"]')].find(
+        (node) => node.textContent === "设为默认底稿",
+      ),
+    );
+    expect(confirm.mock.calls[0]?.[0].description).toContain("新建个人场景模板");
+    expect(confirm.mock.calls[0]?.[0].description).toContain("项目默认跟随资产图提示词");
+  } finally {
+    await mounted.unmount();
+    confirm.mockRestore();
+    read.mockRestore();
+  }
+});
+
 test("分类切换重置状态筛选，停用模板的管理操作在行末菜单中", async () => {
   const groups: AdminPresetGroup[] = [
     {
