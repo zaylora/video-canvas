@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"video-canvas/internal/provider"
@@ -170,6 +171,51 @@ func TestDoubaoimageImageRefsAndRatioSize(t *testing.T) {
 	b = submit(map[string]any{"prompt": "p", "op": "i2i", "images": []uint64{1, 2}, "resolution": "2K", "aspect_ratio": "adaptive"})
 	if list, _ := b["image"].([]any); len(list) != 2 || list[1] != doubaoimageRefURL || b["size"] != "2K" {
 		t.Fatalf("多张参考图应是数组，非比例值保留档位：%v", b)
+	}
+}
+
+// 参考图的假 URL 相同，多图用 dataUrl 和倒序素材编号来检验每一张图的位置。
+// 文生图、单图仍走默认 URL 配置。
+func TestDoubaoimageSeedream55(t *testing.T) {
+	const model = "doubao-seedream-5-5-261028"
+	srv, up := doubaoimageServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"url":"https://cdn.example.com/result.png"}]}`))
+	})
+	env := newDoubaoimageEnv(t)
+	for _, tc := range []struct {
+		name, op, format string
+		images           []uint64
+		want             any
+	}{
+		{"文生图", "t2i", "", nil, nil},
+		{"单图参考", "i2i", "", []uint64{1}, doubaoimageRefURL},
+		{"多图参考", "i2i", "dataUrl", []uint64{2, 1}, []any{"data:image/png;base64,Yg==", "data:image/png;base64,YQ=="}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := map[string]any{"op": tc.op, "prompt": "窗边的白猫", "size": "2K"}
+			if len(tc.images) > 0 {
+				input["images"] = tc.images
+			}
+			snap := env.snapshot(srv.URL, "image", model)
+			if tc.format != "" {
+				snap.Channel.Settings = map[string]any{"as": tc.format}
+			}
+			sub, err := env.exec.Submit(context.Background(), snap, provider.SubmitInput{
+				Task: provider.TaskRef{ID: 2, UserID: 9}, Input: input,
+			})
+			if err != nil || sub.Immediate == nil || sub.Immediate.Status != provider.StatusSucceeded || len(sub.Immediate.Outputs) != 1 {
+				t.Fatalf("应同步返回一张图片：%+v %v", sub, err)
+			}
+			got := up.last()
+			body := got.Body
+			if got.Method != http.MethodPost || got.Path != "/api/v3/images/generations" || body["model"] != model ||
+				body["size"] != "2K" || body["prompt"] != input["prompt"] || body["response_format"] != "url" {
+				t.Fatalf("Seedream 5.5 提交请求不符：%s %s %v", got.Method, got.Path, body)
+			}
+			if image, ok := body["image"]; ok != (tc.want != nil) || !reflect.DeepEqual(image, tc.want) {
+				t.Fatalf("期望 image=%v，实际请求体为 %v", tc.want, body)
+			}
+		})
 	}
 }
 
