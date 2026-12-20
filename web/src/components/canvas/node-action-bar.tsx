@@ -222,7 +222,7 @@ export function NodeActionBar({
     <ChromePill
       role="toolbar"
       aria-label={`${label} 的功能区`}
-      className="nodrag nopan max-w-[calc(100vw-1.5rem)] gap-0.5"
+      className="nodrag nopan max-w-[calc(100vw-1.5rem)] gap-0.5 overflow-x-auto [scrollbar-width:none]"
     >
       {leading}
       {leading && (config.actions.length > 0 || hasTail) && <ChromeSeparator />}

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NodeToolbar, Position, useReactFlow, useStore } from "@xyflow/react";
-import { ChevronDown, LoaderCircle, Puzzle, Undo2, X } from "lucide-react";
+import { ChevronDown, LoaderCircle, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -21,43 +21,12 @@ import { canReplaceImage, isImageAsset, replaceImagePatch } from "@/utils/canvas
 import { isGroupNode } from "@/utils/canvas/group";
 import { uploadRunner } from "@/utils/canvas/upload-runner";
 import { ApiError } from "@/utils/requests/request";
+import { pluginKey } from "./actions";
 import { renderPluginImage } from "./image";
 import { buildPluginImageOutput } from "./output";
 import { FULL_CROP, readPluginResult, type Crop, type ImageTransform } from "./result";
 import { createPluginRuntime } from "./runtime";
 import { PluginSelection } from "./selection";
-
-export const pluginKey = (item: PluginContribution) =>
-  `${item.manifest.pluginId}/${item.digest}/${item.revision}`;
-
-export function PluginMenu({
-  entries,
-  onPick,
-}: {
-  entries: PluginContribution[];
-  onPick: (item: PluginContribution) => void;
-}) {
-  const { t } = useTranslation("canvas");
-  if (!entries.length) return null;
-  return (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger render={<ChromeButton aria-label={t("productPlugins.menu")} />}>
-        <Puzzle />
-        <span className="max-md:hidden">{t("productPlugins.menu")}</span>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent sideOffset={8}>
-        {entries.map((item) => {
-          const action = item.manifest.contributions[0];
-          return (
-            <DropdownMenuItem key={pluginKey(item)} onClick={() => onPick(item)}>
-              {action?.label}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
 
 function PluginControlButton({
   control,

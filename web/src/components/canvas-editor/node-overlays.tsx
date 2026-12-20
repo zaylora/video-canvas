@@ -1,5 +1,6 @@
 import { useProductPluginCatalog } from "@/product-plugins/catalog";
-import { PluginMenu, PluginToolbar, pluginKey } from "@/product-plugins/toolbar";
+import { pluginKey, pluginToolbarActions } from "@/product-plugins/actions";
+import { PluginToolbar } from "@/product-plugins/toolbar";
 import { useCallback, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { NodeToolbar, Position, useStore } from "@xyflow/react";
@@ -164,6 +165,14 @@ export function NodeOverlays({
     hasEpisodeUsage || importedRelations ? () => true : toolbarVisible,
     readOnly,
   );
+  const pluginButtons = pluginToolbarActions(availablePlugins, (entry) => {
+    leaveImageEditModes();
+    setActivePlugin(pluginKey(entry));
+  });
+  const toolbarConfig =
+    toolbarMode === "full"
+      ? { ...config, actions: [...config.actions, ...pluginButtons.actions] }
+      : EXTRA_ONLY_CONFIG;
   /** 点「扩图」：只进入扩图模式、摆出框和面板，不生成任何图片；没有能做扩图的模型就不进 */
   const startOutpaint = useCallback(() => {
     if (imageModels.status !== "ready") {
@@ -319,10 +328,10 @@ export function NodeOverlays({
             style={{ pointerEvents: fade.pointerEvents }}
           >
             <NodeActionBar
-              config={toolbarMode === "full" ? config : EXTRA_ONLY_CONFIG}
+              config={toolbarConfig}
               label={label}
               gate={gate}
-              onAction={onAction}
+              onAction={{ ...onAction, ...pluginButtons.handlers }}
               onTail={onTail}
               libraryDisabledReason={library?.disabledReason}
               onGridPick={startGridSplit}
@@ -333,48 +342,35 @@ export function NodeOverlays({
                 ) : null)
               }
               extra={
-                <>
-                  <PluginMenu
-                    entries={availablePlugins}
-                    onPick={(entry) => {
-                      leaveImageEditModes();
-                      setActivePlugin(pluginKey(entry));
-                    }}
-                  />
-                  {filing && filingImage ? (
-                    <>
-                      <ChromeTooltip label={filingStatus ? "查看人像备案" : "备案虚拟人像"}>
-                        <ChromeButton
-                          aria-label={
-                            filingStatus ? `查看人像备案，${filingStatus}` : "备案虚拟人像"
-                          }
-                          aria-haspopup="dialog"
-                          onClick={() =>
-                            filingStatus
-                              ? filing.show(filingImage)
-                              : filing.start({ ids: [filingImage] })
-                          }
-                        >
-                          <ScanFace />
-                          {filingStatus && (
-                            <span
-                              className={
-                                summary === "active" ? "text-status-success text-xs" : "text-xs"
-                              }
-                            >
-                              {filingStatus}
-                            </span>
-                          )}
-                        </ChromeButton>
-                      </ChromeTooltip>
-                      {importedRelations && (
-                        <ImportedRelationDetails relations={importedRelations} />
-                      )}
-                    </>
-                  ) : importedRelations ? (
-                    <ImportedRelationDetails relations={importedRelations} />
-                  ) : undefined}
-                </>
+                filing && filingImage ? (
+                  <>
+                    <ChromeTooltip label={filingStatus ? "查看人像备案" : "备案虚拟人像"}>
+                      <ChromeButton
+                        aria-label={filingStatus ? `查看人像备案，${filingStatus}` : "备案虚拟人像"}
+                        aria-haspopup="dialog"
+                        onClick={() =>
+                          filingStatus
+                            ? filing.show(filingImage)
+                            : filing.start({ ids: [filingImage] })
+                        }
+                      >
+                        <ScanFace />
+                        {filingStatus && (
+                          <span
+                            className={
+                              summary === "active" ? "text-status-success text-xs" : "text-xs"
+                            }
+                          >
+                            {filingStatus}
+                          </span>
+                        )}
+                      </ChromeButton>
+                    </ChromeTooltip>
+                    {importedRelations && <ImportedRelationDetails relations={importedRelations} />}
+                  </>
+                ) : importedRelations ? (
+                  <ImportedRelationDetails relations={importedRelations} />
+                ) : undefined
               }
             />
           </motion.div>

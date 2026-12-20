@@ -2,7 +2,6 @@
   "productPlugins": {
     "processing": "处理中…",
     "verifyFailed": "暂时无法确认插件状态，请重试",
-    "menu": "插件",
     "resize": "调整选框",
     "undo": "撤销上一步调整",
     "close": "关闭插件",
