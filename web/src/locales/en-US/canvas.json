@@ -1,5 +1,7 @@
 {
   "productPlugins": {
+    "processing": "Working…",
+    "verifyFailed": "Could not verify the plugin status. Try again.",
     "menu": "Plugins",
     "resize": "Resize selection",
     "undo": "Undo last adjustment",

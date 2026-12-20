@@ -21,10 +21,12 @@ zip -q image-tools-1.0.0.zip manifest.json dist/main.js ui/panel.json
 | 意图 | 字段 | 所需权限 |
 | --- | --- | --- |
 | `preview` | 图片意图 | `canvas.image.read` |
-| `create-node` | 图片意图，可选 `label` | `canvas.image.read`、`canvas.asset.create`、`canvas.node.create`、`canvas.history.commit` |
+| `create-node` | 图片意图，可选 `label` 和布尔值 `linkFromSource`，默认连接源图与结果 | `canvas.image.read`、`canvas.asset.create`、`canvas.node.create`、`canvas.history.commit` |
 | `replace-node` | 图片意图，可选 `label` | `canvas.image.read`、`canvas.asset.create`、`canvas.node.replace`、`canvas.history.commit` |
 | `update-node` | `label` | `canvas.image.read`、`canvas.node.update`、`canvas.history.commit` |
 
-例如，插件可以在选择比例时返回 `preview`，在按下保存时返回同样的图片参数和 `type: "create-node"`。宿主渲染并上传结果，再写入画布历史。当前 SDK 的图片处理原语是裁切、旋转和翻转，宿主限制结果长边为 4096 像素。
+插件可在选择比例时返回 `preview`，按下保存时返回同样的图片参数和 `type: "create-node"`。宿主执行动作时显示「处理中」，接受新建意图后先添加结果节点和连线，再在结果节点里显示上传进度。导出和上传成功后，宿主将图片回填到该节点。失败时可在同一节点重试，删除结果会取消处理。节点和连线一起进入画布历史。需要独立结果时，插件可返回 `linkFromSource: false`。连线只能由宿主从当前源节点指向新建节点。
+
+当前 SDK 的图片处理原语是裁切、旋转和翻转，宿主限制结果长边为 4096 像素。
 
 已批准的包存于实例数据库。同一个插件的同一个版本号对应唯一内容。修改后提升版本号再打包。`hostRange` 支持由空格连接的一个到四个比较条件，例如 `>=0.8.5 <1.0.0`。未注入发行版本号的 `dev` 构建校验比较条件的语法和 SDK 版本。

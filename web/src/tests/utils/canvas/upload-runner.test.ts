@@ -179,6 +179,54 @@ describe("上传流程：取消", () => {
 });
 
 describe("上传流程：占位", () => {
+  test("从节点开始准备时就显示进度，读取失败后在原节点重试", async () => {
+    const { upload, calls } = controlled();
+    const runner = createUploadRunner(upload);
+    const { log, update } = patches();
+    const original = file();
+    let attempts = 0;
+    const prepare = runner.prepare(
+      "result",
+      async () => {
+        if (++attempts === 1) throw new Error("读取原图失败");
+        return original;
+      },
+      update,
+    );
+    expect(runner.isActive("result")).toBe(true);
+    expect(log.at(-1)?.patch).toMatchObject({ status: "running", uploadProgress: 0 });
+    expect(await prepare).toBe("failed");
+    expect(log.at(-1)?.patch).toMatchObject({ status: "error", error: "读取原图失败" });
+    expect(runner.canRetry("result")).toBe(true);
+    const retry = runner.retry("result", update);
+    await Promise.resolve();
+    expect(calls[0]?.file).toBe(original);
+    calls[0].ok(asset());
+    expect(await retry).toBe("done");
+    expect(log.at(-1)?.patch).toMatchObject({ status: "done", src: "/assets/7.png", assetId: "7" });
+  });
+
+  test("删除准备中的结果会取消读图，迟到的文件不会上传", async () => {
+    const { upload, calls } = controlled();
+    const runner = createUploadRunner(upload);
+    const { log, update } = patches();
+    let preparationSignal: AbortSignal | undefined;
+    const pending = runner.prepare(
+      "result",
+      async (signal) => {
+        preparationSignal = signal;
+        await Promise.resolve();
+        return file();
+      },
+      update,
+    );
+    runner.cancel("result");
+    expect(preparationSignal?.aborted).toBe(true);
+    expect(await pending).toBe("aborted");
+    expect(calls).toHaveLength(0);
+    expect(log).toHaveLength(1);
+  });
+
   test("hold 之后节点算有上传在跑，cancel 能清掉占位", () => {
     const runner = createUploadRunner(controlled().upload);
     runner.hold("n1");

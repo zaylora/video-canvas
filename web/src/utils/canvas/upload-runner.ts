@@ -11,7 +11,8 @@ export type UploadOutcome = "done" | "failed" | "aborted";
 
 /** 把改动写回某个节点；节点已经被删了就什么也不做 */
 export type PatchNode = (id: string, patch: Partial<CanvasNodeData>) => void;
-type PrepareUpload = () => Promise<File>;
+/** 读图或导出结果，收到节点上传会话的取消信号。 */
+type PrepareUpload = (signal: AbortSignal) => Promise<File>;
 
 /** 上传失败时节点上写的话：调用时按当前界面语言翻译 */
 const failedText = () => i18n.t("canvas:uploadRunner.failed");
@@ -69,9 +70,10 @@ export function createUploadRunner(
   ): Promise<UploadOutcome> => {
     const controller = new AbortController();
     running.set(id, controller);
+    files.set(id, makeFile);
     patch(id, { status: "running", uploadProgress: 0, error: null });
     try {
-      const file = await makeFile();
+      const file = await makeFile(controller.signal);
       if (running.get(id) !== controller) return "aborted";
       return start(id, file, patch);
     } catch (error) {
@@ -95,6 +97,8 @@ export function createUploadRunner(
      * @returns 收场方式；取消时不会碰节点
      */
     start,
+    /** 准备文件期间显示上传状态，失败时保留准备函数供重试。 */
+    prepare,
     /**
      * 重试失败的上传：用留着的文件在同一个节点上重新开始。文件已经没了或正在传时不动，按失败返回。
      * @param id 节点 id

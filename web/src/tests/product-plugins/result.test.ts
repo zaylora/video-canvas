@@ -27,8 +27,18 @@ describe("plugin result", () => {
       [{ type: "preview", crop: { ...crop, x: 0.5 }, rotation: 0 }, permissions],
       [{ type: "replace-node", crop, rotation: 0 }, permissions],
       [{ type: "create-node", crop, rotation: 0, assetId: "other-user" }, permissions],
+      [{ type: "create-node", crop, rotation: 0, linkFromSource: "other-node" }, permissions],
     ] as const) {
       expect(() => readPluginResult(result, grants)).toThrow();
     }
+  });
+
+  test("accepts a boolean source link choice on new nodes", () => {
+    expect(
+      readPluginResult(
+        { type: "create-node", crop, rotation: 0, linkFromSource: false },
+        permissions,
+      ),
+    ).toMatchObject({ type: "create-node", linkFromSource: false });
   });
 });

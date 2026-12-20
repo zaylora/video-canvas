@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NodeToolbar, Position, useReactFlow, useStore } from "@xyflow/react";
-import { ChevronDown, Puzzle, Undo2, X } from "lucide-react";
+import { ChevronDown, LoaderCircle, Puzzle, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -19,11 +19,10 @@ import { useImageSize } from "@/hooks/use-image-size";
 import type { CanvasEdge, CanvasNodeData, FlowNode } from "@/types";
 import { canReplaceImage, isImageAsset, replaceImagePatch } from "@/utils/canvas/fill-upload";
 import { isGroupNode } from "@/utils/canvas/group";
-import { nodeFrameSize } from "@/utils/canvas/node-frame";
-import { newNodeLabel } from "@/utils/canvas/node-label";
-import { placeBeside } from "@/utils/canvas/place-beside";
+import { uploadRunner } from "@/utils/canvas/upload-runner";
 import { ApiError } from "@/utils/requests/request";
 import { renderPluginImage } from "./image";
+import { buildPluginImageOutput } from "./output";
 import { FULL_CROP, readPluginResult, type Crop, type ImageTransform } from "./result";
 import { createPluginRuntime } from "./runtime";
 import { PluginSelection } from "./selection";
@@ -63,12 +62,16 @@ export function PluginMenu({
 function PluginControlButton({
   control,
   disabled,
+  running,
   invoke,
 }: {
   control: PluginControl;
   disabled: boolean;
+  running: boolean;
   invoke: (event: string, value?: string) => void;
 }) {
+  const { t } = useTranslation("canvas");
+  const label = running ? t("productPlugins.processing") : control.label;
   if (control.type === "button") {
     return (
       <ChromeButton
@@ -77,15 +80,20 @@ function PluginControlButton({
         disabled={disabled}
         onClick={() => invoke(control.event)}
       >
-        {control.label}
+        {running && <LoaderCircle className="animate-spin" aria-hidden />}
+        <span role={running ? "status" : undefined}>{label}</span>
       </ChromeButton>
     );
   }
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger disabled={disabled} render={<ChromeButton className="text-xs" />}>
-        {control.label}
-        <ChevronDown className="size-3 opacity-60" />
+        <span role={running ? "status" : undefined}>{label}</span>
+        {running ? (
+          <LoaderCircle className="animate-spin" aria-hidden />
+        ) : (
+          <ChevronDown className="size-3 opacity-60" />
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent sideOffset={8}>
         {control.options.map((option) => (
@@ -117,9 +125,10 @@ export function PluginToolbar({
   const [bundle, setBundle] = useState<PluginBundle | null>(null);
   const runtime = useRef<ReturnType<typeof createPluginRuntime> | null>(null);
   const session = useRef<AbortController | null>(null);
-  const [revision] = useState(editor.getVersion);
   const [source] = useState(() => ({ src: data.src, assetId: data.assetId }));
-  const [busy, setBusy] = useState(false);
+  const [activeEvent, setActiveEvent] = useState<string | null>(null);
+  const invoking = useRef(false);
+  const busy = activeEvent !== null;
   const [draft, setDraft] = useState<ImageTransform>({ crop: FULL_CROP, rotation: 0 });
   const [undo, setUndo] = useState<ImageTransform[]>([]);
   const closeRef = useRef(close);
@@ -170,7 +179,6 @@ export function PluginToolbar({
     const node = flow.getNode(id);
     if (
       editor.readOnly ||
-      editor.getVersion() !== revision ||
       !node ||
       isGroupNode(node) ||
       !node.selected ||
@@ -183,7 +191,9 @@ export function PluginToolbar({
   };
   const verify = async (signal: AbortSignal) => {
     liveSource(signal);
-    const active = await listPluginContributions();
+    const active = await listPluginContributions().catch(() => {
+      throw new Error(t("productPlugins.verifyFailed"));
+    });
     if (!active.some((item) => pluginKey(item) === pluginKey(entry)))
       throw new Error(t("productPlugins.sourceChanged"));
     return liveSource(signal);
@@ -191,8 +201,9 @@ export function PluginToolbar({
 
   const invoke = async (event: string, value?: string) => {
     const signal = session.current?.signal;
-    if (!signal || !runtime.current || !natural || busy) return;
-    setBusy(true);
+    if (!signal || !runtime.current || !natural || invoking.current) return;
+    invoking.current = true;
+    setActiveEvent(event);
     try {
       const result = readPluginResult(
         await runtime.current.invoke({
@@ -214,57 +225,47 @@ export function PluginToolbar({
       if (result.type === "update-node") {
         editor.history.record();
         flow.updateNodeData(before.id, { label: result.label });
+      } else if (result.type === "create-node") {
+        const { node, edge } = buildPluginImageOutput({
+          source: before,
+          nodes: flow.getNodes(),
+          intent: result,
+          image: { width: natural.w, height: natural.h },
+        });
+        editor.history.record();
+        flow.setNodes((nodes) => [...nodes, node]);
+        if (edge) flow.setEdges((edges) => [...edges, edge]);
+        void uploadRunner.prepare(
+          node.id,
+          (uploadSignal) => renderPluginImage(source.src, result, uploadSignal),
+          (nodeId, patch) => flow.updateNodeData(nodeId, patch),
+        );
       } else {
         const output = await renderPluginImage(source.src, result, signal);
         await verify(signal);
-        const asset = await uploadAsset(output.file, { signal });
+        const asset = await uploadAsset(output, { signal });
         if (!isImageAsset(asset)) throw new Error("Unexpected uploaded asset type");
         const node = await verify(signal);
         editor.history.record();
-        if (result.type === "replace-node") {
-          flow.updateNodeData(id, {
-            ...replaceImagePatch(node.data, asset),
-            ...(result.label ? { label: result.label } : {}),
-          });
-        } else {
-          flow.setNodes((nodes) => {
-            const size = nodeFrameSize(output.aspect);
-            return [
-              ...nodes,
-              {
-                id: crypto.randomUUID(),
-                type: "canvas",
-                position: placeBeside({ source: node, nodes, size }),
-                ...size,
-                data: {
-                  kind: "image",
-                  mediaType: "image",
-                  status: "done",
-                  uploaded: true,
-                  mediaAspect: output.aspect,
-                  assetId: asset.id,
-                  src: asset.url,
-                  fileName: output.file.name,
-                  label: newNodeLabel(
-                    result.label ?? node.data.label,
-                    nodes.map((item) => item.data.label),
-                  ),
-                },
-              },
-            ];
-          });
-        }
+        flow.updateNodeData(id, {
+          ...replaceImagePatch(node.data, asset),
+          ...(result.label ? { label: result.label } : {}),
+        });
       }
       closeRef.current();
     } catch (error) {
       if (signal.aborted) return;
       if (!(error instanceof ApiError)) {
-        const changed =
-          error instanceof Error && error.message === t("productPlugins.sourceChanged");
-        toast.error(t(changed ? "productPlugins.sourceChanged" : "productPlugins.failed"));
+        const knownMessages = [t("productPlugins.sourceChanged"), t("productPlugins.verifyFailed")];
+        toast.error(
+          error instanceof Error && knownMessages.includes(error.message)
+            ? error.message
+            : t("productPlugins.failed"),
+        );
       }
     } finally {
-      if (!signal.aborted) setBusy(false);
+      invoking.current = false;
+      if (!signal.aborted) setActiveEvent(null);
     }
   };
 
@@ -299,6 +300,7 @@ export function PluginToolbar({
               key={control.event}
               control={control}
               disabled={busy || !natural}
+              running={activeEvent === control.event}
               invoke={(event, value) => void invoke(event, value)}
             />
           ))}

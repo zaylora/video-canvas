@@ -1,9 +1,16 @@
 export type Crop = { x: number; y: number; width: number; height: number };
 export const FULL_CROP: Crop = { x: 0, y: 0, width: 1, height: 1 };
 export type ImageTransform = { crop: Crop; rotation: number; flipX?: boolean; flipY?: boolean };
+/** 新图默认从当前源节点连线，插件可以省略这条线。 */
+export type CreatePluginImage = ImageTransform & {
+  type: "create-node";
+  label?: string;
+  linkFromSource?: boolean;
+};
 export type PluginResult =
   | (ImageTransform & { type: "preview" })
-  | (ImageTransform & { type: "create-node" | "replace-node"; label?: string })
+  | CreatePluginImage
+  | (ImageTransform & { type: "replace-node"; label?: string })
   | { type: "update-node"; label: string };
 
 const permissionsByType: Record<PluginResult["type"], string[]> = {
@@ -63,7 +70,7 @@ export function readPluginResult(
 ): PluginResult | null {
   if (value === null || value === undefined) return null;
   const result = record(value);
-  const { type, label, rotation, flipX, flipY } = result;
+  const { type, label, rotation, flipX, flipY, linkFromSource } = result;
   if (
     type !== "preview" &&
     type !== "create-node" &&
@@ -90,15 +97,18 @@ export function readPluginResult(
     "flipX",
     "flipY",
     ...(type === "preview" ? [] : ["label"]),
+    ...(type === "create-node" ? ["linkFromSource"] : []),
   ]);
   if (
     typeof rotation !== "number" ||
     ![0, 90, 180, 270].includes(rotation) ||
     (flipX !== undefined && typeof flipX !== "boolean") ||
-    (flipY !== undefined && typeof flipY !== "boolean")
+    (flipY !== undefined && typeof flipY !== "boolean") ||
+    (linkFromSource !== undefined && typeof linkFromSource !== "boolean")
   ) {
     throw new Error("Invalid image transform");
   }
   const transform = { crop: readCrop(result.crop), rotation, flipX, flipY };
+  if (type === "create-node") return { type, ...transform, label, linkFromSource };
   return type === "preview" ? { type, ...transform } : { type, ...transform, label };
 }
