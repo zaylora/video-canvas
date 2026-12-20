@@ -54,12 +54,11 @@ type Contribution struct {
 
 // Panel 声明动作界面中的宿主控件。
 type Panel struct {
-	ID        string         `json:"id"`
-	ActionID  string         `json:"actionId"`
-	Layout    string         `json:"layout,omitempty"`
-	Lighting  *LightingPanel `json:"lighting,omitempty"`
-	Selection bool           `json:"selection,omitempty"`
-	Controls  []Control      `json:"controls"`
+	ID        string    `json:"id"`
+	ActionID  string    `json:"actionId"`
+	Layout    string    `json:"layout,omitempty"`
+	Selection bool      `json:"selection,omitempty"`
+	Controls  []Control `json:"controls"`
 }
 
 // Control 定义面板里的按钮或选择器。
@@ -265,13 +264,16 @@ func validatePermissions(permissions []string) error {
 }
 
 func validatePanel(p Panel, m Manifest) error {
-	if p.Layout != "" && p.Layout != "toolbar" && p.Layout != "dialog" {
+	if p.Layout != "" && p.Layout != "toolbar" && p.Layout != "dialog" && p.Layout != "custom" {
 		return errors.New("插件面板布局不受支持")
 	}
-	if p.Lighting != nil && (p.Layout != "dialog" || p.Selection || !validLightingPanel(*p.Lighting)) {
-		return errors.New("灯光面板配置无效")
-	}
 	c := m.Contributions[0]
+	if p.Layout == "custom" {
+		if p.ID != c.Panel || p.ActionID != c.ActionID || p.Selection || len(p.Controls) != 0 {
+			return errors.New("自定义面板由插件渲染，不可同时声明宿主控件")
+		}
+		return nil
+	}
 	if p.ID != c.Panel || p.ActionID != c.ActionID || len(p.Controls) == 0 || len(p.Controls) > 10 {
 		return errors.New("面板必须绑定清单动作，并声明 1 至 10 个控件")
 	}

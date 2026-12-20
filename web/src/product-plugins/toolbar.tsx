@@ -4,7 +4,7 @@ import { ChevronDown, LoaderCircle, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-import { uploadAsset } from "@/api/asset";
+import { readAssetBlob, uploadAsset } from "@/api/asset";
 import { getPluginBundle, listPluginContributions } from "@/api/product-plugins";
 import type { PluginBundle, PluginContribution, PluginControl } from "@/api/product-plugins/type";
 import {
@@ -30,11 +30,11 @@ import { isGroupNode } from "@/utils/canvas/group";
 import { uploadRunner } from "@/utils/canvas/upload-runner";
 import { ApiError } from "@/utils/requests/request";
 import { pluginIcon, pluginKey } from "./actions";
+import { CustomPluginDialog } from "./custom-dialog";
+import { prepareCustomImage, readCustomImageResult } from "./custom-result";
 import { PluginDialogPreview, PluginEditorDialog } from "./dialog";
 import { renderPluginImage } from "./image";
-import type { ImageLight } from "./lighting";
-import { LightingControls, LightingStage } from "./lighting-editor";
-import { buildPluginImageOutput } from "./output";
+import { buildPluginImageFileOutput, buildPluginImageOutput } from "./output";
 import { FULL_CROP, readPluginResult, type Crop, type ImageTransform } from "./result";
 import { createPluginRuntime } from "./runtime";
 import { PluginSelection } from "./selection";
@@ -139,7 +139,8 @@ export function PluginToolbar({
   const zoom = useStore((state) => state.transform[2]);
   const [bundle, setBundle] = useState<PluginBundle | null>(null);
   const [dialogOpen, setDialogOpen] = useState(true);
-  const dialogMode = bundle?.panel.layout === "dialog";
+  const customMode = bundle?.panel.layout === "custom";
+  const dialogMode = bundle?.panel.layout === "dialog" || customMode;
   const runtime = useRef<ReturnType<typeof createPluginRuntime> | null>(null);
   const session = useRef<AbortController | null>(null);
   const [source] = useState(() => ({ src: data.src, assetId: data.assetId }));
@@ -147,7 +148,6 @@ export function PluginToolbar({
   const invoking = useRef(false);
   const busy = activeEvent !== null;
   const [draft, setDraft] = useState<ImageTransform>({ crop: FULL_CROP, rotation: 0 });
-  const [selectedLight, setSelectedLight] = useState(0);
   const [undo, setUndo] = useState<ImageTransform[]>([]);
   const closeRef = useRef(close);
   useLayoutEffect(() => {
@@ -163,17 +163,12 @@ export function PluginToolbar({
         const loaded = await getPluginBundle(pluginId, version);
         controller.signal.throwIfAborted();
         if (loaded.digest !== entry.digest) throw new Error("Plugin version changed");
-        const worker = createPluginRuntime(loaded);
-        runtime.current = worker;
-        await worker.invoke();
-        controller.signal.throwIfAborted();
-        if (loaded.panel.lighting) {
-          setDraft({
-            crop: FULL_CROP,
-            rotation: 0,
-            lighting: loaded.panel.lighting.presets[0].lights,
-          });
+        if (loaded.panel.layout !== "custom") {
+          const worker = createPluginRuntime(loaded);
+          runtime.current = worker;
+          await worker.invoke();
         }
+        controller.signal.throwIfAborted();
         setBundle(loaded);
       } catch {
         if (!controller.signal.aborted) {
@@ -232,6 +227,64 @@ export function PluginToolbar({
     if (!active.some((item) => pluginKey(item) === pluginKey(entry)))
       throw new Error(t("productPlugins.sourceChanged"));
     return liveSource(signal);
+  };
+
+  /** 插件 UI 只能读取本次选中的素材。 */
+  const loadCustomSource = async (signal: AbortSignal) => {
+    await verify(signal);
+    const blob = await readAssetBlob(source.assetId, signal);
+    await verify(signal);
+    return blob;
+  };
+
+  /** 自定义 UI 交给宿主的是已编码的图片与操作意图。 */
+  const commitCustomResult = async (value: unknown) => {
+    const signal = session.current?.signal;
+    if (!signal || signal.aborted || invoking.current) throw new Error(t("productPlugins.failed"));
+    invoking.current = true;
+    try {
+      const result = readCustomImageResult(value, permissions);
+      const before = await verify(signal);
+      if (result.type === "update-node") {
+        editor.history.record();
+        flow.updateNodeData(before.id, { label: result.label });
+      } else {
+        const { file, aspect } = await prepareCustomImage(result.image, signal);
+        const node = await verify(signal);
+        if (result.type === "create-node") {
+          const plan = buildPluginImageFileOutput({
+            source: node,
+            nodes: flow.getNodes(),
+            aspect,
+            fileName: file.name,
+            intent: result,
+          });
+          editor.history.record();
+          flow.setNodes((nodes) => [...nodes, plan.node]);
+          const edge = plan.edge;
+          if (edge) flow.setEdges((edges) => [...edges, edge]);
+          void uploadRunner.prepare(
+            plan.node.id,
+            async () => file,
+            (nodeId, patch) => flow.updateNodeData(nodeId, patch),
+          );
+        } else {
+          const asset = await uploadAsset(file, { signal });
+          if (!isImageAsset(asset)) throw new Error(t("productPlugins.failed"));
+          const current = await verify(signal);
+          editor.history.record();
+          flow.updateNodeData(current.id, {
+            ...replaceImagePatch(current.data, asset),
+            ...(result.label ? { label: result.label } : {}),
+          });
+        }
+      }
+      closeEditor();
+    } catch {
+      throw new Error(t("productPlugins.failed"));
+    } finally {
+      invoking.current = false;
+    }
   };
 
   const invoke = async (event: string, value?: string) => {
@@ -326,10 +379,19 @@ export function PluginToolbar({
     setDraft(undo[undo.length - 1]);
     setUndo(undo.slice(0, -1));
   };
-  const lighting = bundle?.panel.lighting;
-  const lights = draft.lighting ?? [];
-  const changeLights = (next: ImageLight[]) =>
-    setDraft((current) => ({ ...current, lighting: next }));
+
+  if (customMode && bundle) {
+    return (
+      <CustomPluginDialog
+        bundle={bundle}
+        open={dialogOpen}
+        loadSource={loadCustomSource}
+        onCommit={commitCustomResult}
+        onClose={closeEditor}
+        onClosed={close}
+      />
+    );
+  }
 
   if (dialogMode) {
     return (
@@ -339,23 +401,7 @@ export function PluginToolbar({
         onClose={closeEditor}
         onClosed={close}
         preview={
-          lighting ? (
-            <LightingStage
-              src={source.src}
-              lights={lights}
-              selected={selectedLight}
-              disabled={busy}
-              onSelect={setSelectedLight}
-              onMove={(index, x, y) =>
-                setDraft((current) => ({
-                  ...current,
-                  lighting: current.lighting?.map((light, i) =>
-                    i === index ? { ...light, x, y } : light,
-                  ),
-                }))
-              }
-            />
-          ) : natural ? (
+          natural ? (
             <PluginDialogPreview
               src={source.src}
               natural={natural}
@@ -371,16 +417,6 @@ export function PluginToolbar({
         }
         controls={
           <>
-            {lighting && (
-              <LightingControls
-                config={lighting}
-                lights={lights}
-                selected={selectedLight}
-                disabled={busy}
-                onSelect={setSelectedLight}
-                onChange={changeLights}
-              />
-            )}
             {tools.map(renderControl)}
             {bundle?.panel.selection && (
               <ChromeButton
@@ -396,7 +432,6 @@ export function PluginToolbar({
           </>
         }
         footer={primaryControls.map(renderControl)}
-        wideControls={!!lighting}
       />
     );
   }

@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { ChromeButton } from "@/components/canvas/chrome/chrome";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { canvasDialogGuards } from "@/utils/canvas/dialog-guards";
-import { cn } from "@/lib/utils";
 import { PluginCropLayer } from "./selection";
 import type { Crop, ImageTransform } from "./result";
 
@@ -24,22 +23,15 @@ export function PluginDialogBody({
   controls,
   footer,
   close,
-  wideControls = false,
 }: {
   title: string;
   preview: ReactNode;
   controls: ReactNode;
   footer: ReactNode;
   close?: ReactNode;
-  wideControls?: boolean;
 }) {
   return (
-    <div
-      className={cn(
-        "grid min-h-0 flex-1 gap-3 max-md:grid-rows-[minmax(0,1fr)_minmax(0,1fr)]",
-        wideControls ? "md:grid-cols-[minmax(0,1fr)_24rem]" : "md:grid-cols-[minmax(0,1fr)_20rem]",
-      )}
-    >
+    <div className="grid min-h-0 flex-1 gap-3 max-md:grid-rows-[minmax(0,1fr)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_20rem]">
       <section className="bg-background/75 relative min-h-0 min-w-0 overflow-hidden rounded-xl p-5">
         {preview}
       </section>
@@ -115,7 +107,6 @@ export function PluginEditorDialog({
   open,
   onClose,
   onClosed,
-  wideControls = false,
 }: {
   title: string;
   preview: ReactNode;
@@ -124,7 +115,6 @@ export function PluginEditorDialog({
   open: boolean;
   onClose: () => void;
   onClosed: () => void;
-  wideControls?: boolean;
 }) {
   const { t } = useTranslation("canvas");
   return (
@@ -149,7 +139,6 @@ export function PluginEditorDialog({
           preview={preview}
           controls={controls}
           footer={footer}
-          wideControls={wideControls}
           close={
             <ChromeButton
               aria-label={t("productPlugins.close")}

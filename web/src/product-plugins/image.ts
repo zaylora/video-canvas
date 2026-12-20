@@ -1,5 +1,4 @@
 import { loadSourceImage } from "@/utils/canvas/outpaint-compose";
-import { paintLighting } from "./lighting";
 import type { ImageTransform } from "./result";
 
 /** 使用同一套取整和旋转规则计算占位节点与导出图片的尺寸。 */
@@ -50,7 +49,6 @@ export async function renderPluginImage(src: string, intent: ImageTransform, sig
       width,
       height,
     );
-    if (intent.lighting) paintLighting(ctx, canvas.width, canvas.height, intent.lighting);
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(
         (value) => (value ? resolve(value) : reject(new Error("Image encoding failed"))),

@@ -153,6 +153,17 @@ export const uploadAsset = async (file: File, options: UploadOptions = {}): Prom
 export const getAsset = async (id: string | number): Promise<AssetDto> =>
   mapAsset(await service.get<BackendAssetDto>(`/assets/${id}`, undefined, { silent: true }));
 
+/** 通过素材授权接口读取原文件，供隔离的插件界面使用。
+ * @param id 当前节点的素材 ID
+ * @param signal 会话取消信号
+ * @returns 图片文件内容
+ */
+export const readAssetBlob = (id: string, signal: AbortSignal) =>
+  service.get<Blob>(`/assets/${encodeURIComponent(id)}/download`, undefined, {
+    responseType: "blob",
+    signal,
+  });
+
 /**
  * 把后端资产引用查询响应映射成前端的快照结构。
  * @param raw 后端资产引用查询响应；旧版本可能为空或缺少确认令牌

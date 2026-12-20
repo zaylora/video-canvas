@@ -1,9 +1,11 @@
 import type { PluginBundle } from "@/api/product-plugins/type";
-import type { ImageTransform } from "./result";
+import type { Crop } from "./result";
+import { trialCustomPlugin } from "./custom-runtime";
 
-export type PluginEvent = ImageTransform & {
+export type PluginEvent = {
   event: string;
   value?: string;
+  crop: Crop;
   image: { width: number; height: number };
 };
 
@@ -144,6 +146,7 @@ export function createPluginRuntime(bundle: PluginBundle) {
 
 /** 安装前核对入口能完成注册，试加载没有画布或素材。 */
 export async function trialPlugin(bundle: PluginBundle) {
+  if (bundle.panel.layout === "custom") return trialCustomPlugin(bundle);
   const runtime = createPluginRuntime(bundle);
   try {
     await runtime.invoke();

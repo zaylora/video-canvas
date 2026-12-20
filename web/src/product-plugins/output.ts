@@ -22,6 +22,32 @@ export function buildPluginImageOutput({
   newId?: () => string;
 }): { node: CanvasNode; edge?: CanvasEdge } {
   const { aspect } = pluginImageSize(image, intent);
+  return buildPluginImageFileOutput({
+    source,
+    nodes,
+    aspect,
+    fileName: PLUGIN_IMAGE_FILE_NAME,
+    intent,
+    newId,
+  });
+}
+
+/** 将插件产出的任意已校验图片放入画布，连线和进度仍由宿主生成。 */
+export function buildPluginImageFileOutput({
+  source,
+  nodes,
+  aspect,
+  fileName,
+  intent,
+  newId = () => crypto.randomUUID(),
+}: {
+  source: CanvasNode;
+  nodes: FlowNode[];
+  aspect: number;
+  fileName: string;
+  intent: { label?: string; linkFromSource?: boolean };
+  newId?: () => string;
+}): { node: CanvasNode; edge?: CanvasEdge } {
   const size = nodeFrameSize(aspect);
   const node: CanvasNode = {
     id: newId(),
@@ -35,7 +61,7 @@ export function buildPluginImageOutput({
       uploadProgress: 0,
       uploaded: true,
       mediaAspect: aspect,
-      fileName: PLUGIN_IMAGE_FILE_NAME,
+      fileName,
       label: newNodeLabel(
         intent.label ?? source.data.label,
         nodes.map((item) => item.data.label),
