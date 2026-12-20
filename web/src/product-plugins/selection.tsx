@@ -1,7 +1,8 @@
 import { useRef, type PointerEvent } from "react";
 import { ViewportPortal, useStore } from "@xyflow/react";
 import { useTranslation } from "react-i18next";
-import type { Crop } from "./result";
+import type { Crop, ImageTransform } from "./result";
+import { previewLayout } from "./preview";
 
 type Corner = "nw" | "ne" | "sw" | "se" | "move";
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -33,15 +34,15 @@ const corners = {
 /** 选框用原图比例坐标，拖拽时只改插件草稿。 */
 export function PluginSelection({
   id,
-  crop,
-  preview,
+  draft,
+  src,
   onChange,
   onStart,
   disabled,
 }: {
   id: string;
-  crop: Crop;
-  preview: string | null;
+  draft: ImageTransform;
+  src: string;
   onChange: (next: Crop) => void;
   onStart: () => void;
   disabled: boolean;
@@ -54,6 +55,14 @@ export function PluginSelection({
   const height = node?.measured.height;
   if (!node || !width || !height) return null;
   const { x, y } = node.internals.positionAbsolute;
+  const { crop } = draft;
+  const layout = previewLayout(draft, width, height, zoom);
+  const bounds = {
+    left: crop.x * width,
+    top: crop.y * height,
+    width: crop.width * width,
+    height: crop.height * height,
+  };
   const start = (event: PointerEvent<HTMLElement>, corner: Corner) => {
     if (disabled || event.button !== 0) return;
     event.preventDefault();
@@ -77,16 +86,16 @@ export function PluginSelection({
   return (
     <ViewportPortal>
       <div
-        className="pointer-events-none absolute z-10 overflow-hidden"
-        style={{ left: x, top: y, width, height }}
+        className="pointer-events-none absolute"
+        style={{ left: x, top: y, width, height, zIndex: layout.zIndex }}
       >
+        <div className="absolute inset-0 overflow-hidden rounded-lg">
+          <div className="absolute shadow-[0_0_0_200vmax_var(--cover-scrim)]" style={bounds} />
+        </div>
         <div
-          className="nodrag nopan canvas-overlay-interactive border-background bg-transparent touch-none absolute border-2 shadow-[0_0_0_200vmax_var(--color-background)]"
+          className="nodrag nopan canvas-overlay-interactive absolute touch-none"
           style={{
-            left: crop.x * width,
-            top: crop.y * height,
-            width: crop.width * width,
-            height: crop.height * height,
+            ...bounds,
             pointerEvents: disabled ? "none" : "auto",
             cursor: disabled ? undefined : "move",
           }}
@@ -96,16 +105,35 @@ export function PluginSelection({
             drag.current = null;
           }}
         >
-          {preview && (
-            <img alt="" src={preview} className="pointer-events-none size-full object-contain" />
-          )}
+          {draft.rotation || draft.flipX || draft.flipY ? (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden bg-background">
+              <div
+                className="absolute inset-0 overflow-hidden"
+                style={{ transform: layout.transform }}
+              >
+                <img
+                  alt=""
+                  draggable={false}
+                  src={src}
+                  className="absolute max-w-none"
+                  style={{ left: -bounds.left, top: -bounds.top, width, height }}
+                />
+              </div>
+            </div>
+          ) : null}
+          <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 ring-2 ring-foreground shadow-md">
+            {Array.from({ length: 9 }, (_, index) => (
+              <span key={index} className="ring-foreground/40 ring-[0.5px]" />
+            ))}
+          </div>
           {Object.entries(corners).map(([corner, classes]) => (
             <button
               key={corner}
               type="button"
               aria-label={t("productPlugins.resize")}
               disabled={disabled}
-              className={`bg-background ring-foreground/50 absolute size-3 rounded-full ring-1 ${classes}`}
+              style={{ width: layout.handle, height: layout.handle }}
+              className={`bg-foreground ring-background absolute rounded-full ring-1 shadow-md hover:scale-110 ${classes}`}
               onPointerDown={(event) => start(event, corner as Corner)}
               onPointerMove={(event) => {
                 event.stopPropagation();

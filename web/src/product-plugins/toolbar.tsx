@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NodeToolbar, Position, useReactFlow, useStore } from "@xyflow/react";
-import { Puzzle, Undo2, X } from "lucide-react";
+import { ChevronDown, Puzzle, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -85,6 +85,7 @@ function PluginControlButton({
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger disabled={disabled} render={<ChromeButton className="text-xs" />}>
         {control.label}
+        <ChevronDown className="size-3 opacity-60" />
       </DropdownMenuTrigger>
       <DropdownMenuContent sideOffset={8}>
         {control.options.map((option) => (
@@ -120,7 +121,6 @@ export function PluginToolbar({
   const [source] = useState(() => ({ src: data.src, assetId: data.assetId }));
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<ImageTransform>({ crop: FULL_CROP, rotation: 0 });
-  const [previewURL, setPreviewURL] = useState<string | null>(null);
   const [undo, setUndo] = useState<ImageTransform[]>([]);
   const closeRef = useRef(close);
   useLayoutEffect(() => {
@@ -162,11 +162,6 @@ export function PluginToolbar({
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
   }, []);
-
-  useEffect(() => {
-    if (!previewURL) return;
-    return () => URL.revokeObjectURL(previewURL);
-  }, [previewURL]);
 
   const remember = () => setUndo((past) => [...past.slice(-29), draft]);
 
@@ -210,11 +205,8 @@ export function PluginToolbar({
       );
       if (!result) return;
       if (result.type === "preview") {
-        remember();
-        const show = result.rotation !== 0 || result.flipX || result.flipY;
-        const rendered = show ? await renderPluginImage(source.src, result, signal) : null;
         signal.throwIfAborted();
-        setPreviewURL(rendered ? URL.createObjectURL(rendered.file) : null);
+        remember();
         setDraft(result);
         return;
       }
@@ -277,8 +269,7 @@ export function PluginToolbar({
   };
 
   function changeCrop(crop: Crop) {
-    setDraft({ ...draft, crop });
-    setPreviewURL(null);
+    setDraft((current) => ({ ...current, crop }));
   }
 
   return (
@@ -286,9 +277,9 @@ export function PluginToolbar({
       {bundle?.panel.selection && (
         <PluginSelection
           id={id}
-          crop={draft.crop}
+          draft={draft}
+          src={source.src}
           disabled={busy}
-          preview={previewURL}
           onStart={remember}
           onChange={changeCrop}
         />
@@ -318,7 +309,6 @@ export function PluginToolbar({
               onClick={() => {
                 setDraft(undo[undo.length - 1]);
                 setUndo(undo.slice(0, -1));
-                setPreviewURL(null);
               }}
             >
               <Undo2 />
