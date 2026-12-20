@@ -1,6 +1,12 @@
 export type Crop = { x: number; y: number; width: number; height: number };
 export const FULL_CROP: Crop = { x: 0, y: 0, width: 1, height: 1 };
-export type ImageTransform = { crop: Crop; rotation: number; flipX?: boolean; flipY?: boolean };
+export type ImageTransform = {
+  crop: Crop;
+  rotation: number;
+  flipX?: boolean;
+  flipY?: boolean;
+  lighting?: ImageLight[];
+};
 /** 新图默认从当前源节点连线，插件可以省略这条线。 */
 export type CreatePluginImage = ImageTransform & {
   type: "create-node";
@@ -70,7 +76,7 @@ export function readPluginResult(
 ): PluginResult | null {
   if (value === null || value === undefined) return null;
   const result = record(value);
-  const { type, label, rotation, flipX, flipY, linkFromSource } = result;
+  const { type, label, rotation, flipX, flipY, linkFromSource, lighting } = result;
   if (
     type !== "preview" &&
     type !== "create-node" &&
@@ -96,6 +102,7 @@ export function readPluginResult(
     "rotation",
     "flipX",
     "flipY",
+    "lighting",
     ...(type === "preview" ? [] : ["label"]),
     ...(type === "create-node" ? ["linkFromSource"] : []),
   ]);
@@ -108,7 +115,14 @@ export function readPluginResult(
   ) {
     throw new Error("Invalid image transform");
   }
-  const transform = { crop: readCrop(result.crop), rotation, flipX, flipY };
+  const transform = {
+    crop: readCrop(result.crop),
+    rotation,
+    flipX,
+    flipY,
+    ...(lighting === undefined ? {} : { lighting: readLighting(lighting) }),
+  };
   if (type === "create-node") return { type, ...transform, label, linkFromSource };
   return type === "preview" ? { type, ...transform } : { type, ...transform, label };
 }
+import { readLighting, type ImageLight } from "./lighting";

@@ -63,6 +63,23 @@ func TestReadPackageKeepsDialogLayout(t *testing.T) {
 	}
 }
 
+func TestReadLightingPanel(t *testing.T) {
+	ui := strings.Replace(panel, `"selection":true`, `"layout":"dialog","lighting":{"presets":[{"label":"Soft","lights":[{"x":0.3,"y":0.2,"intensity":0.8,"softness":0.7,"color":"#FFFFFF"}]}],"colors":["#FFFFFF","#FFA050"]}`, 1)
+	pkg, err := productplugin.Read(archive(t, manifest, ui), "0.8.5")
+	if err != nil || pkg.Panel.Lighting == nil || len(pkg.Panel.Lighting.Presets) != 1 {
+		t.Fatalf("lighting panel = %+v, err = %v", pkg.Panel.Lighting, err)
+	}
+	for _, invalid := range []string{
+		strings.Replace(ui, `"x":0.3`, `"x":1.3`, 1),
+		strings.Replace(ui, `"#FFFFFF"`, `"white"`, 1),
+		strings.Replace(ui, `"layout":"dialog"`, `"layout":"toolbar"`, 1),
+	} {
+		if _, err := productplugin.Read(archive(t, manifest, invalid), "0.8.5"); err == nil {
+			t.Fatal("invalid lighting configuration accepted")
+		}
+	}
+}
+
 func TestReadRejectsInvalidPackage(t *testing.T) {
 	cases := map[string][]byte{
 		"path":                 archive(t, manifest, panel, "../entry.js"),

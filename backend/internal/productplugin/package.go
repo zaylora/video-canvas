@@ -54,11 +54,12 @@ type Contribution struct {
 
 // Panel 声明动作界面中的宿主控件。
 type Panel struct {
-	ID        string    `json:"id"`
-	ActionID  string    `json:"actionId"`
-	Layout    string    `json:"layout,omitempty"`
-	Selection bool      `json:"selection,omitempty"`
-	Controls  []Control `json:"controls"`
+	ID        string         `json:"id"`
+	ActionID  string         `json:"actionId"`
+	Layout    string         `json:"layout,omitempty"`
+	Lighting  *LightingPanel `json:"lighting,omitempty"`
+	Selection bool           `json:"selection,omitempty"`
+	Controls  []Control      `json:"controls"`
 }
 
 // Control 定义面板里的按钮或选择器。
@@ -187,7 +188,7 @@ func validContribution(c Contribution) bool {
 // validIcon 只接受宿主画布提供的图标名，空值兼容旧安装包。
 func validIcon(icon string) bool {
 	switch icon {
-	case "", "crop", "puzzle", "scissors", "proportions", "rotate-cw", "rotate-ccw", "flip-horizontal", "flip-vertical":
+	case "", "crop", "puzzle", "scissors", "proportions", "rotate-cw", "rotate-ccw", "flip-horizontal", "flip-vertical", "lightbulb":
 		return true
 	default:
 		return false
@@ -266,6 +267,9 @@ func validatePermissions(permissions []string) error {
 func validatePanel(p Panel, m Manifest) error {
 	if p.Layout != "" && p.Layout != "toolbar" && p.Layout != "dialog" {
 		return errors.New("插件面板布局不受支持")
+	}
+	if p.Lighting != nil && (p.Layout != "dialog" || p.Selection || !validLightingPanel(*p.Lighting)) {
+		return errors.New("灯光面板配置无效")
 	}
 	c := m.Contributions[0]
 	if p.ID != c.Panel || p.ActionID != c.ActionID || len(p.Controls) == 0 || len(p.Controls) > 10 {

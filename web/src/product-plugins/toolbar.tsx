@@ -32,6 +32,8 @@ import { ApiError } from "@/utils/requests/request";
 import { pluginIcon, pluginKey } from "./actions";
 import { PluginDialogPreview, PluginEditorDialog } from "./dialog";
 import { renderPluginImage } from "./image";
+import type { ImageLight } from "./lighting";
+import { LightingControls, LightingStage } from "./lighting-editor";
 import { buildPluginImageOutput } from "./output";
 import { FULL_CROP, readPluginResult, type Crop, type ImageTransform } from "./result";
 import { createPluginRuntime } from "./runtime";
@@ -145,6 +147,7 @@ export function PluginToolbar({
   const invoking = useRef(false);
   const busy = activeEvent !== null;
   const [draft, setDraft] = useState<ImageTransform>({ crop: FULL_CROP, rotation: 0 });
+  const [selectedLight, setSelectedLight] = useState(0);
   const [undo, setUndo] = useState<ImageTransform[]>([]);
   const closeRef = useRef(close);
   useLayoutEffect(() => {
@@ -164,6 +167,13 @@ export function PluginToolbar({
         runtime.current = worker;
         await worker.invoke();
         controller.signal.throwIfAborted();
+        if (loaded.panel.lighting) {
+          setDraft({
+            crop: FULL_CROP,
+            rotation: 0,
+            lighting: loaded.panel.lighting.presets[0].lights,
+          });
+        }
         setBundle(loaded);
       } catch {
         if (!controller.signal.aborted) {
@@ -316,6 +326,10 @@ export function PluginToolbar({
     setDraft(undo[undo.length - 1]);
     setUndo(undo.slice(0, -1));
   };
+  const lighting = bundle?.panel.lighting;
+  const lights = draft.lighting ?? [];
+  const changeLights = (next: ImageLight[]) =>
+    setDraft((current) => ({ ...current, lighting: next }));
 
   if (dialogMode) {
     return (
@@ -325,7 +339,23 @@ export function PluginToolbar({
         onClose={closeEditor}
         onClosed={close}
         preview={
-          natural ? (
+          lighting ? (
+            <LightingStage
+              src={source.src}
+              lights={lights}
+              selected={selectedLight}
+              disabled={busy}
+              onSelect={setSelectedLight}
+              onMove={(index, x, y) =>
+                setDraft((current) => ({
+                  ...current,
+                  lighting: current.lighting?.map((light, i) =>
+                    i === index ? { ...light, x, y } : light,
+                  ),
+                }))
+              }
+            />
+          ) : natural ? (
             <PluginDialogPreview
               src={source.src}
               natural={natural}
@@ -341,6 +371,16 @@ export function PluginToolbar({
         }
         controls={
           <>
+            {lighting && (
+              <LightingControls
+                config={lighting}
+                lights={lights}
+                selected={selectedLight}
+                disabled={busy}
+                onSelect={setSelectedLight}
+                onChange={changeLights}
+              />
+            )}
             {tools.map(renderControl)}
             {bundle?.panel.selection && (
               <ChromeButton
@@ -356,6 +396,7 @@ export function PluginToolbar({
           </>
         }
         footer={primaryControls.map(renderControl)}
+        wideControls={!!lighting}
       />
     );
   }

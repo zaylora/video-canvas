@@ -1,10 +1,9 @@
 import type { PluginBundle } from "@/api/product-plugins/type";
-import type { Crop } from "./result";
+import type { ImageTransform } from "./result";
 
-export type PluginEvent = {
+export type PluginEvent = ImageTransform & {
   event: string;
   value?: string;
-  crop: Crop;
   image: { width: number; height: number };
 };
 

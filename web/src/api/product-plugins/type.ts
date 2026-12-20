@@ -23,6 +23,7 @@ export type PluginBundle = {
     id: string;
     actionId: string;
     layout?: "toolbar" | "dialog";
+    lighting?: LightingPanel;
     selection?: boolean;
     controls: PluginControl[];
   };
@@ -46,3 +47,4 @@ export type PluginPreflight = {
   expectedRevision: number;
   addedPermissions: string[];
 };
+import type { LightingPanel } from "@/product-plugins/lighting";
