@@ -48,6 +48,7 @@ type Contribution struct {
 	NodeTypes []string `json:"nodeTypes"`
 	ActionID  string   `json:"actionId"`
 	Label     string   `json:"label"`
+	Icon      string   `json:"icon,omitempty"`
 	Panel     string   `json:"panel"`
 }
 
@@ -64,6 +65,7 @@ type Control struct {
 	Type    string   `json:"type"`
 	Event   string   `json:"event"`
 	Label   string   `json:"label"`
+	Icon    string   `json:"icon,omitempty"`
 	Options []string `json:"options,omitempty"`
 	Default string   `json:"default,omitempty"`
 	Primary bool     `json:"primary,omitempty"`
@@ -178,7 +180,17 @@ func (m Manifest) Validate(hostVersion string) error {
 
 func validContribution(c Contribution) bool {
 	return c.Surface == "canvas.nodeToolbar" && slices.Equal(c.NodeTypes, []string{"image"}) &&
-		identifier.MatchString(c.ActionID) && identifier.MatchString(c.Panel) && validLabel(c.Label)
+		identifier.MatchString(c.ActionID) && identifier.MatchString(c.Panel) && validLabel(c.Label) && validIcon(c.Icon)
+}
+
+// validIcon 只接受宿主画布提供的图标名，空值兼容旧安装包。
+func validIcon(icon string) bool {
+	switch icon {
+	case "", "crop", "puzzle", "scissors", "proportions", "rotate-cw", "rotate-ccw", "flip-horizontal", "flip-vertical":
+		return true
+	default:
+		return false
+	}
 }
 
 func validLabel(value string) bool {
@@ -266,7 +278,7 @@ func validatePanel(p Panel, m Manifest) error {
 }
 
 func validControl(c Control) bool {
-	if !identifier.MatchString(c.Event) || !validLabel(c.Label) {
+	if !identifier.MatchString(c.Event) || !validLabel(c.Label) || !validIcon(c.Icon) {
 		return false
 	}
 	switch c.Type {

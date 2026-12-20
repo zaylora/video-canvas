@@ -2,7 +2,14 @@ import { useState } from "react";
 import { Pencil, Redo2, Square, Type, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ChromeButton, ChromePill, ChromeSeparator } from "@/components/canvas/chrome/chrome";
+import {
+  ChromeButton,
+  ChromePill,
+  ChromeSeparator,
+  IMAGE_EDIT_PRIMARY_CLASS,
+  IMAGE_EDIT_TOOL_CLASS,
+  IMAGE_EDIT_TOOLBAR_CLASS,
+} from "@/components/canvas/chrome/chrome";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
@@ -17,7 +24,7 @@ const TOOLS: Array<{ id: DoodleTool; icon: typeof Pencil }> = [
 ];
 
 /** 工具按钮：图标加文字，选中时底色加深；窄屏只留图标 */
-const TOOL_BUTTON_CLASS = "text-foreground px-2.5 max-md:px-2 data-active:bg-chrome-hover";
+const TOOL_BUTTON_CLASS = cn(IMAGE_EDIT_TOOL_CLASS, "data-active:bg-chrome-hover");
 
 /**
  * 涂鸦标注工具栏（设计稿 5.1）：浮在节点上方的一条胶囊，从左到右是
@@ -78,13 +85,13 @@ export function DoodleToolbar({
     <ChromePill
       role="toolbar"
       aria-label={t("doodleToolbar.toolbar")}
-      className="nodrag nopan max-w-[calc(100vw-1.5rem)] gap-0.5"
+      className={IMAGE_EDIT_TOOLBAR_CLASS}
       onPointerDownCapture={onInteract}
     >
       <ChromeButton
         aria-label={t("doodleToolbar.close")}
         title={t("doodleToolbar.closeHint")}
-        className="text-foreground px-2.5 max-md:px-2"
+        className={IMAGE_EDIT_TOOL_CLASS}
         onClick={onClose}
       >
         <X />
@@ -175,7 +182,7 @@ export function DoodleToolbar({
         aria-label={t("doodleToolbar.save")}
         title={t("doodleToolbar.saveHint")}
         disabled={saveDisabled}
-        className="bg-foreground text-background hover:bg-foreground/90 hover:text-background px-3.5 font-medium"
+        className={IMAGE_EDIT_PRIMARY_CLASS}
         onClick={onSave}
       >
         {t("doodleToolbar.save")}

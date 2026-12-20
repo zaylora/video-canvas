@@ -43,16 +43,30 @@ func TestReadPackage(t *testing.T) {
 	}
 }
 
+func TestReadPackageKeepsConfiguredIcons(t *testing.T) {
+	config := strings.Replace(manifest, `"actionId":"crop"`, `"actionId":"crop","icon":"crop"`, 1)
+	ui := strings.Replace(panel, `"label":"Save"`, `"label":"Save","icon":"rotate-ccw"`, 1)
+	pkg, err := productplugin.Read(archive(t, config, ui), "0.8.5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Manifest.Contributions[0].Icon != "crop" || pkg.Panel.Controls[0].Icon != "rotate-ccw" {
+		t.Fatalf("missing configured icons: %+v, %+v", pkg.Manifest.Contributions, pkg.Panel.Controls)
+	}
+}
+
 func TestReadRejectsInvalidPackage(t *testing.T) {
 	cases := map[string][]byte{
-		"path":               archive(t, manifest, panel, "../entry.js"),
-		"duplicate":          archive(t, manifest, panel, "dist/main.js"),
-		"surface":            archive(t, strings.Replace(manifest, "canvas.nodeToolbar", "canvas.nodeMenu", 1), panel),
-		"unknown permission": archive(t, strings.Replace(manifest, "canvas.image.read", "network", 1), panel),
-		"panel reference":    archive(t, manifest, strings.Replace(panel, "crop-panel", "other", 1)),
-		"version range":      archive(t, strings.Replace(manifest, ">=0.8.5", ">=2.0.0", 1), panel),
-		"invalid control":    archive(t, manifest, strings.Replace(panel, "button", "html", 1)),
-		"unknown field":      archive(t, manifest, strings.Replace(panel, "\"selection\":true", "\"html\":true", 1)),
+		"path":                 archive(t, manifest, panel, "../entry.js"),
+		"duplicate":            archive(t, manifest, panel, "dist/main.js"),
+		"surface":              archive(t, strings.Replace(manifest, "canvas.nodeToolbar", "canvas.nodeMenu", 1), panel),
+		"unknown permission":   archive(t, strings.Replace(manifest, "canvas.image.read", "network", 1), panel),
+		"panel reference":      archive(t, manifest, strings.Replace(panel, "crop-panel", "other", 1)),
+		"version range":        archive(t, strings.Replace(manifest, ">=0.8.5", ">=2.0.0", 1), panel),
+		"invalid control":      archive(t, manifest, strings.Replace(panel, "button", "html", 1)),
+		"unknown field":        archive(t, manifest, strings.Replace(panel, "\"selection\":true", "\"html\":true", 1)),
+		"unknown action icon":  archive(t, strings.Replace(manifest, `"actionId":"crop"`, `"actionId":"crop","icon":"external"`, 1), panel),
+		"unknown control icon": archive(t, manifest, strings.Replace(panel, `"label":"Save"`, `"label":"Save","icon":"external"`, 1)),
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {

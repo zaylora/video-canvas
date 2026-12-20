@@ -1,4 +1,4 @@
-export type PluginAction = { actionId: string; label: string; panel: string };
+export type PluginAction = { actionId: string; label: string; panel: string; icon?: string };
 
 export type PluginManifest = {
   schemaVersion: 1;
@@ -11,9 +11,10 @@ export type PluginManifest = {
   permissions: string[];
 };
 
-export type PluginControl =
+export type PluginControl = { icon?: string } & (
   | { type: "button"; event: string; label: string; primary?: boolean }
-  | { type: "select"; event: string; label: string; options: string[]; default: string };
+  | { type: "select"; event: string; label: string; options: string[]; default: string }
+);
 
 export type PluginBundle = {
   manifest: PluginManifest;

@@ -43,3 +43,18 @@ test("插件动作显示在内置加工按钮后、下载按钮前，并可直�
   handlers[actions[0].id]();
   expect(picked).toEqual([crop]);
 });
+
+test("按插件贡献指定的名称渲染图标，旧包使用拼图图标", () => {
+  const configured = {
+    ...crop,
+    manifest: {
+      ...crop.manifest,
+      contributions: [{ ...crop.manifest.contributions[0], icon: "crop" }],
+    },
+  };
+  const { actions } = pluginToolbarActions([configured, crop], () => {});
+  const ConfiguredIcon = actions[0].icon;
+  const DefaultIcon = actions[1].icon;
+  expect(renderToStaticMarkup(<ConfiguredIcon />)).toContain("lucide-crop");
+  expect(renderToStaticMarkup(<DefaultIcon />)).toContain("lucide-puzzle");
+});

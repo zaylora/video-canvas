@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NodeToolbar, Position, useReactFlow, useStore } from "@xyflow/react";
 import { ChevronDown, LoaderCircle, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +7,14 @@ import { toast } from "sonner";
 import { uploadAsset } from "@/api/asset";
 import { getPluginBundle, listPluginContributions } from "@/api/product-plugins";
 import type { PluginBundle, PluginContribution, PluginControl } from "@/api/product-plugins/type";
-import { ChromeButton, ChromePill } from "@/components/canvas/chrome/chrome";
+import {
+  ChromeButton,
+  ChromePill,
+  ChromeSeparator,
+  IMAGE_EDIT_PRIMARY_CLASS,
+  IMAGE_EDIT_TOOL_CLASS,
+  IMAGE_EDIT_TOOLBAR_CLASS,
+} from "@/components/canvas/chrome/chrome";
 import { useCanvasEditor } from "@/components/canvas-editor/editor-api";
 import {
   DropdownMenu,
@@ -16,12 +23,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useImageSize } from "@/hooks/use-image-size";
+import { cn } from "@/lib/utils";
 import type { CanvasEdge, CanvasNodeData, FlowNode } from "@/types";
 import { canReplaceImage, isImageAsset, replaceImagePatch } from "@/utils/canvas/fill-upload";
 import { isGroupNode } from "@/utils/canvas/group";
 import { uploadRunner } from "@/utils/canvas/upload-runner";
 import { ApiError } from "@/utils/requests/request";
-import { pluginKey } from "./actions";
+import { pluginIcon, pluginKey } from "./actions";
 import { renderPluginImage } from "./image";
 import { buildPluginImageOutput } from "./output";
 import { FULL_CROP, readPluginResult, type Crop, type ImageTransform } from "./result";
@@ -41,28 +49,50 @@ function PluginControlButton({
 }) {
   const { t } = useTranslation("canvas");
   const label = running ? t("productPlugins.processing") : control.label;
+  const Icon = pluginIcon(control.icon);
+  const primary = isPrimaryControl(control);
+  const content = (
+    <>
+      {running ? (
+        <LoaderCircle className="animate-spin" aria-hidden />
+      ) : (
+        Icon && createElement(Icon)
+      )}
+      <span
+        className={Icon && !primary && !running ? "max-md:hidden" : undefined}
+        role={running ? "status" : undefined}
+      >
+        {label}
+      </span>
+    </>
+  );
   if (control.type === "button") {
     return (
       <ChromeButton
-        variant={control.primary ? "primary" : "ghost"}
-        className="w-auto px-2.5 text-xs"
+        aria-label={label}
+        title={control.label}
+        className={primary ? IMAGE_EDIT_PRIMARY_CLASS : IMAGE_EDIT_TOOL_CLASS}
         disabled={disabled}
         onClick={() => invoke(control.event)}
       >
-        {running && <LoaderCircle className="animate-spin" aria-hidden />}
-        <span role={running ? "status" : undefined}>{label}</span>
+        {content}
       </ChromeButton>
     );
   }
   return (
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger disabled={disabled} render={<ChromeButton className="text-xs" />}>
-        <span role={running ? "status" : undefined}>{label}</span>
-        {running ? (
-          <LoaderCircle className="animate-spin" aria-hidden />
-        ) : (
-          <ChevronDown className="size-3 opacity-60" />
-        )}
+      <DropdownMenuTrigger
+        disabled={disabled}
+        render={
+          <ChromeButton
+            aria-label={label}
+            title={control.label}
+            className={IMAGE_EDIT_TOOL_CLASS}
+          />
+        }
+      >
+        {content}
+        {!running && <ChevronDown className="size-3.5! opacity-60" />}
       </DropdownMenuTrigger>
       <DropdownMenuContent sideOffset={8}>
         {control.options.map((option) => (
@@ -73,6 +103,10 @@ function PluginControlButton({
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+function isPrimaryControl(control: PluginControl) {
+  return control.type === "button" && control.primary === true;
 }
 
 export function PluginToolbar({
@@ -242,6 +276,20 @@ export function PluginToolbar({
     setDraft((current) => ({ ...current, crop }));
   }
 
+  const title = entry.manifest.contributions[0]?.label ?? entry.manifest.title;
+  const controls = bundle?.panel.controls ?? [];
+  const tools = controls.filter((control) => !isPrimaryControl(control));
+  const primaryControls = controls.filter(isPrimaryControl);
+  const renderControl = (control: PluginControl) => (
+    <PluginControlButton
+      key={control.event}
+      control={control}
+      disabled={busy || !natural}
+      running={activeEvent === control.event}
+      invoke={(event, value) => void invoke(event, value)}
+    />
+  );
+
   return (
     <>
       {bundle?.panel.selection && (
@@ -256,38 +304,50 @@ export function PluginToolbar({
       )}
       <NodeToolbar isVisible position={Position.Top} offset={28 * zoom + 16}>
         <ChromePill
-          className="canvas-overlay-interactive max-w-[min(92vw,800px)] overflow-x-auto"
+          role="toolbar"
+          aria-label={title}
+          className={cn(
+            IMAGE_EDIT_TOOLBAR_CLASS,
+            "canvas-overlay-interactive overflow-x-auto [scrollbar-width:none]",
+          )}
           aria-busy={busy || !bundle}
         >
+          <ChromeButton
+            aria-label={t("productPlugins.close")}
+            title={t("productPlugins.close")}
+            onClick={close}
+            className={IMAGE_EDIT_TOOL_CLASS}
+          >
+            <X />
+            <span className="max-w-36 truncate max-md:hidden">{title}</span>
+          </ChromeButton>
+          <ChromeSeparator />
           {!bundle && (
-            <span className="px-2 text-xs" role="status">
+            <span className="px-2 whitespace-nowrap" role="status">
               {t("productPlugins.loading")}
             </span>
           )}
-          {bundle?.panel.controls.map((control) => (
-            <PluginControlButton
-              key={control.event}
-              control={control}
-              disabled={busy || !natural}
-              running={activeEvent === control.event}
-              invoke={(event, value) => void invoke(event, value)}
-            />
-          ))}
+          {tools.map(renderControl)}
           {bundle?.panel.selection && (
-            <ChromeButton
-              aria-label={t("productPlugins.undo")}
-              disabled={!undo.length || busy}
-              onClick={() => {
-                setDraft(undo[undo.length - 1]);
-                setUndo(undo.slice(0, -1));
-              }}
-            >
-              <Undo2 />
-            </ChromeButton>
+            <>
+              {tools.length > 0 && <ChromeSeparator />}
+              <ChromeButton
+                aria-label={t("productPlugins.undo")}
+                title={t("productPlugins.undo")}
+                disabled={!undo.length || busy}
+                onClick={() => {
+                  setDraft(undo[undo.length - 1]);
+                  setUndo(undo.slice(0, -1));
+                }}
+              >
+                <Undo2 />
+              </ChromeButton>
+            </>
           )}
-          <ChromeButton aria-label={t("productPlugins.close")} onClick={close}>
-            <X />
-          </ChromeButton>
+          {primaryControls.length > 0 && (tools.length > 0 || bundle?.panel.selection) && (
+            <ChromeSeparator />
+          )}
+          {primaryControls.map(renderControl)}
         </ChromePill>
       </NodeToolbar>
     </>

@@ -13,8 +13,10 @@ zip -q image-tools-1.0.0.zip manifest.json dist/main.js ui/panel.json
 ```
 
 - `manifest.json` 声明 `schemaVersion: 1`、`sdkVersion: 1`、`pluginId`、`title`、`version`、`hostRange`、`entry: "dist/main.js"`、`ui: "ui/panel.json"`、`permissions` 和一个 `contributions` 条目。贡献项包含 `surface: "canvas.nodeToolbar"`、`nodeTypes: ["image"]`、`actionId`、`label` 和 `panel`。
-- `ui/panel.json` 的 `id` 与 `actionId` 对应清单，`selection: true` 开启宿主选框。按显示顺序在 `controls` 声明 `button` 或 `select`，各有独立的 `event` 和 `label`。按钮可以声明 `primary: true`，选择器声明 `options` 和其中的一个 `default`。
+- `ui/panel.json` 的 `id` 与 `actionId` 对应清单，`selection: true` 开启宿主选框。在 `controls` 声明 `button` 或 `select`，各有独立的 `event` 和 `label`。声明 `primary: true` 的按钮排在工具栏右侧。选择器声明 `options` 和其中的一个 `default`。
 - `dist/main.js` 是一个 UTF-8 经典脚本，可以由独立 TypeScript 工程构建。入口通过 `definePlugin(1, actions)` 注册，以清单中的 `actionId` 作为函数名。控件事件携带 `event`、可选 `value`、归一化 `crop`、`rotation`、可选翻转值和原图 `image.width/height`。
+
+清单里的贡献项和面板控件都可以设置 `icon`。宿主支持 `crop`、`puzzle`、`scissors`、`proportions`、`rotate-cw`、`rotate-ccw`、`flip-horizontal`、`flip-vertical`。例如裁切入口声明 `"icon": "crop"`，旋转按钮声明 `"icon": "rotate-cw"`。省略时入口显示拼图图标，面板控件保留文字。图标由宿主渲染，声明了图标的 ZIP 需要支持该字段的宿主版本。
 
 动作可返回 `null` 或下列意图。图片意图带 `crop: { x, y, width, height }`、`rotation`（0、90、180 或 270）、可选的 `flipX`、`flipY`。所有选框数值是原图宽高的比例。
 

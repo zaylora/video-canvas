@@ -20,6 +20,12 @@ const ZONE_CLASS = {
   "left-center": "top-1/2 left-3 -translate-y-1/2",
 } as const;
 
+/** 图片编辑工具与插件共用的文字按钮和保存按钮样式。 */
+export const IMAGE_EDIT_TOOL_CLASS = "text-foreground px-2.5 max-md:px-2";
+export const IMAGE_EDIT_PRIMARY_CLASS =
+  "bg-foreground text-background hover:bg-foreground/90 hover:text-background px-3.5 font-medium";
+export const IMAGE_EDIT_TOOLBAR_CLASS = "nodrag nopan max-w-[calc(100vw-1.5rem)] gap-0.5";
+
 /** 外壳的一个区：贴在画布的某个角上。canvas-overlay-interactive 让它在抓手模式下照样能点 */
 export function ChromeZone({
   position,
