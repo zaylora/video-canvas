@@ -31,30 +31,53 @@ const corners = {
   se: "right-0 bottom-0 translate-x-1/2 translate-y-1/2 cursor-nwse-resize",
 } as const;
 
-/** 选框用原图比例坐标，拖拽时只改插件草稿。 */
-export function PluginSelection({
-  id,
-  draft,
-  src,
-  onChange,
-  onStart,
-  disabled,
-}: {
-  id: string;
+type SelectionProps = {
   draft: ImageTransform;
   src: string;
   onChange: (next: Crop) => void;
   onStart: () => void;
   disabled: boolean;
-}) {
-  const { t } = useTranslation("canvas");
+};
+
+/** 将选框放在画布节点上。弹窗使用同一套选框控件。 */
+export function PluginSelection({ id, ...props }: SelectionProps & { id: string }) {
   const node = useStore((state) => state.nodeLookup.get(id));
   const zoom = useStore((state) => state.transform[2]);
-  const drag = useRef<{ corner: Corner; crop: Crop; x: number; y: number } | null>(null);
   const width = node?.measured.width;
   const height = node?.measured.height;
   if (!node || !width || !height) return null;
   const { x, y } = node.internals.positionAbsolute;
+  return (
+    <ViewportPortal>
+      <div
+        className="pointer-events-none absolute"
+        style={{
+          left: x,
+          top: y,
+          width,
+          height,
+          zIndex: previewLayout(props.draft, width, height, zoom).zIndex,
+        }}
+      >
+        <PluginCropLayer {...props} width={width} height={height} zoom={zoom} />
+      </div>
+    </ViewportPortal>
+  );
+}
+
+/** 选框用原图比例坐标，拖拽时只改插件草稿。 */
+export function PluginCropLayer({
+  draft,
+  src,
+  onChange,
+  onStart,
+  disabled,
+  width,
+  height,
+  zoom,
+}: SelectionProps & { width: number; height: number; zoom: number }) {
+  const { t } = useTranslation("canvas");
+  const drag = useRef<{ corner: Corner; crop: Crop; x: number; y: number } | null>(null);
   const { crop } = draft;
   const layout = previewLayout(draft, width, height, zoom);
   const bounds = {
@@ -84,78 +107,73 @@ export function PluginSelection({
     );
   };
   return (
-    <ViewportPortal>
+    <div className="pointer-events-none absolute inset-0">
+      <div className="absolute inset-0 overflow-hidden rounded-lg">
+        <div className="absolute shadow-[0_0_0_200vmax_var(--cover-scrim)]" style={bounds} />
+      </div>
       <div
-        className="pointer-events-none absolute"
-        style={{ left: x, top: y, width, height, zIndex: layout.zIndex }}
+        className="nodrag nopan canvas-overlay-interactive absolute touch-none"
+        style={{
+          ...bounds,
+          pointerEvents: disabled ? "none" : "auto",
+          cursor: disabled ? undefined : "move",
+        }}
+        onPointerDown={(event) => start(event, "move")}
+        onPointerMove={move}
+        onLostPointerCapture={() => {
+          drag.current = null;
+        }}
       >
-        <div className="absolute inset-0 overflow-hidden rounded-lg">
-          <div className="absolute shadow-[0_0_0_200vmax_var(--cover-scrim)]" style={bounds} />
-        </div>
-        <div
-          className="nodrag nopan canvas-overlay-interactive absolute touch-none"
-          style={{
-            ...bounds,
-            pointerEvents: disabled ? "none" : "auto",
-            cursor: disabled ? undefined : "move",
-          }}
-          onPointerDown={(event) => start(event, "move")}
-          onPointerMove={move}
-          onLostPointerCapture={() => {
-            drag.current = null;
-          }}
-        >
-          {draft.rotation || draft.flipX || draft.flipY ? (
-            <div className="pointer-events-none absolute inset-0 overflow-hidden bg-background">
-              <div
-                className="absolute inset-0 overflow-hidden"
-                style={{ transform: layout.transform }}
-              >
-                <img
-                  alt=""
-                  draggable={false}
-                  src={src}
-                  className="absolute max-w-none"
-                  style={{ left: -bounds.left, top: -bounds.top, width, height }}
-                />
-              </div>
+        {draft.rotation || draft.flipX || draft.flipY ? (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden bg-background">
+            <div
+              className="absolute inset-0 overflow-hidden"
+              style={{ transform: layout.transform }}
+            >
+              <img
+                alt=""
+                draggable={false}
+                src={src}
+                className="absolute max-w-none"
+                style={{ left: -bounds.left, top: -bounds.top, width, height }}
+              />
             </div>
-          ) : null}
-          <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 ring-2 ring-foreground shadow-md">
-            {Array.from({ length: 9 }, (_, index) => (
-              <span key={index} className="ring-foreground/40 ring-[0.5px]" />
-            ))}
           </div>
-          {Object.entries(corners).map(([corner, classes]) => (
-            <button
-              key={corner}
-              type="button"
-              aria-label={t("productPlugins.resize")}
-              disabled={disabled}
-              style={{ width: layout.handle, height: layout.handle }}
-              className={`bg-foreground ring-background absolute rounded-full ring-1 shadow-md hover:scale-110 ${classes}`}
-              onPointerDown={(event) => start(event, corner as Corner)}
-              onPointerMove={(event) => {
-                event.stopPropagation();
-                move(event);
-              }}
-              onKeyDown={(event) => {
-                const step = {
-                  ArrowLeft: [-0.01, 0],
-                  ArrowRight: [0.01, 0],
-                  ArrowUp: [0, -0.01],
-                  ArrowDown: [0, 0.01],
-                }[event.key];
-                if (!step) return;
-                event.preventDefault();
-                event.stopPropagation();
-                onStart();
-                onChange(dragCrop(crop, corner as Corner, step[0], step[1]));
-              }}
-            />
+        ) : null}
+        <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 ring-2 ring-foreground shadow-md">
+          {Array.from({ length: 9 }, (_, index) => (
+            <span key={index} className="ring-foreground/40 ring-[0.5px]" />
           ))}
         </div>
+        {Object.entries(corners).map(([corner, classes]) => (
+          <button
+            key={corner}
+            type="button"
+            aria-label={t("productPlugins.resize")}
+            disabled={disabled}
+            style={{ width: layout.handle, height: layout.handle }}
+            className={`bg-foreground ring-background absolute rounded-full ring-1 shadow-md hover:scale-110 ${classes}`}
+            onPointerDown={(event) => start(event, corner as Corner)}
+            onPointerMove={(event) => {
+              event.stopPropagation();
+              move(event);
+            }}
+            onKeyDown={(event) => {
+              const step = {
+                ArrowLeft: [-0.01, 0],
+                ArrowRight: [0.01, 0],
+                ArrowUp: [0, -0.01],
+                ArrowDown: [0, 0.01],
+              }[event.key];
+              if (!step) return;
+              event.preventDefault();
+              event.stopPropagation();
+              onStart();
+              onChange(dragCrop(crop, corner as Corner, step[0], step[1]));
+            }}
+          />
+        ))}
       </div>
-    </ViewportPortal>
+    </div>
   );
 }

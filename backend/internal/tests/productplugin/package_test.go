@@ -55,6 +55,14 @@ func TestReadPackageKeepsConfiguredIcons(t *testing.T) {
 	}
 }
 
+func TestReadPackageKeepsDialogLayout(t *testing.T) {
+	ui := strings.Replace(panel, `"selection":true`, `"selection":true,"layout":"dialog"`, 1)
+	pkg, err := productplugin.Read(archive(t, manifest, ui), "0.8.5")
+	if err != nil || pkg.Panel.Layout != "dialog" {
+		t.Fatalf("layout = %q, err = %v", pkg.Panel.Layout, err)
+	}
+}
+
 func TestReadRejectsInvalidPackage(t *testing.T) {
 	cases := map[string][]byte{
 		"path":                 archive(t, manifest, panel, "../entry.js"),
@@ -67,6 +75,7 @@ func TestReadRejectsInvalidPackage(t *testing.T) {
 		"unknown field":        archive(t, manifest, strings.Replace(panel, "\"selection\":true", "\"html\":true", 1)),
 		"unknown action icon":  archive(t, strings.Replace(manifest, `"actionId":"crop"`, `"actionId":"crop","icon":"external"`, 1), panel),
 		"unknown control icon": archive(t, manifest, strings.Replace(panel, `"label":"Save"`, `"label":"Save","icon":"external"`, 1)),
+		"unknown panel layout": archive(t, manifest, strings.Replace(panel, `"selection":true`, `"selection":true,"layout":"external"`, 1)),
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {

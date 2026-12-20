@@ -19,7 +19,13 @@ export type PluginControl = { icon?: string } & (
 export type PluginBundle = {
   manifest: PluginManifest;
   digest: string;
-  panel: { id: string; actionId: string; selection?: boolean; controls: PluginControl[] };
+  panel: {
+    id: string;
+    actionId: string;
+    layout?: "toolbar" | "dialog";
+    selection?: boolean;
+    controls: PluginControl[];
+  };
   script: string;
 };
 

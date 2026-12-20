@@ -30,6 +30,7 @@ import { isGroupNode } from "@/utils/canvas/group";
 import { uploadRunner } from "@/utils/canvas/upload-runner";
 import { ApiError } from "@/utils/requests/request";
 import { pluginIcon, pluginKey } from "./actions";
+import { PluginDialogPreview, PluginEditorDialog } from "./dialog";
 import { renderPluginImage } from "./image";
 import { buildPluginImageOutput } from "./output";
 import { FULL_CROP, readPluginResult, type Crop, type ImageTransform } from "./result";
@@ -40,11 +41,13 @@ function PluginControlButton({
   control,
   disabled,
   running,
+  dialog = false,
   invoke,
 }: {
   control: PluginControl;
   disabled: boolean;
   running: boolean;
+  dialog?: boolean;
   invoke: (event: string, value?: string) => void;
 }) {
   const { t } = useTranslation("canvas");
@@ -59,7 +62,7 @@ function PluginControlButton({
         Icon && createElement(Icon)
       )}
       <span
-        className={Icon && !primary && !running ? "max-md:hidden" : undefined}
+        className={Icon && !primary && !running && !dialog ? "max-md:hidden" : undefined}
         role={running ? "status" : undefined}
       >
         {label}
@@ -71,7 +74,11 @@ function PluginControlButton({
       <ChromeButton
         aria-label={label}
         title={control.label}
-        className={primary ? IMAGE_EDIT_PRIMARY_CLASS : IMAGE_EDIT_TOOL_CLASS}
+        className={cn(
+          primary ? IMAGE_EDIT_PRIMARY_CLASS : IMAGE_EDIT_TOOL_CLASS,
+          dialog && "h-10 w-full rounded-lg",
+          dialog && !primary && "bg-chrome-hover justify-start",
+        )}
         disabled={disabled}
         onClick={() => invoke(control.event)}
       >
@@ -87,7 +94,10 @@ function PluginControlButton({
           <ChromeButton
             aria-label={label}
             title={control.label}
-            className={IMAGE_EDIT_TOOL_CLASS}
+            className={cn(
+              IMAGE_EDIT_TOOL_CLASS,
+              dialog && "bg-chrome-hover h-10 w-full justify-start rounded-lg",
+            )}
           />
         }
       >
@@ -126,6 +136,8 @@ export function PluginToolbar({
   const natural = useImageSize(data.src);
   const zoom = useStore((state) => state.transform[2]);
   const [bundle, setBundle] = useState<PluginBundle | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(true);
+  const dialogMode = bundle?.panel.layout === "dialog";
   const runtime = useRef<ReturnType<typeof createPluginRuntime> | null>(null);
   const session = useRef<AbortController | null>(null);
   const [source] = useState(() => ({ src: data.src, assetId: data.assetId }));
@@ -168,12 +180,22 @@ export function PluginToolbar({
   }, [entry.digest, pluginId, version, t]);
 
   useEffect(() => {
+    if (dialogMode) return;
     const onEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeRef.current();
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
-  }, []);
+  }, [dialogMode]);
+
+  const closeEditor = () => {
+    if (dialogMode) {
+      session.current?.abort();
+      setDialogOpen(false);
+    } else {
+      closeRef.current();
+    }
+  };
 
   const remember = () => setUndo((past) => [...past.slice(-29), draft]);
 
@@ -255,7 +277,7 @@ export function PluginToolbar({
           ...(result.label ? { label: result.label } : {}),
         });
       }
-      closeRef.current();
+      closeEditor();
     } catch (error) {
       if (signal.aborted) return;
       if (!(error instanceof ApiError)) {
@@ -286,9 +308,57 @@ export function PluginToolbar({
       control={control}
       disabled={busy || !natural}
       running={activeEvent === control.event}
+      dialog={dialogMode}
       invoke={(event, value) => void invoke(event, value)}
     />
   );
+  const undoLast = () => {
+    setDraft(undo[undo.length - 1]);
+    setUndo(undo.slice(0, -1));
+  };
+
+  if (dialogMode) {
+    return (
+      <PluginEditorDialog
+        title={title}
+        open={dialogOpen}
+        onClose={closeEditor}
+        onClosed={close}
+        preview={
+          natural ? (
+            <PluginDialogPreview
+              src={source.src}
+              natural={natural}
+              draft={draft}
+              selection={!!bundle?.panel.selection}
+              busy={busy}
+              onStart={remember}
+              onChange={changeCrop}
+            />
+          ) : (
+            <img src={source.src} alt="" className="size-full object-contain" />
+          )
+        }
+        controls={
+          <>
+            {tools.map(renderControl)}
+            {bundle?.panel.selection && (
+              <ChromeButton
+                aria-label={t("productPlugins.undo")}
+                disabled={!undo.length || busy}
+                onClick={undoLast}
+                className="h-10 w-full justify-start rounded-lg"
+              >
+                <Undo2 />
+                {t("productPlugins.undo")}
+              </ChromeButton>
+            )}
+          </>
+        }
+        footer={primaryControls.map(renderControl)}
+      />
+    );
+  }
 
   return (
     <>
@@ -335,10 +405,7 @@ export function PluginToolbar({
                 aria-label={t("productPlugins.undo")}
                 title={t("productPlugins.undo")}
                 disabled={!undo.length || busy}
-                onClick={() => {
-                  setDraft(undo[undo.length - 1]);
-                  setUndo(undo.slice(0, -1));
-                }}
+                onClick={undoLast}
               >
                 <Undo2 />
               </ChromeButton>

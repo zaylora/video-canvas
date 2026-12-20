@@ -56,6 +56,7 @@ type Contribution struct {
 type Panel struct {
 	ID        string    `json:"id"`
 	ActionID  string    `json:"actionId"`
+	Layout    string    `json:"layout,omitempty"`
 	Selection bool      `json:"selection,omitempty"`
 	Controls  []Control `json:"controls"`
 }
@@ -263,6 +264,9 @@ func validatePermissions(permissions []string) error {
 }
 
 func validatePanel(p Panel, m Manifest) error {
+	if p.Layout != "" && p.Layout != "toolbar" && p.Layout != "dialog" {
+		return errors.New("插件面板布局不受支持")
+	}
 	c := m.Contributions[0]
 	if p.ID != c.Panel || p.ActionID != c.ActionID || len(p.Controls) == 0 || len(p.Controls) > 10 {
 		return errors.New("面板必须绑定清单动作，并声明 1 至 10 个控件")
