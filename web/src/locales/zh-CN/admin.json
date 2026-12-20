@@ -1,4 +1,38 @@
 {
+  "productPlugins": {
+    "superOnly": "仅实例超级管理员可管理画布插件",
+    "openCanvas": "打开画布",
+    "upload": "上传安装包",
+    "working": "处理中…",
+    "retry": "重试",
+    "loading": "正在读取已安装插件…",
+    "empty": "尚未安装画布插件",
+    "enabled": "已启用",
+    "disabled": "已停用",
+    "disable": "停用",
+    "enable": "启用",
+    "rollback": "切换到旧版本",
+    "uninstall": "卸载",
+    "confirmRemove": "卸载 {{id}}？",
+    "review": "核对安装包",
+    "cancel": "取消",
+    "install": "安装并启用",
+    "installed": "插件已安装并启用",
+    "trialFailed": "插件试加载失败，请检查安装包",
+    "unverified": "发布者未认证",
+    "hostRange": "兼容的连镜版本",
+    "imageAction": "图片节点动作",
+    "permissions": "申请的权限",
+    "added": "（新增）",
+    "permission": {
+      "image_read": "读取当前图片",
+      "asset_create": "保存处理后的图片素材",
+      "node_create": "新建图片节点",
+      "node_replace": "替换当前节点的图片",
+      "node_update": "修改当前节点标题",
+      "history_commit": "提交可撤销的画布编辑"
+    }
+  },
   "shell": {
     "title": "AI 配置管理",
     "entering": "正在进入后台",
@@ -212,6 +246,7 @@
     "yearsAgo": "{{count}} 年前"
   },
   "nav": {
+    "productPlugins": "画布插件",
     "ai": "AI 配置",
     "overview": "总览",
     "plugins": "插件",

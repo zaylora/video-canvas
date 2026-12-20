@@ -7,6 +7,7 @@ import type { Recovery } from "@/utils/canvas/draft-reconcile";
 import { usePersonalGraphAdapter } from "@/hooks/use-personal-graph-adapter";
 
 import { buildAddNodeItems } from "@/components/canvas-workbench/add-node-items";
+import { ProductPluginCatalog } from "@/product-plugins/catalog";
 import { PersonalWorkbench } from "./personal-workbench";
 import { useEditableCanvasShortcuts } from "./editable-canvas-workbench";
 
@@ -42,18 +43,20 @@ export const Flow = memo(function Flow({
   };
   const shortcuts = useEditableCanvasShortcuts();
   return (
-    <CanvasEditor
-      canvas={canvas}
-      gpuOverview
-      recovery={recovery}
-      onConflict={onConflict}
-      graphAdapter={graphAdapter}
-      takeoverState={takeoverState}
-      onTakeover={onTakeover}
-      saveRef={saveRef}
-      menuItems={buildAddNodeItems}
-      onOpenShortcuts={shortcuts.openShortcuts}
-      sessionHost={<PersonalWorkbench shortcuts={shortcuts} />}
-    />
+    <ProductPluginCatalog enabled={!readOnly}>
+      <CanvasEditor
+        canvas={canvas}
+        gpuOverview
+        recovery={recovery}
+        onConflict={onConflict}
+        graphAdapter={graphAdapter}
+        takeoverState={takeoverState}
+        onTakeover={onTakeover}
+        saveRef={saveRef}
+        menuItems={buildAddNodeItems}
+        onOpenShortcuts={shortcuts.openShortcuts}
+        sessionHost={<PersonalWorkbench shortcuts={shortcuts} />}
+      />
+    </ProductPluginCatalog>
   );
 });

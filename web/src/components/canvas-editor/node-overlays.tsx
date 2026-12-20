@@ -1,3 +1,5 @@
+import { useProductPluginCatalog } from "@/product-plugins/catalog";
+import { PluginMenu, PluginToolbar, pluginKey } from "@/product-plugins/toolbar";
 import { useCallback, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { NodeToolbar, Position, useStore } from "@xyflow/react";
@@ -103,6 +105,12 @@ export function NodeOverlays({
   const previewNode = useNodePreview();
   const library = useCanvasSessionLibrary(personalCanvasLibrary);
   const { toolbarExtra, toolbarVisible, readOnly } = useNodeExtensions();
+  const plugins = useProductPluginCatalog();
+  const [activePlugin, setActivePlugin] = useState<string | null>(null);
+  const availablePlugins =
+    data.kind === "image" && data.src && data.assetId && data.status !== "running" ? plugins : [];
+  const plugin = availablePlugins.find((entry) => pluginKey(entry) === activePlugin);
+
   const { width, shift } = usePanelPlacement(id);
   const paneBusy = usePaneBusy();
   const nodeDragging = useNodeDragging(id);
@@ -270,6 +278,18 @@ export function NodeOverlays({
   // 拖着这个节点时两块都收起，松手后重新浮出来
   if (nodeDragging) return null;
 
+  if (plugin && data.src && data.assetId) {
+    return (
+      <PluginToolbar
+        key={pluginKey(plugin)}
+        id={id}
+        data={{ ...data, src: data.src, assetId: data.assetId }}
+        entry={plugin}
+        close={() => setActivePlugin(null)}
+      />
+    );
+  }
+
   // 扩图模式：框 + 面板取代平时的功能区和生成面板
   if (outpainting) return <OutpaintOverlay id={id} data={mediaData} />;
 
@@ -313,35 +333,48 @@ export function NodeOverlays({
                 ) : null)
               }
               extra={
-                filing && filingImage ? (
-                  <>
-                    <ChromeTooltip label={filingStatus ? "查看人像备案" : "备案虚拟人像"}>
-                      <ChromeButton
-                        aria-label={filingStatus ? `查看人像备案，${filingStatus}` : "备案虚拟人像"}
-                        aria-haspopup="dialog"
-                        onClick={() =>
-                          filingStatus
-                            ? filing.show(filingImage)
-                            : filing.start({ ids: [filingImage] })
-                        }
-                      >
-                        <ScanFace />
-                        {filingStatus && (
-                          <span
-                            className={
-                              summary === "active" ? "text-status-success text-xs" : "text-xs"
-                            }
-                          >
-                            {filingStatus}
-                          </span>
-                        )}
-                      </ChromeButton>
-                    </ChromeTooltip>
-                    {importedRelations && <ImportedRelationDetails relations={importedRelations} />}
-                  </>
-                ) : importedRelations ? (
-                  <ImportedRelationDetails relations={importedRelations} />
-                ) : undefined
+                <>
+                  <PluginMenu
+                    entries={availablePlugins}
+                    onPick={(entry) => {
+                      leaveImageEditModes();
+                      setActivePlugin(pluginKey(entry));
+                    }}
+                  />
+                  {filing && filingImage ? (
+                    <>
+                      <ChromeTooltip label={filingStatus ? "查看人像备案" : "备案虚拟人像"}>
+                        <ChromeButton
+                          aria-label={
+                            filingStatus ? `查看人像备案，${filingStatus}` : "备案虚拟人像"
+                          }
+                          aria-haspopup="dialog"
+                          onClick={() =>
+                            filingStatus
+                              ? filing.show(filingImage)
+                              : filing.start({ ids: [filingImage] })
+                          }
+                        >
+                          <ScanFace />
+                          {filingStatus && (
+                            <span
+                              className={
+                                summary === "active" ? "text-status-success text-xs" : "text-xs"
+                              }
+                            >
+                              {filingStatus}
+                            </span>
+                          )}
+                        </ChromeButton>
+                      </ChromeTooltip>
+                      {importedRelations && (
+                        <ImportedRelationDetails relations={importedRelations} />
+                      )}
+                    </>
+                  ) : importedRelations ? (
+                    <ImportedRelationDetails relations={importedRelations} />
+                  ) : undefined}
+                </>
               }
             />
           </motion.div>

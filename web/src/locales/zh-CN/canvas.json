@@ -1,4 +1,13 @@
 {
+  "productPlugins": {
+    "menu": "插件",
+    "resize": "调整选框",
+    "undo": "撤销上一步调整",
+    "close": "关闭插件",
+    "loading": "正在打开插件…",
+    "sourceChanged": "画布、图片或插件已变化，请退出后重新打开",
+    "failed": "插件操作失败，请重试"
+  },
   "characterUi": {
     "namedPlayPause": "{{label}}（点击试听 / 暂停）",
     "pauseNamed": "暂停试听：{{label}}",

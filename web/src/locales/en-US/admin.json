@@ -1,4 +1,38 @@
 {
+  "productPlugins": {
+    "superOnly": "Only instance super admins can manage canvas plugins",
+    "openCanvas": "Open canvases",
+    "upload": "Upload package",
+    "working": "Working…",
+    "retry": "Retry",
+    "loading": "Loading installed plugins…",
+    "empty": "No canvas plugins installed",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "disable": "Disable",
+    "enable": "Enable",
+    "rollback": "Switch to an earlier version",
+    "uninstall": "Uninstall",
+    "confirmRemove": "Uninstall {{id}}?",
+    "review": "Review package",
+    "cancel": "Cancel",
+    "install": "Install and enable",
+    "installed": "Plugin installed and enabled",
+    "trialFailed": "The plugin could not start. Check the package and try again.",
+    "unverified": "Unverified publisher",
+    "hostRange": "Compatible host versions",
+    "imageAction": "Image node action",
+    "permissions": "Requested permissions",
+    "added": "(new)",
+    "permission": {
+      "image_read": "Read the current image",
+      "asset_create": "Save the processed image",
+      "node_create": "Create an image node",
+      "node_replace": "Replace the image on the current node",
+      "node_update": "Rename the current node",
+      "history_commit": "Commit an undoable canvas edit"
+    }
+  },
   "shell": {
     "title": "AI configuration",
     "entering": "Entering admin console",
@@ -212,6 +246,7 @@
     "yearsAgo": "{{count}} years ago"
   },
   "nav": {
+    "productPlugins": "Canvas plugins",
     "ai": "AI configuration",
     "overview": "Overview",
     "plugins": "Plugins",

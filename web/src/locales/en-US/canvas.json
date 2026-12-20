@@ -1,4 +1,13 @@
 {
+  "productPlugins": {
+    "menu": "Plugins",
+    "resize": "Resize selection",
+    "undo": "Undo last adjustment",
+    "close": "Close plugin",
+    "loading": "Opening plugin…",
+    "sourceChanged": "The canvas, image, or plugin changed. Close and reopen the plugin.",
+    "failed": "The plugin action failed. Try again."
+  },
   "characterUi": {
     "namedPlayPause": "{{label}} (click to preview or pause)",
     "pauseNamed": "Pause preview: {{label}}",

@@ -1,0 +1,30 @@
+# 画布插件 SDK v1
+
+实例超级管理员在「管理后台 → 系统设置 → 画布插件」上传独立 ZIP，核对插件 ID、版本、宿主范围、摘要和权限，再点「安装并启用」。升级使用同样的上传流程。旧版可从列表切回，停用或卸载后，用户先前保存的结果仍是普通图片节点。
+
+启用后，在普通个人画布选中一张编辑状态下的已保存图片，点击节点工具栏的「插件」，再选动作。关闭动作会丢弃草稿。提交成功后，画布的撤销命令可以回退这次节点编辑。
+
+## 独立工程
+
+ZIP 根目录包含三项，打包时直接传文件路径，避免额外目录条目。
+
+```sh
+zip -q image-tools-1.0.0.zip manifest.json dist/main.js ui/panel.json
+```
+
+- `manifest.json` 声明 `schemaVersion: 1`、`sdkVersion: 1`、`pluginId`、`title`、`version`、`hostRange`、`entry: "dist/main.js"`、`ui: "ui/panel.json"`、`permissions` 和一个 `contributions` 条目。贡献项包含 `surface: "canvas.nodeToolbar"`、`nodeTypes: ["image"]`、`actionId`、`label` 和 `panel`。
+- `ui/panel.json` 的 `id` 与 `actionId` 对应清单，`selection: true` 开启宿主选框。按显示顺序在 `controls` 声明 `button` 或 `select`，各有独立的 `event` 和 `label`。按钮可以声明 `primary: true`，选择器声明 `options` 和其中的一个 `default`。
+- `dist/main.js` 是一个 UTF-8 经典脚本，可以由独立 TypeScript 工程构建。入口通过 `definePlugin(1, actions)` 注册，以清单中的 `actionId` 作为函数名。控件事件携带 `event`、可选 `value`、归一化 `crop`、`rotation`、可选翻转值和原图 `image.width/height`。
+
+动作可返回 `null` 或下列意图。图片意图带 `crop: { x, y, width, height }`、`rotation`（0、90、180 或 270）、可选的 `flipX`、`flipY`。所有选框数值是原图宽高的比例。
+
+| 意图 | 字段 | 所需权限 |
+| --- | --- | --- |
+| `preview` | 图片意图 | `canvas.image.read` |
+| `create-node` | 图片意图，可选 `label` | `canvas.image.read`、`canvas.asset.create`、`canvas.node.create`、`canvas.history.commit` |
+| `replace-node` | 图片意图，可选 `label` | `canvas.image.read`、`canvas.asset.create`、`canvas.node.replace`、`canvas.history.commit` |
+| `update-node` | `label` | `canvas.image.read`、`canvas.node.update`、`canvas.history.commit` |
+
+例如，插件可以在选择比例时返回 `preview`，在按下保存时返回同样的图片参数和 `type: "create-node"`。宿主渲染并上传结果，再写入画布历史。当前 SDK 的图片处理原语是裁切、旋转和翻转，宿主限制结果长边为 4096 像素。
+
+已批准的包存于实例数据库。同一个插件的同一个版本号对应唯一内容。修改后提升版本号再打包。`hostRange` 支持由空格连接的一个到四个比较条件，例如 `>=0.8.5 <1.0.0`。未注入发行版本号的 `dev` 构建校验比较条件的语法和 SDK 版本。

@@ -6,6 +6,7 @@ describe("后台导航", () => {
   test("“系统设置”分组下，存储配置之后依次是图片服务、注册设置、定价设置、邮件服务、公告、登录页展示、版本与升级", () => {
     const group = ADMIN_NAV.find((item) => item.label === "settings");
     expect(group?.items.map((item) => [item.to, item.label])).toEqual([
+      ["product-plugins", "productPlugins"],
       ["settings/storage", "storage"],
       ["settings/image-processor", "imageProcessor"],
       ["settings/register", "register"],

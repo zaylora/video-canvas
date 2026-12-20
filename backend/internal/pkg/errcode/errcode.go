@@ -416,3 +416,11 @@ var (
 	ErrCLIDeviceUserCode = def(20013, "用户码不对或已过期", http.StatusBadRequest)
 	ErrCLIDeviceDisabled = def(20014, "账号已停用，不能授权命令行登录", http.StatusForbidden)
 )
+
+// 画布节点插件 70xxx。
+var (
+	ErrProductPluginInvalid  = def(70001, "画布插件安装包无效", http.StatusUnprocessableEntity)
+	ErrProductPluginTooLarge = def(70002, "画布插件安装包超过 10 MiB", http.StatusRequestEntityTooLarge)
+	ErrProductPluginConflict = def(70003, "插件状态或预检已变化，请刷新后重试", http.StatusConflict)
+	ErrProductPluginNotFound = def(70004, "画布插件或版本不可用", http.StatusNotFound)
+)

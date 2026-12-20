@@ -50,11 +50,12 @@ type Handlers struct {
 	CanvasShare         *handler.CanvasShareHandler
 	CanvasCollaboration *handler.CanvasCollaborationHandler
 	DramaShare          *handler.DramaShareHandler
-	DramaSegment        *handler.DramaSegmentHandler        // 分集片段编辑、排序与视频/首帧生成
-	Files               gin.HandlerFunc                     // 素材稳定地址 /files/*：本地存储直出，对象存储签名后 302
-	AIModel             *handler.AIModelHandler             // 面向画布的模型清单
-	AdminAI             *handler.AdminAIHandler             // AI 模型配置管理
-	AdminCatalog        *handler.AdminCatalogHandler        // 渠道 / 插件 / 模型的分页列表与下拉 options
+	DramaSegment        *handler.DramaSegmentHandler // 分集片段编辑、排序与视频/首帧生成
+	Files               gin.HandlerFunc              // 素材稳定地址 /files/*：本地存储直出，对象存储签名后 302
+	AIModel             *handler.AIModelHandler      // 面向画布的模型清单
+	AdminAI             *handler.AdminAIHandler      // AI 模型配置管理
+	AdminCatalog        *handler.AdminCatalogHandler // 渠道 / 插件 / 模型的分页列表与下拉 options
+	ProductPlugin       *handler.ProductPluginHandler
 	AdminPlugin         *handler.AdminPluginHandler         // 协议插件管理
 	AdminChannel        *handler.AdminChannelHandler        // 渠道管理
 	AdminStats          *handler.AdminStatsHandler          // 总览页任务统计
@@ -429,6 +430,15 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		adminAI.GET("/filing-batches/:id", h.VirtualHuman.AdminFilingBatch)
 		adminAI.GET("/filing-channel-stats", h.VirtualHuman.AdminFilingChannelStats)
 		superOnly := middleware.RequireSuperAdmin(h.AdminRole)
+		if h.ProductPlugin != nil {
+			productPlugins := auth.Group("/admin/product-plugins", superOnly)
+			productPlugins.GET("", h.ProductPlugin.List)
+			productPlugins.POST("/preflight", h.ProductPlugin.Preflight)
+			productPlugins.POST("/install", h.ProductPlugin.Install)
+			productPlugins.POST("/:id/:operation", h.ProductPlugin.Operate)
+			auth.GET("/product-plugin-contributions", h.ProductPlugin.Contributions)
+			auth.GET("/product-plugins/:id/versions/:version/bundle", h.ProductPlugin.Bundle)
+		}
 		adminAI.GET("/me", h.AdminMe.Me)
 		adminAI.GET("/stats", h.AdminStats.Stats)
 		adminAI.GET("/overview", h.AdminCatalog.Overview)

@@ -32,7 +32,9 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
 export const shouldLogRequest = (url: string | undefined) =>
-  !!url && LOGGED_PREFIXES.some((prefix) => url.startsWith(prefix));
+  !!url &&
+  !url.startsWith("/admin/product-plugins") &&
+  LOGGED_PREFIXES.some((prefix) => url.startsWith(prefix));
 
 /**
  * 请求体里值要隐藏的字段：存储配置的新建与测试请求带着 secret_key 明文；

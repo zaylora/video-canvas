@@ -1,5 +1,6 @@
 import {
   Activity,
+  Blocks,
   ArrowUpCircle,
   Clapperboard,
   Coins,
@@ -68,6 +69,7 @@ export const ADMIN_NAV: AdminNavSection[] = [
   {
     label: "settings",
     items: [
+      { to: "product-plugins", label: "productPlugins", icon: Blocks },
       { to: "settings/storage", label: "storage", icon: HardDrive },
       { to: "settings/image-processor", label: "imageProcessor", icon: ImageDown },
       { to: "settings/register", label: "register", icon: UserPlus },

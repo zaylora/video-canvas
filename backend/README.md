@@ -370,3 +370,16 @@ docker compose logs agent plugin-runner | grep '<编号>'
 | POST | /api/v1/dramas/:id/planning/estimate | 继续规划的自动部分积分和耗时预估。 |
 | POST | /api/v1/dramas/:id/planning/retry-builtin | 自定义改编正文失败后恢复内置并继续。 |
 | GET | /api/v1/dramas/:id/units[/:no] | 原文目录 / 单元正文，列表支持 from、to。 |
+
+### 画布插件
+
+| 方法 | 路径 | 鉴权 | 用途 |
+|---|---|---|---|
+| GET | /api/v1/admin/product-plugins | super_admin | 读取已安装版本和活动状态 |
+| POST | /api/v1/admin/product-plugins/preflight | super_admin | multipart 字段 `file`，校验 ZIP 并获取预检令牌 |
+| POST | /api/v1/admin/product-plugins/install | super_admin | 确认预检令牌、摘要、权限和修订后安装并启用 |
+| POST | /api/v1/admin/product-plugins/:id/:operation | super_admin | 启用、停用、回滚或卸载，提交预期修订 |
+| GET | /api/v1/product-plugin-contributions | 登录账号 | 已启用的图片节点动作 |
+| GET | /api/v1/product-plugins/:id/versions/:version/bundle | 登录账号 | 读取指定活动版本，供浏览器启动隔离运行环境 |
+
+安装包结构和开发接口见 [画布插件开发说明](../docs/canvas-product-plugin.zh-CN.md)。
