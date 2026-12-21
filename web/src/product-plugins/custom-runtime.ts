@@ -1,14 +1,14 @@
 import type { PluginBundle } from "@/api/product-plugins/type";
 
-/** 插件代码只进入无同源权限的 iframe，通过私有消息通道拿到当前图片与提交结果。 */
-const frameHTML = `<!doctype html>
+/** 插件代码只进入无同源权限的 iframe，通过私有消息通道拿到当前素材与提交结果。 */
+const frameHTML = (sdkVersion: number) => `<!doctype html>
 <html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'">
 <style>html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}</style>
 </head><body><div id="root"></div><script>
 let register;
 window.definePluginUI = (version, actions) => {
-  if (version !== 1 || !actions || register) throw new Error("Invalid UI registration");
+  if (version !== ${sdkVersion} || !actions || register) throw new Error("Invalid UI registration");
   register = actions;
 };
 addEventListener("message", function initialize(event) {
@@ -22,9 +22,17 @@ addEventListener("message", function initialize(event) {
     const request = pending.get(data.id);
     if (!request) return;
     pending.delete(data.id);
-    if (data.ok) request.resolve();
+    if (data.progress !== undefined) { pending.set(data.id, request); request.progress?.(data.progress); return; }
+    if (data.ok) request.resolve(data.value);
     else request.reject(new Error(data.message || "Plugin result rejected"));
   };
+  function call(method, input = {}, progress) {
+    const id = ++sequence;
+    return new Promise((resolve,reject)=>{
+      pending.set(id,{resolve,reject,progress});
+      port.postMessage({type:"video",id,method,input});
+    });
+  }
   const url = URL.createObjectURL(new Blob([data.script], {type:"text/javascript"}));
   const script = document.createElement("script");
   script.src = url;
@@ -37,7 +45,14 @@ addEventListener("message", function initialize(event) {
       if (data.source) {
         await action({
           root: document.getElementById("root"),
-          image: data.source,
+          ...(data.context ? {
+            video: data.source, context:data.context,
+            api: {
+              read:()=>call("read"), metadata:()=>call("metadata"),
+              frame:input=>call("frame",input), thumbnails:input=>call("thumbnails",input),
+              trim:(input,progress)=>call("trim",input,progress)
+            }
+          } : {image:data.source}),
           theme: data.theme,
           locale: data.locale,
           commit(result) {
@@ -59,6 +74,8 @@ addEventListener("message", function initialize(event) {
 
 type RuntimeOptions = {
   source?: Blob;
+  context?: object;
+  onVideo?: (method: string, input: unknown, progress: (ratio: number) => void) => Promise<unknown>;
   theme?: string;
   locale?: string;
   onCommit?: (result: unknown) => Promise<void>;
@@ -116,6 +133,7 @@ export function mountCustomPlugin(
         script: bundle.script,
         action: bundle.panel.actionId,
         source: options.source,
+        context: options.context,
         theme: options.theme,
         locale: options.locale,
       },
@@ -123,8 +141,38 @@ export function mountCustomPlugin(
       [channel.port2],
     );
   });
+  let videoBusy = false;
   channel.port1.onmessage = ({ data }) => {
     if (closed || !data || typeof data !== "object") return;
+    if (
+      data.type === "video" &&
+      options.onVideo &&
+      typeof data.method === "string" &&
+      Number.isSafeInteger(data.id)
+    ) {
+      const id = data.id;
+      if (videoBusy || committing) {
+        channel.port1.postMessage({ id, ok: false });
+        return;
+      }
+      videoBusy = true;
+      void options
+        .onVideo(data.method, data.input, (progress) => {
+          if (!closed) channel.port1.postMessage({ id, progress });
+        })
+        .then(
+          (value) => {
+            if (!closed) channel.port1.postMessage({ id, ok: true, value });
+          },
+          () => {
+            if (!closed) channel.port1.postMessage({ id, ok: false });
+          },
+        )
+        .finally(() => {
+          videoBusy = false;
+        });
+      return;
+    }
     if (data.type === "ready") {
       if (!mounted) {
         mounted = true;
@@ -142,7 +190,7 @@ export function mountCustomPlugin(
       options.onCommit
     ) {
       const id = data.id;
-      if (committing) {
+      if (committing || videoBusy) {
         channel.port1.postMessage({ id, ok: false });
         return;
       }
@@ -167,7 +215,7 @@ export function mountCustomPlugin(
         });
     }
   };
-  frame.srcdoc = frameHTML;
+  frame.srcdoc = frameHTML(bundle.manifest.sdkVersion);
   container.append(frame);
   return { ready, close: release };
 }

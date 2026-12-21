@@ -38,6 +38,7 @@ export function buildPluginImageFileOutput({
   nodes,
   aspect,
   fileName,
+  kind = "image",
   intent,
   newId = () => crypto.randomUUID(),
 }: {
@@ -45,6 +46,7 @@ export function buildPluginImageFileOutput({
   nodes: FlowNode[];
   aspect: number;
   fileName: string;
+  kind?: "image" | "video";
   intent: { label?: string; linkFromSource?: boolean };
   newId?: () => string;
 }): { node: CanvasNode; edge?: CanvasEdge } {
@@ -55,8 +57,8 @@ export function buildPluginImageFileOutput({
     position: placeBeside({ source, nodes, size }),
     ...size,
     data: {
-      kind: "image",
-      mediaType: "image",
+      kind,
+      mediaType: kind,
       status: "running",
       uploadProgress: 0,
       uploaded: true,

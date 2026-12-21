@@ -13,6 +13,8 @@ export function CustomPluginDialog({
   bundle,
   open,
   loadSource,
+  context,
+  onVideo,
   onCommit,
   onClose,
   onClosed,
@@ -20,16 +22,18 @@ export function CustomPluginDialog({
   bundle: PluginBundle;
   open: boolean;
   loadSource: (signal: AbortSignal) => Promise<Blob>;
+  context?: object;
+  onVideo?: (method: string, input: unknown, progress: (ratio: number) => void) => Promise<unknown>;
   onCommit: (result: unknown) => Promise<void>;
   onClose: () => void;
   onClosed: () => void;
 }) {
   const { t, i18n } = useTranslation("canvas");
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
-  const callbacks = useRef({ loadSource, onCommit, onClose });
+  const callbacks = useRef({ loadSource, onCommit, onClose, context, onVideo });
   useLayoutEffect(() => {
-    callbacks.current = { loadSource, onCommit, onClose };
-  }, [loadSource, onCommit, onClose]);
+    callbacks.current = { loadSource, onCommit, onClose, context, onVideo };
+  }, [loadSource, onCommit, onClose, context, onVideo]);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const locale = i18n.language;
   useLayoutEffect(() => {
@@ -43,6 +47,8 @@ export function CustomPluginDialog({
         controller.signal.throwIfAborted();
         runtime = mountCustomPlugin(element, bundle, {
           source,
+          context: callbacks.current.context,
+          onVideo: callbacks.current.onVideo,
           locale,
           theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
           onCommit: (result) => callbacks.current.onCommit(result),

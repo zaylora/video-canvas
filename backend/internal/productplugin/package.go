@@ -42,7 +42,17 @@ type Manifest struct {
 	Permissions   []string       `json:"permissions"`
 }
 
-// Contribution 声明图片节点工具条中的一个动作。
+// MediaNodeType 是首阶段允许插件贡献的媒体节点类型。
+type MediaNodeType string
+
+const (
+	// MediaNodeImage 表示图片节点。
+	MediaNodeImage MediaNodeType = "image"
+	// MediaNodeVideo 表示视频节点。
+	MediaNodeVideo MediaNodeType = "video"
+)
+
+// Contribution 声明媒体节点工具条中的一个动作。
 type Contribution struct {
 	Surface   string   `json:"surface"`
 	NodeTypes []string `json:"nodeTypes"`
@@ -164,7 +174,7 @@ func decode(raw []byte, target any) error {
 
 // Validate 确认清单可用于当前宿主版本。
 func (m Manifest) Validate(hostVersion string) error {
-	if m.SchemaVersion != 1 || m.SDKVersion != 1 || m.Entry != "dist/main.js" || m.UI != "ui/panel.json" {
+	if m.SchemaVersion != m.SDKVersion || (m.SDKVersion != 1 && m.SDKVersion != 2) || m.Entry != "dist/main.js" || m.UI != "ui/panel.json" {
 		return errors.New("清单版本、SDK 版本或入口不受支持")
 	}
 	if !pluginID.MatchString(m.PluginID) || !validVersion(m.Version) || !validLabel(m.Title) {
@@ -174,13 +184,18 @@ func (m Manifest) Validate(hostVersion string) error {
 		return errors.New("插件与当前连镜版本不兼容，或版本范围格式无效")
 	}
 	if len(m.Contributions) != 1 || !validContribution(m.Contributions[0]) {
-		return errors.New("SDK v1 要求一个图片节点工具条动作")
+		return errors.New("SDK 要求一个图片或视频节点工具条动作")
 	}
-	return validatePermissions(m.Permissions)
+	kind := m.Contributions[0].NodeTypes[0]
+	if (kind == "video") != (m.SDKVersion == 2) {
+		return errors.New("图片使用 SDK v1，视频使用 SDK v2")
+	}
+	return validatePermissions(kind, m.Permissions)
 }
 
 func validContribution(c Contribution) bool {
-	return c.Surface == "canvas.nodeToolbar" && slices.Equal(c.NodeTypes, []string{"image"}) &&
+	return c.Surface == "canvas.nodeToolbar" && len(c.NodeTypes) == 1 &&
+		(c.NodeTypes[0] == string(MediaNodeImage) || c.NodeTypes[0] == string(MediaNodeVideo)) &&
 		identifier.MatchString(c.ActionID) && identifier.MatchString(c.Panel) && validLabel(c.Label) && validIcon(c.Icon)
 }
 
@@ -243,12 +258,21 @@ func matchesConstraint(host, term string) bool {
 	}
 }
 
-func validatePermissions(permissions []string) error {
+func validatePermissions(nodeType string, permissions []string) error {
 	seen := make(map[string]bool)
 	for _, permission := range permissions {
 		switch permission {
-		case "canvas.image.read", "canvas.asset.create", "canvas.node.create",
+		case "canvas.image.read":
+			if nodeType != "image" {
+				return errors.New("视频工具不可申请图片读取权限")
+			}
+		case "canvas.asset.create", "canvas.node.create",
 			"canvas.node.replace", "canvas.node.update", "canvas.history.commit":
+		case "canvas.selection.read", "canvas.video.read", "canvas.video.metadata",
+			"canvas.video.frame", "canvas.video.thumbnails", "canvas.video.trim":
+			if nodeType != "video" {
+				return errors.New("图片工具不可申请视频权限")
+			}
 		default:
 			return errors.New("清单包含不支持的权限")
 		}
@@ -257,8 +281,11 @@ func validatePermissions(permissions []string) error {
 		}
 		seen[permission] = true
 	}
-	if !seen["canvas.image.read"] {
+	if nodeType == string(MediaNodeImage) && !seen["canvas.image.read"] {
 		return errors.New("图片工具必须声明读取当前图片的权限")
+	}
+	if nodeType == string(MediaNodeVideo) && !seen["canvas.video.read"] {
+		return errors.New("视频工具必须声明读取当前视频的权限")
 	}
 	return nil
 }
@@ -268,6 +295,12 @@ func validatePanel(p Panel, m Manifest) error {
 		return errors.New("插件面板布局不受支持")
 	}
 	c := m.Contributions[0]
+	if m.SDKVersion == 2 && p.Selection {
+		return errors.New("视频面板不支持图片选框")
+	}
+	if m.SDKVersion == 2 && p.Layout != "custom" && !slices.Contains(m.Permissions, "canvas.video.metadata") {
+		return errors.New("视频工具栏与标准弹窗需要视频元数据权限")
+	}
 	if p.Layout == "custom" {
 		if p.ID != c.Panel || p.ActionID != c.ActionID || p.Selection || len(p.Controls) != 0 {
 			return errors.New("自定义面板由插件渲染，不可同时声明宿主控件")

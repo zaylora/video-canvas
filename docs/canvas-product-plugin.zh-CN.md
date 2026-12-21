@@ -66,4 +66,47 @@ definePluginUI(1, {
 
 当前 SDK 的图片处理原语是裁切、旋转和翻转，宿主限制结果长边为 4096 像素。
 
+## 视频节点协议
+
+视频节点使用 SDK v2。插件贡献项的 nodeTypes 写成 ["video"]，权限申请 canvas.video.read、canvas.video.metadata、canvas.video.frame、canvas.video.thumbnails、canvas.video.trim。
+
+视频插件可以使用宿主弹窗完成视频修剪和截帧，也可以使用 layout: "custom" 自己绘制播放器、时间线、字幕和调色界面。视频结果可以创建视频节点、创建图片节点或替换当前视频。宿主负责编码或上传进度、结果校验、连线、失败重试和画布撤销。
+
+## 视频节点协议 v2
+
+SDK v2 在同一套安装包协议上增加视频节点贡献点。视频插件的清单把 nodeTypes 写成 ["video"]，并申请视频权限。
+
+视频入口示例
+
+    {
+      "surface": "canvas.nodeToolbar",
+      "nodeTypes": ["video"],
+      "actionId": "video.trim",
+      "label": "视频修剪",
+      "icon": "scissors",
+      "panel": "video-trim"
+    }
+
+视频插件会在当前会话获得受控视频上下文，包含 nodeId、assetId、label、width、height、duration、frameRate、hasAudio 和 readOnly。
+
+首阶段提供读取视频、读取元数据、生成时间轴缩略图、截取指定时间帧和视频修剪能力。插件可以返回视频结果，或者将指定视频帧作为图片结果写回画布。
+
+    {
+      "type": "create-node",
+      "mediaType": "video",
+      "video": outputBlob,
+      "label": "修剪后视频",
+      "linkFromSource": true
+    }
+
+    {
+      "type": "create-node",
+      "mediaType": "image",
+      "image": frameBlob,
+      "label": "视频帧 00:03.20",
+      "linkFromSource": true
+    }
+
+自定义视频编辑使用 layout: "custom" 和 definePluginUI。插件自己绘制播放器、时间线、字幕、调色和参数界面。宿主负责隔离运行、视频授权、结果校验、上传、节点创建、连线、进度、重试和撤销。
+
 已批准的包存于实例数据库。同一个插件的同一个版本号对应唯一内容。修改后提升版本号再打包。`hostRange` 支持由空格连接的一个到四个比较条件，例如 `>=0.8.5 <1.0.0`。未注入发行版本号的 `dev` 构建校验比较条件的语法和 SDK 版本。

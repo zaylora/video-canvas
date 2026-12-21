@@ -80,6 +80,36 @@ func TestReadPackageKeepsCustomUI(t *testing.T) {
 	}
 }
 
+func TestReadVideoContributionAndPermissions(t *testing.T) {
+	videoManifest := strings.ReplaceAll(strings.ReplaceAll(manifest, `Version":1`, `Version":2`), `"nodeTypes":["image"]`, `"nodeTypes":["video"]`)
+	videoManifest = strings.Replace(videoManifest, `"actionId":"crop"`, `"actionId":"video.trim"`, 1)
+	videoManifest = strings.Replace(videoManifest, `"label":"Crop"`, `"label":"视频修剪"`, 1)
+	videoManifest = strings.Replace(videoManifest, `"permissions":["canvas.image.read","canvas.asset.create","canvas.node.create","canvas.history.commit"]`, `"permissions":["canvas.selection.read","canvas.video.read","canvas.video.metadata","canvas.video.thumbnails","canvas.video.trim","canvas.asset.create","canvas.node.create","canvas.history.commit"]`, 1)
+	videoPanel := strings.Replace(strings.Replace(panel, `"selection":true`, `"layout":"dialog"`, 1), `"actionId":"crop"`, `"actionId":"video.trim"`, 1)
+	pkg, err := productplugin.Read(archive(t, videoManifest, videoPanel), "v0.8.5")
+	if err != nil || pkg.Manifest.Contributions[0].NodeTypes[0] != "video" {
+		t.Fatalf("video package = %+v, err = %v", pkg, err)
+	}
+}
+
+func TestMediaVersionAndGrants(t *testing.T) {
+	v2 := strings.NewReplacer(`Version":1`, `Version":2`, `["image"]`, `["video"]`, "canvas.image.read", "canvas.video.read").Replace(manifest)
+	custom := `{"id":"crop-panel","actionId":"crop","layout":"custom","controls":[]}`
+	if _, err := productplugin.Read(archive(t, v2, custom), "dev"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		strings.Replace(v2, `"sdkVersion":2`, `"sdkVersion":1`, 1),
+		strings.Replace(v2, "canvas.video.read", "canvas.image.read", 1),
+		strings.Replace(manifest, "canvas.asset.create", "canvas.video.trim", 1),
+		strings.Replace(v2, "canvas.video.read", "canvas.video.frame", 1),
+	} {
+		if _, err := productplugin.Read(archive(t, bad, custom), "dev"); err == nil {
+			t.Fatal("accepted invalid version or permission")
+		}
+	}
+}
+
 func TestReadRejectsInvalidPackage(t *testing.T) {
 	cases := map[string][]byte{
 		"path":                 archive(t, manifest, panel, "../entry.js"),

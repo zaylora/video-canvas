@@ -261,6 +261,13 @@ export default function ProductPluginsPage() {
 }
 
 const permissionLabels = {
+  "canvas.selection.read": "productPlugins.permission.selection_read",
+  "canvas.video.read": "productPlugins.permission.video_read",
+  "canvas.video.metadata": "productPlugins.permission.video_metadata",
+  "canvas.video.frame": "productPlugins.permission.video_frame",
+  "canvas.video.thumbnails": "productPlugins.permission.video_thumbnails",
+  "canvas.video.trim": "productPlugins.permission.video_trim",
+
   "canvas.image.read": "productPlugins.permission.image_read",
   "canvas.asset.create": "productPlugins.permission.asset_create",
   "canvas.node.create": "productPlugins.permission.node_create",
@@ -285,7 +292,8 @@ function Review({ draft }: { draft: PluginPreflight }) {
         {t("productPlugins.hostRange")} <code>{manifest.hostRange}</code>
       </p>
       <p>
-        {t("productPlugins.imageAction")} {action?.label}
+        {t(manifest.sdkVersion === 2 ? "productPlugins.videoAction" : "productPlugins.imageAction")}{" "}
+        {action?.label}
       </p>
       <p className="text-muted-foreground break-all">
         <code>SHA-256 {digest}</code>

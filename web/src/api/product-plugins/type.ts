@@ -1,12 +1,18 @@
-export type PluginAction = { actionId: string; label: string; panel: string; icon?: string };
+export type PluginAction = {
+  nodeTypes?: ["image"] | ["video"];
+  actionId: string;
+  label: string;
+  panel: string;
+  icon?: string;
+};
 
 export type PluginManifest = {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   pluginId: string;
   version: string;
   title: string;
   hostRange: string;
-  sdkVersion: 1;
+  sdkVersion: 1 | 2;
   contributions: PluginAction[];
   permissions: string[];
 };

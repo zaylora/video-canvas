@@ -109,7 +109,15 @@ export function NodeOverlays({
   const plugins = useProductPluginCatalog();
   const [activePlugin, setActivePlugin] = useState<string | null>(null);
   const availablePlugins =
-    data.kind === "image" && data.src && data.assetId && data.status !== "running" ? plugins : [];
+    (data.kind === "image" || data.kind === "video") &&
+    data.src &&
+    data.assetId &&
+    !data.src.startsWith("blob:") &&
+    data.uploadProgress === undefined &&
+    data.status !== "running" &&
+    (!data.mediaType || data.mediaType === data.kind)
+      ? plugins.filter((item) => item.manifest.contributions[0]?.nodeTypes?.[0] === data.kind)
+      : [];
   const plugin = availablePlugins.find((entry) => pluginKey(entry) === activePlugin);
 
   const { width, shift } = usePanelPlacement(id);

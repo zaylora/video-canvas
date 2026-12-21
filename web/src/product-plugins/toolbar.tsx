@@ -37,6 +37,7 @@ import { renderPluginImage } from "./image";
 import { buildPluginImageFileOutput, buildPluginImageOutput } from "./output";
 import { FULL_CROP, readPluginResult, type Crop, type ImageTransform } from "./result";
 import { createPluginRuntime } from "./runtime";
+import { VideoEditor } from "./video-editor";
 import { PluginSelection } from "./selection";
 
 function PluginControlButton({
@@ -135,9 +136,13 @@ export function PluginToolbar({
   const { t } = useTranslation("canvas");
   const editor = useCanvasEditor();
   const flow = useReactFlow<FlowNode, CanvasEdge>();
-  const natural = useImageSize(data.src);
+  const natural = useImageSize(data.kind === "image" ? data.src : null);
   const zoom = useStore((state) => state.transform[2]);
-  const [bundle, setBundle] = useState<PluginBundle | null>(null);
+  const [loadedSession, setLoadedSession] = useState<{
+    bundle: PluginBundle;
+    signal: AbortSignal;
+  }>();
+  const bundle = loadedSession?.bundle;
   const [dialogOpen, setDialogOpen] = useState(true);
   const customMode = bundle?.panel.layout === "custom";
   const dialogMode = bundle?.panel.layout === "dialog" || customMode;
@@ -169,7 +174,7 @@ export function PluginToolbar({
           await worker.invoke();
         }
         controller.signal.throwIfAborted();
-        setBundle(loaded);
+        setLoadedSession({ bundle: loaded, signal: controller.signal });
       } catch {
         if (!controller.signal.aborted) {
           toast.error(t("productPlugins.failed"));
@@ -214,7 +219,11 @@ export function PluginToolbar({
       !node.selected ||
       node.data.src !== source.src ||
       node.data.assetId !== source.assetId ||
-      !canReplaceImage(node.data)
+      (data.kind === "video"
+        ? node.data.kind !== "video" ||
+          node.data.status === "running" ||
+          node.data.uploadProgress !== undefined
+        : !canReplaceImage(node.data))
     )
       throw new Error(t("productPlugins.sourceChanged"));
     return node;
@@ -380,6 +389,23 @@ export function PluginToolbar({
     setUndo(undo.slice(0, -1));
   };
 
+  if (bundle && data.kind === "video" && loadedSession) {
+    return (
+      <VideoEditor
+        bundle={bundle}
+        nodeId={id}
+        assetId={source.assetId}
+        label={data.label}
+        signal={loadedSession.signal}
+        open={dialogOpen}
+        close={closeEditor}
+        closed={close}
+        verify={verify}
+        load={loadCustomSource}
+        invoke={(event) => runtime.current!.invoke(event)}
+      />
+    );
+  }
   if (customMode && bundle) {
     return (
       <CustomPluginDialog

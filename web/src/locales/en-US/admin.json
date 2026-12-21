@@ -21,16 +21,23 @@
     "trialFailed": "The plugin could not start. Check the package and try again.",
     "unverified": "Unverified publisher",
     "hostRange": "Compatible host versions",
+    "videoAction": "Video node action",
     "imageAction": "Image node action",
     "permissions": "Requested permissions",
     "added": "(new)",
     "permission": {
       "image_read": "Read the current image",
-      "asset_create": "Save the processed image",
-      "node_create": "Create an image node",
-      "node_replace": "Replace the image on the current node",
+      "asset_create": "Save processed media",
+      "node_create": "Create media nodes",
+      "node_replace": "Replace current media",
       "node_update": "Rename the current node",
-      "history_commit": "Commit an undoable canvas edit"
+      "history_commit": "Commit an undoable canvas edit",
+      "selection_read": "Read selected node details",
+      "video_read": "Read current video",
+      "video_metadata": "Read video metadata",
+      "video_frame": "Extract video frames",
+      "video_thumbnails": "Generate timeline thumbnails",
+      "video_trim": "Trim video"
     }
   },
   "shell": {

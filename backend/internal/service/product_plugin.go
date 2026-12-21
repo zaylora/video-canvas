@@ -65,7 +65,7 @@ type ProductPluginPreflight struct {
 type ProductPluginInstall struct {
 	UploadID            string   `json:"uploadId" binding:"required,uuid"`
 	Digest              string   `json:"digest" binding:"required,len=64"`
-	AcceptedPermissions []string `json:"acceptedPermissions" binding:"required,max=6"`
+	AcceptedPermissions []string `json:"acceptedPermissions" binding:"required,max=11"`
 	ExpectedRevision    *uint64  `json:"expectedRevision" binding:"required"`
 }
 

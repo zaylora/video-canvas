@@ -1,5 +1,16 @@
 {
   "productPlugins": {
+    "video": {
+      "start": "开始时间",
+      "end": "结束时间",
+      "audio": "保留音轨",
+      "stage": "暂存当前帧",
+      "remove": "移除帧",
+      "retry": "重试",
+      "time": "播放位置",
+      "limit": "最多暂存 9 帧，请选择不同时间点",
+      "encoding": "编码中"
+    },
     "processing": "处理中…",
     "verifyFailed": "暂时无法确认插件状态，请重试",
     "resize": "调整选框",

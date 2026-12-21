@@ -21,16 +21,23 @@
     "trialFailed": "插件试加载失败，请检查安装包",
     "unverified": "发布者未认证",
     "hostRange": "兼容的连镜版本",
+    "videoAction": "视频节点动作",
     "imageAction": "图片节点动作",
     "permissions": "申请的权限",
     "added": "（新增）",
     "permission": {
       "image_read": "读取当前图片",
-      "asset_create": "保存处理后的图片素材",
-      "node_create": "新建图片节点",
-      "node_replace": "替换当前节点的图片",
+      "asset_create": "保存处理后的素材",
+      "node_create": "新建媒体节点",
+      "node_replace": "替换当前素材",
       "node_update": "修改当前节点标题",
-      "history_commit": "提交可撤销的画布编辑"
+      "history_commit": "提交可撤销的画布编辑",
+      "selection_read": "读取当前节点摘要",
+      "video_read": "读取当前视频文件",
+      "video_metadata": "读取视频信息",
+      "video_frame": "提取视频帧",
+      "video_thumbnails": "生成时间轴缩略图",
+      "video_trim": "修剪视频"
     }
   },
   "shell": {

@@ -1,5 +1,16 @@
 {
   "productPlugins": {
+    "video": {
+      "start": "Start",
+      "end": "End",
+      "audio": "Keep audio",
+      "stage": "Stage frame",
+      "remove": "Remove frame",
+      "retry": "Retry",
+      "time": "Playhead",
+      "limit": "Choose distinct times, up to 9 frames",
+      "encoding": "Encoding"
+    },
     "processing": "Working…",
     "verifyFailed": "Could not verify the plugin status. Try again.",
     "resize": "Resize selection",

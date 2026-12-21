@@ -1,3 +1,4 @@
+import type { VideoEvent } from "@/api/product-plugins/video-type";
 import type { PluginBundle } from "@/api/product-plugins/type";
 import type { Crop } from "./result";
 import { trialCustomPlugin } from "./custom-runtime";
@@ -9,11 +10,11 @@ export type PluginEvent = {
   image: { width: number; height: number };
 };
 
-const workerPrelude = `
+const workerPrelude = (sdkVersion: number) => `
 "use strict";
 let productPluginActions;
 function definePlugin(sdkVersion, actions) {
-  if (sdkVersion !== 1 || !actions || productPluginActions) throw new Error("Invalid SDK registration");
+  if (sdkVersion !== ${sdkVersion} || !actions || productPluginActions) throw new Error("Invalid SDK registration");
   productPluginActions = actions;
 }
 `;
@@ -106,7 +107,7 @@ export function createPluginRuntime(bundle: PluginBundle) {
     "load",
     () => {
       frame.contentWindow?.postMessage(
-        workerPrelude + "\n" + bundle.script + "\n" + workerProtocol,
+        workerPrelude(bundle.manifest.sdkVersion) + "\n" + bundle.script + "\n" + workerProtocol,
         "*",
         [channel.port2],
       );
@@ -133,7 +134,7 @@ export function createPluginRuntime(bundle: PluginBundle) {
 
   return {
     close,
-    invoke(input?: PluginEvent): Promise<unknown> {
+    invoke(input?: PluginEvent | VideoEvent): Promise<unknown> {
       if (closed || pending) return Promise.reject(failure());
       return new Promise((resolve, reject) => {
         const id = ++sequence;
