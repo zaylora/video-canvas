@@ -51,6 +51,9 @@ func (o *operation) imageJSONResponse(resp *http.Response) (hookResponse, error)
 		return hookResponse{}, terminalErr("", "处理图片响应失败", nil)
 	}
 	response := responseFromBytes(resp, sanitized, responseJSON)
+	// image_json 是 2xx 成功响应，插件只从 body 读取解析后的 JSON；text 是同一份原文的复制，
+	// 与 body 一起编码会让响应体积翻倍，误触 payload 上限（上游带大体积扩展字段时必现）。
+	response.Text = ""
 	argument, err := json.Marshal(response)
 	if err != nil || len(argument) > pluginproto.MaxPayloadBytes-4096 {
 		return hookResponse{}, terminalErr("", "图片响应元数据超过大小上限", nil)

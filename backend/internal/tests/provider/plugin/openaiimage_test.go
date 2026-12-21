@@ -678,6 +678,18 @@ func TestOpenAIImageOversizedMetadataBeforeSave(t *testing.T) {
 	}
 }
 
+// 上游返回非图片的大字段（如 gpt-image 编辑状态）时，不能因为响应同时带 body 和 text 重复计入而误判超限。
+func TestOpenAIImageLargeMetadataFieldSucceeds(t *testing.T) {
+	encoded := base64.StdEncoding.EncodeToString(realImage(t, "png"))
+	body := `{"data":[{"b64_json":"` + encoded + `","encrypted_edit_state":"` + strings.Repeat("a", 900<<10) + `"}]}`
+	srv, _ := openaiimageServer(t, 0, body)
+	env := newOpenAIImageEnv(t)
+	sub, err := env.submit(t, srv.URL, "gpt-image-1", map[string]any{"prompt": "p"})
+	if err != nil || sub.Immediate == nil || sub.Immediate.Status != provider.StatusSucceeded || len(env.saver.bodies) != 1 {
+		t.Fatalf("大字段不应导致生成失败：%+v %v", sub, err)
+	}
+}
+
 func TestOpenAIImageBase64ResponseOverFiveMB(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 1600, 1200))
 	var b bytes.Buffer
