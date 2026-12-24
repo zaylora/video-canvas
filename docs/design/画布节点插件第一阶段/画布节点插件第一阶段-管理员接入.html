@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>连镜管理后台 · 画布插件</title>
+<!-- ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+<style>
+:root{color-scheme:light;--bg:oklch(.925 .009 85);--panel:oklch(.985 .004 85);--ink:oklch(.145 0 0);--line:oklch(.22 .02 85/.13);--desc:oklch(.5 .015 85);--beam:oklch(.62 .16 55);--ok:oklch(.48 .13 155)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:oklch(.145 0 0);--panel:oklch(.205 0 0);--ink:oklch(.985 0 0);--desc:oklch(.708 0 0);--line:oklch(1 0 0/.12);--ok:oklch(.75 .15 155)}}
+*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-columns:210px 1fr;font:14px/1.6 Geist,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+aside{padding:24px 14px}
+strong,.row,a,button,header{display:flex;gap:10px;align-items:center}
+strong{padding:0 8px;font-size:16px}
+strong svg{width:28px;height:28px}
+aside p{margin:36px 10px 8px}
+aside .row{padding:9px 12px;background:var(--line);border-radius:9px;font-weight:600}
+p,small,dt,header{color:var(--desc)}
+main{background:var(--panel);border:1px solid var(--line);margin:8px;border-radius:20px;min-height:calc(100svh - 16px);min-width:0}
+header{padding:16px 24px;border-bottom:1px solid var(--line)}
+header small{margin-left:auto}
+section{max-width:920px;margin:auto;padding:36px 32px}
+h1,h2,p{margin:0}
+h1{font-size:25px;margin-bottom:20px}
+h2{font-size:16px}
+.row{flex-wrap:wrap}
+article{border-block:1px solid var(--line);padding:22px 0}
+article>.row{justify-content:space-between}
+.item{display:flex;align-items:center;gap:14px}
+.item svg{width:40px;height:40px;background:var(--bg);padding:10px;border-radius:8px}
+dl{display:grid;grid-template-columns:110px 1fr;gap:16px 12px;margin:28px 0}
+dd{margin:0;overflow-wrap:anywhere}
+button,a{font:inherit;font-weight:500;cursor:pointer;color:inherit;border:1px solid var(--line);padding:7px 14px;text-decoration:none;border-radius:8px;background:var(--panel)}
+button:hover,a:hover{opacity:.76}
+button.primary{color:var(--panel);background:var(--ink)}
+#state.active{color:var(--ok)}
+#tip{margin-top:16px;font-size:13px}
+dialog{background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:16px;width:min(420px,92vw);padding:24px}
+dialog::backdrop{background:oklch(0 0 0/.45)}
+dialog p{margin:12px 0 24px}
+dialog .row{justify-content:end}
+@media(max-width:760px){body{display:block}aside{padding:16px}aside .row,aside p{display:none}section{padding:24px 18px}dl{grid-template-columns:76px 1fr}main{min-height:0}}
+[hidden]{display:none!important}
+#upload{padding:24px 0;border-top:1px solid var(--line)}
+#upload .row{margin-block:16px}
+select{font:inherit;color:inherit;background:var(--panel);padding:8px 10px;border:1px solid var(--line);border-radius:8px;max-width:100%}
+#report{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<aside><strong><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <title>连镜 · 流光</title>
+
+  <path fill="currentColor" d="M16.2 3.6L14.4 4.6L12.5 5.7L10.8 7.0L9.2 8.4L7.7 10.0L6.4 11.7L5.3 13.5L4.3 15.4L3.5 17.5L2.9 19.6L2.5 21.8L2.4 24.0L2.5 26.2L2.9 28.3L3.5 30.4L4.3 32.5L5.3 34.4L6.4 36.2L7.7 37.9L9.2 39.5L10.8 40.9L12.5 42.2L14.4 43.3L16.2 44.3L16.7 44.4L17.2 44.4L17.6 44.3L18.0 44.0L18.3 43.7L18.4 43.2L18.4 42.7L18.3 42.3L18.0 41.9L17.7 41.6L16.0 40.7L14.5 39.6L13.3 38.3L12.2 36.9L11.3 35.4L10.6 33.9L10.1 32.3L9.6 30.6L9.3 29.0L9.1 27.3L9.0 25.6L9.0 24.0L9.0 22.3L9.1 20.6L9.3 18.9L9.6 17.3L10.1 15.6L10.6 14.0L11.3 12.5L12.2 11.0L13.3 9.6L14.5 8.3L16.0 7.2L17.7 6.3L18.0 6.0L18.3 5.6L18.4 5.2L18.4 4.7L18.3 4.2L18.0 3.9L17.6 3.6L17.2 3.5L16.7 3.5Z"/>
+  <path fill="currentColor" d="M30.2 6.3L32.0 7.2L33.4 8.3L34.6 9.6L35.7 11.0L36.6 12.5L37.3 14.0L37.9 15.6L38.3 17.3L38.6 18.9L38.8 20.6L38.9 22.3L38.9 24.0L38.9 25.6L38.8 27.3L38.6 29.0L38.3 30.6L37.9 32.3L37.3 33.9L36.6 35.4L35.7 36.9L34.6 38.3L33.4 39.6L32.0 40.7L30.2 41.6L29.9 41.9L29.6 42.3L29.5 42.7L29.5 43.2L29.6 43.7L29.9 44.0L30.3 44.3L30.7 44.4L31.2 44.4L31.7 44.3L33.5 43.3L35.4 42.2L37.1 40.9L38.7 39.5L40.2 37.9L41.5 36.2L42.6 34.4L43.6 32.5L44.4 30.4L45.0 28.3L45.4 26.2L45.5 24.0L45.4 21.8L45.0 19.6L44.4 17.5L43.6 15.4L42.6 13.5L41.5 11.7L40.2 10.0L38.7 8.4L37.1 7.0L35.4 5.7L33.5 4.6L31.7 3.6L31.2 3.5L30.7 3.5L30.3 3.6L29.9 3.9L29.6 4.2L29.5 4.7L29.5 5.2L29.6 5.6L29.9 6.0Z"/>
+  <path fill="var(--beam)" d="M26.0 2.1L24.5 3.6L23.1 5.3L22.1 7.0L21.2 8.8L20.6 10.6L20.2 12.5L20.0 14.4L20.0 16.4L20.1 18.3L20.3 20.2L20.6 22.1L21.0 23.9L21.5 25.7L22.0 27.4L22.4 29.1L22.9 30.8L23.2 32.4L23.4 34.1L23.5 35.7L23.3 37.4L23.0 39.0L22.3 40.7L21.3 42.4L20.0 44.1L19.7 44.5L19.7 44.9L19.7 45.3L19.9 45.7L20.1 46.0L20.5 46.2L20.9 46.3L21.3 46.2L21.7 46.1L22.0 45.8L23.5 44.0L24.8 42.1L25.9 40.2L26.7 38.3L27.3 36.3L27.7 34.3L27.9 32.2L27.9 30.2L27.8 28.2L27.6 26.3L27.3 24.4L26.9 22.5L26.4 20.7L25.9 19.0L25.5 17.4L25.1 15.8L24.7 14.2L24.5 12.7L24.4 11.2L24.6 9.8L24.9 8.3L25.6 6.8L26.5 5.3L27.9 3.9L28.1 3.5L28.2 3.1L28.2 2.7L28.1 2.3L27.9 2.0L27.5 1.8L27.1 1.7L26.7 1.7L26.3 1.8Z"/>
+</svg>
+ 连镜</strong><p>系统管理</p><div class="row"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-puzzle" aria-hidden="true"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg> 画布插件</div></aside>
+<main>
+<header>管理后台　/　画布插件<small>实例管理员 · 原型</small></header>
+<section>
+<h1>画布插件</h1>
+<div id="upload">
+<h2>上传安装包</h2>
+<p>当前实例尚未安装画布插件。</p>
+<div class="row">
+  <select id="sample" aria-label="选择模拟文件">
+    <option value="valid">publisher.image-tools-1.0.0.zip</option>
+    <option value="broken">缺少入口文件的 ZIP</option>
+    <option value="incompatible">版本不兼容的 ZIP</option>
+  </select>
+  <button class="primary" id="check">模拟上传并预检</button>
+</div>
+<p role="status" id="report">原型仅使用示例文件，预检和安装均为模拟。</p>
+</div>
+<article hidden id="plugin">
+<div class="row">
+  <div class="item"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-crop" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"></path><path d="M18 22V8a2 2 0 0 0-2-2H2"></path></svg> <div><h2>图片工具箱</h2><small>publisher.image-tools · 1.0.0</small></div></div>
+  <b id="state" role="status">待确认</b>
+</div>
+<dl>
+<dt>来源</dt><dd>管理员本地上传 · 发布者身份未认证</dd>
+<dt>文件</dt><dd>publisher.image-tools-1.0.0.zip</dd>
+<dt>预检</dt><dd>包结构完整 · 宿主兼容 · SDK v1</dd>
+<dt>SHA-256</dt><dd>2c91c07b…c1d9f27e（示意）</dd>
+<dt>作用范围</dt><dd>普通无限画布 · 图片节点</dd>
+<dt>入口</dt><dd>节点工具条 → 插件 → 图片裁切</dd>
+<dt>访问权限</dt><dd>读取当前图片、创建素材、新建图片节点、写入撤销历史</dd>
+<dt>生效对象</dt><dd>本实例具备画布编辑权限的用户</dd>
+</dl>
+<div class="row">
+  <button class="primary" id="manage"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-puzzle" aria-hidden="true"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></svg> <span id="action">安装并启用</span></button>
+  <button id="discard">重新选择</button>
+  <a hidden id="preview" target="_blank" rel="noopener" href="./画布节点插件第一阶段-原型.html#disabled"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-image" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg> 预览画布 <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></a>
+</div>
+</article>
+<p id="tip">预览会按当前启用状态打开示例画布。刷新本页可重置演示。</p>
+</section>
+</main>
+<dialog id="confirm" aria-labelledby="title">
+<form method="dialog">
+  <h2 id="title"></h2><p id="impact"></p>
+  <div class="row"><button value="cancel" autofocus>取消</button><button value="ok" class="primary" id="accept">确认</button></div>
+</form>
+</dialog>
+<script>
+const modal = document.getElementById("confirm");
+const preview = document.getElementById("preview");
+let enabled = false;
+let installed = false;
+const upload = document.getElementById("upload");
+const plugin = document.getElementById("plugin");
+const report = document.getElementById("report");
+const sample = document.getElementById("sample");
+const check = document.getElementById("check");
+const discard = document.getElementById("discard");
+check.onclick = () => {
+  check.disabled = sample.disabled = true;
+  report.textContent = "正在预检安装包…";
+  setTimeout(() => {
+    check.disabled = sample.disabled = false;
+    if (sample.value !== "valid") {
+      report.textContent = sample.value === "broken"
+        ? "缺少 dist/main.js，请重新打包后上传。"
+        : "当前连镜版本不兼容，请选择适配版本。";
+      return;
+    }
+    report.textContent = "";
+    upload.hidden = true;
+    plugin.hidden = false;
+    document.getElementById("manage").focus();
+  }, 420);
+};
+discard.onclick = () => {
+  plugin.hidden = true;
+  upload.hidden = false;
+  sample.focus();
+};
+document.getElementById("manage").onclick = () => {
+  modal.returnValue = "";
+  document.getElementById("title").textContent = enabled ? "停用图片工具箱？" : installed ? "启用图片工具箱？" : "安装并启用图片工具箱 1.0.0？";
+  document.getElementById("impact").textContent = enabled
+    ? "图片裁切入口将从本实例的画布隐藏。已生成的图片节点仍可使用。"
+    : "允许插件读取选中的图片并创建素材。保存裁切时，连镜将新增一张图片节点并记录一次可撤销操作。";
+  document.getElementById("accept").textContent = enabled ? "确认停用" : installed ? "确认启用" : "安装并启用";
+  modal.showModal();
+};
+modal.onclose = () => {
+  if (modal.returnValue !== "ok") return;
+  installed = true;
+  discard.hidden = true;
+  preview.hidden = false;
+  enabled = !enabled;
+  const state = document.getElementById("state");
+  state.textContent = enabled ? "已启用" : "已停用";
+  state.classList.toggle("active", enabled);
+  document.getElementById("action").textContent = enabled ? "停用" : "启用";
+  preview.hash = enabled ? "preview" : "disabled";
+};
+</script>
+</body>
+</html>

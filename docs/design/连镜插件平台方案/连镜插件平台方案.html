@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>连镜插件平台方案</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  /* 设计计划：纸面绿灰底 + 深青主色 + 琥珀强调；主标题 Space Grotesk，正文 Inter，代码 JetBrains Mono。
+     布局：左侧粘性目录 + 右侧文档列；模块用真实编号 01–03；状态用 已实现 / 提案 / 待确认 三色标签。 */
+  :root {
+    --bg: #f4f6f3;
+    --surface: #ffffff;
+    --surface-2: #edf2ee;
+    --ink: #14191c;
+    --ink-2: #37454a;
+    --muted: #61706c;
+    --line: #d7dfd9;
+    --accent: #0d6b5a;
+    --accent-soft: #dcefe9;
+    --gold: #8f5f10;
+    --gold-soft: #f5ead1;
+    --code-bg: #eef3ef;
+    --code-ink: #1b2b27;
+    --ok: #156846;
+    --ok-soft: #dbf0e4;
+    --warn: #85570a;
+    --warn-soft: #f6ebd4;
+    --todo: #4c5a57;
+    --todo-soft: #e5ebe8;
+    --shadow: 0 1px 2px rgba(20, 30, 28, .06), 0 10px 30px -18px rgba(20, 30, 28, .25);
+    --font-display: "Space Grotesk", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-body: "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1413;
+      --surface: #151c1a;
+      --surface-2: #1a2321;
+      --ink: #e7eee9;
+      --ink-2: #c4d0ca;
+      --muted: #94a49e;
+      --line: #2a3632;
+      --accent: #58c9ad;
+      --accent-soft: #16382f;
+      --gold: #dfb35f;
+      --gold-soft: #3a2f16;
+      --code-bg: #0b1110;
+      --code-ink: #d8e4df;
+      --ok: #6ed6a8;
+      --ok-soft: #153a2a;
+      --warn: #e5bc6c;
+      --warn-soft: #3a2e15;
+      --todo: #adbbb6;
+      --todo-soft: #212c29;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 14px 40px -18px rgba(0, 0, 0, .8);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1413;
+    --surface: #151c1a;
+    --surface-2: #1a2321;
+    --ink: #e7eee9;
+    --ink-2: #c4d0ca;
+    --muted: #94a49e;
+    --line: #2a3632;
+    --accent: #58c9ad;
+    --accent-soft: #16382f;
+    --gold: #dfb35f;
+    --gold-soft: #3a2f16;
+    --code-bg: #0b1110;
+    --code-ink: #d8e4df;
+    --ok: #6ed6a8;
+    --ok-soft: #153a2a;
+    --warn: #e5bc6c;
+    --warn-soft: #3a2e15;
+    --todo: #adbbb6;
+    --todo-soft: #212c29;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 14px 40px -18px rgba(0, 0, 0, .8);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.65;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  code, .mono { font-family: var(--font-mono); font-size: .88em; }
+  :not(pre) > code {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: .1em .35em;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .page { max-width: 1240px; margin: 0 auto; padding-block: 32px 96px; }
+  .masthead { display: grid; gap: 18px; padding-block: 8px 28px; border-bottom: 1px solid var(--line); margin-bottom: 28px; }
+  .mast-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .kicker {
+    font-family: var(--font-display); font-size: 12px; font-weight: 600; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--accent);
+  }
+  .masthead h1 {
+    font-family: var(--font-display); font-size: clamp(32px, 5vw, 52px); line-height: 1.05;
+    letter-spacing: -.02em; margin: 0; text-wrap: balance;
+  }
+  .masthead .lede { max-width: 62ch; color: var(--ink-2); font-size: 17px; margin: 0; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
+    font-size: 12.5px; white-space: nowrap;
+  }
+  .pill b { font-weight: 600; color: var(--ink); }
+  .tag {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 99px;
+    font-size: 12px; font-weight: 600; white-space: nowrap; letter-spacing: .01em;
+  }
+  .tag::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: currentColor; }
+  .tag.ok { color: var(--ok); background: var(--ok-soft); }
+  .tag.warn { color: var(--warn); background: var(--warn-soft); }
+  .tag.todo { color: var(--todo); background: var(--todo-soft); }
+
+  .layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 44px; align-items: start; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; gap: 20px; } .toc { position: static; } }
+  .toc {
+    position: sticky; top: 20px; display: grid; gap: 2px; font-size: 13.5px;
+    border-left: 1px solid var(--line); padding-left: 14px;
+  }
+  @media (max-width: 980px) {
+    .toc { border-left: 0; border-bottom: 1px solid var(--line); padding: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .toc a { border-radius: 99px; padding: 3px 9px; background: var(--surface); border: 1px solid var(--line); }
+  }
+  .toc .toc-title {
+    font-family: var(--font-display); font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 6px;
+  }
+  .toc a { color: var(--ink-2); text-decoration: none; padding: 4px 0; }
+  .toc a:hover { color: var(--accent); }
+  .toc a.sub { padding-left: 12px; color: var(--muted); font-size: 12.5px; }
+  @media (max-width: 980px) { .toc a.sub { display: none; } }
+
+  main { min-width: 0; display: grid; gap: 52px; }
+  section { min-width: 0; scroll-margin-top: 20px; }
+  .sec-head { display: grid; gap: 8px; margin-bottom: 20px; }
+  h2 {
+    font-family: var(--font-display); font-size: clamp(24px, 3vw, 32px); line-height: 1.15;
+    letter-spacing: -.015em; margin: 0; text-wrap: balance; display: flex; align-items: baseline; gap: 12px;
+  }
+  h2 .num {
+    font-size: 13px; letter-spacing: .12em; color: var(--accent); font-weight: 600;
+  }
+  h3 {
+    font-family: var(--font-display); font-size: 18px; letter-spacing: -.01em; margin: 0 0 10px;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  h4 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
+  p { margin: 0 0 12px; color: var(--ink-2); }
+  p.lead { color: var(--ink); font-size: 16px; }
+  ul, ol { margin: 0 0 12px; padding-left: 1.3em; color: var(--ink-2); }
+  li { margin: 4px 0; }
+  li::marker { color: var(--accent); }
+  strong { color: var(--ink); }
+
+  .cards { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 860px) { .cards { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px 18px; box-shadow: var(--shadow); min-width: 0;
+  }
+  .card h4 { margin-bottom: 4px; }
+  .card p { font-size: 13.5px; margin: 0; }
+  .card .card-num { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
+  .plain { background: transparent; border: 0; padding: 0; box-shadow: none; }
+
+  .arch { display: grid; gap: 10px; padding: 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface-2); }
+  .arch-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; }
+  .arch-node {
+    flex: 1 1 180px; min-width: 0; background: var(--surface); border: 1px solid var(--line);
+    border-radius: 12px; padding: 12px 14px;
+  }
+  .arch-node .t { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .arch-node .d { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+  .arch-node.accent { border-color: color-mix(in oklch, var(--accent) 45%, var(--line)); background: color-mix(in oklch, var(--accent-soft) 60%, var(--surface)); }
+  .arch-arrow { display: grid; place-items: center; color: var(--muted); font-size: 18px; flex: 0 0 auto; }
+  .arch-caption { font-size: 12.5px; color: var(--muted); margin: 0; }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-family: var(--font-display); font-weight: 600; font-size: 12px; letter-spacing: .04em; color: var(--muted); background: var(--surface-2); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td code { white-space: nowrap; }
+  .nowrap { white-space: nowrap; }
+
+  pre {
+    margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--code-ink);
+    border: 1px solid var(--line); border-radius: 12px; overflow-x: auto;
+    font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55;
+  }
+  pre code { background: none; border: 0; padding: 0; font-size: inherit; white-space: pre; }
+  .code-label {
+    font-size: 11.5px; color: var(--muted); font-family: var(--font-mono);
+    margin-bottom: 6px; display: block;
+  }
+
+  .callout {
+    display: grid; grid-template-columns: 4px minmax(0, 1fr); gap: 14px;
+    padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  }
+  .callout::before { content: ""; border-radius: 99px; background: var(--accent); }
+  .callout p:last-child { margin-bottom: 0; }
+  .callout.gold::before { background: var(--gold); }
+
+  .flow { display: grid; gap: 0; counter-reset: step; }
+  .flow .step {
+    display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding: 10px 0;
+    position: relative;
+  }
+  .flow .step:not(:last-child)::after {
+    content: ""; position: absolute; left: 14px; top: 36px; bottom: -4px; width: 1px; background: var(--line);
+  }
+  .flow .step .n {
+    counter-increment: step; display: grid; place-items: center; width: 28px; height: 28px;
+    border-radius: 99px; background: var(--accent-soft); color: var(--accent);
+    font-family: var(--font-mono); font-size: 12px; font-weight: 600;
+  }
+  .flow .step .n::before { content: counter(step, decimal-leading-zero); }
+  .flow .step .body { padding-top: 2px; min-width: 0; }
+  .flow .step .body b { display: block; margin-bottom: 2px; }
+  .flow .step .body span { color: var(--ink-2); font-size: 13.5px; }
+
+  .grid-2 { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
+  .stack { display: grid; gap: 14px; }
+  .list-clean { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; }
+  .list-clean li { display: flex; gap: 9px; align-items: flex-start; margin: 0; }
+  .list-clean li::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: .55em; border-radius: 99px; background: var(--accent); }
+  .list-clean li span { min-width: 0; }
+
+  .toc-top { margin-top: -6px; }
+  .footnote { font-size: 12.5px; color: var(--muted); }
+  .divider { height: 1px; background: var(--line); border: 0; margin: 26px 0; }
+  .file-ref { font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header class="masthead">
+    <div class="mast-top">
+      <span class="kicker">方案文档 · 2026-12-23</span>
+    </div>
+    <h1>连镜插件平台方案</h1>
+    <p class="lede">把「插件管理后台」「连镜宿主（自部署）」「插件开发 SDK」三块拆清楚：谁负责什么、彼此怎么调用、现在的实现到哪一步、接下来怎么一起开发。</p>
+    <div class="meta-row">
+      <span class="pill">读者：<b>连镜插件项目的协作者</b></span>
+      <span class="pill">状态：<b>设计提案 + 部分已实现</b></span>
+      <span class="pill">平台：<b>画布图片节点 / 视频节点</b></span>
+      <span class="pill"><span class="tag ok">已实现</span></span>
+      <span class="pill"><span class="tag warn">提案</span></span>
+      <span class="pill"><span class="tag todo">待确认</span></span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="toc" aria-label="目录">
+      <div class="toc-title">目录</div>
+      <a href="#overview">总览</a>
+      <a href="#module-1">01 · 插件管理后台</a>
+      <a class="sub" href="#m1-scope">职责与角色</a>
+      <a class="sub" href="#m1-lifecycle">发布生命周期</a>
+      <a class="sub" href="#m1-data">数据模型</a>
+      <a class="sub" href="#m1-api">接口契约</a>
+      <a href="#module-2">02 · 连镜项目本身</a>
+      <a class="sub" href="#m2-default">自部署默认连接</a>
+      <a class="sub" href="#m2-bind">首次绑定流程</a>
+      <a class="sub" href="#m2-market">后台商城页与安装</a>
+      <a class="sub" href="#m2-runtime">本地运行时与接口</a>
+      <a href="#module-3">03 · 插件开发 SDK</a>
+      <a class="sub" href="#m3-package">工程与安装包</a>
+      <a class="sub" href="#m3-manifest">清单与面板</a>
+      <a class="sub" href="#m3-api">动作 API 与意图</a>
+      <a class="sub" href="#m3-plan">SDK 包规划</a>
+      <a href="#e2e">完整链路</a>
+      <a href="#roadmap">分阶段实施</a>
+      <a href="#open">待确认事项</a>
+      <a href="#appendix">附录与原型</a>
+    </nav>
+
+    <main>
+      <!-- ================= 总览 ================= -->
+      <section id="overview">
+        <div class="sec-head">
+          <h2>总览</h2>
+          <p class="lead">三个项目各管一段，边界尽量清楚：管理后台是唯一来源，连镜实例负责本地安装和运行，SDK 负责把宿主能力抽象给插件开发者。</p>
+        </div>
+
+        <div class="cards" style="margin-bottom: 18px">
+          <article class="card">
+            <div class="card-num">01</div>
+            <h4>连镜插件管理后台（新项目）</h4>
+            <p>插件登记、版本审核、商品定价、公开目录、制品下载、账号与实例绑定、订单与授权。所有商城插件的内容和下载都从这里来。</p>
+          </article>
+          <article class="card">
+            <div class="card-num">02</div>
+            <h4>连镜项目本身（自部署宿主）</h4>
+            <p>自部署后默认指向连镜后台管理。管理员连接账号后，在后台「画布插件」里浏览商城、获取、预检、安装、启停、回滚、卸载。</p>
+          </article>
+          <article class="card">
+            <div class="card-num">03</div>
+            <h4>连镜插件开发 SDK</h4>
+            <p>面向 TypeScript 开发者的独立工程与协议封装：清单、面板、动作、权限、结果意图、图片与视频能力，最终打包成 ZIP 交付。</p>
+          </article>
+        </div>
+
+        <div class="arch" aria-label="三块架构关系">
+          <div class="arch-row">
+            <div class="arch-node">
+              <div class="t">插件开发者</div>
+              <div class="d">独立工程 · 编写插件</div>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-node accent">
+              <div class="t">插件开发 SDK <span class="tag warn">提案</span></div>
+              <div class="d">definePlugin / definePluginUI · 清单 · 打包</div>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-node">
+              <div class="t">插件包 .zip</div>
+              <div class="d">manifest.json · ui/panel.json · dist/main.js</div>
+            </div>
+          </div>
+          <div class="arch-row">
+            <div class="arch-node accent">
+              <div class="t">连镜插件管理后台 <span class="tag warn">新项目</span></div>
+              <div class="d">开发者工作台 · 运营审核 · 目录与下载 API · 订单授权 · 实例绑定</div>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">↔</div>
+            <div class="arch-node accent">
+              <div class="t">连镜项目（自部署实例）</div>
+              <div class="d">管理后台「画布插件」商城页 · 本地安装器 · 插件运行时</div>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-node">
+              <div class="t">画布 / 创作者</div>
+              <div class="d">图片 / 视频节点工具栏里的插件动作</div>
+            </div>
+          </div>
+          <p class="arch-caption">图：开发者产出 ZIP 交给管理后台；实例向管理后台请求目录与下载，本地校验后安装并启用；创作者只看到宿主渲染的入口。</p>
+        </div>
+
+        <div class="callout" style="margin-top: 18px">
+          <div>
+            <p><strong>三条原则</strong>：入口由宿主渲染、结果先返回意图再由宿主校验提交；安装与运行分别授权，管理员负责采购和配置；目录读取、本机已安装列表、本地画布彼此独立，断网不影响已部署实例使用已有插件。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 模块 01 ================= -->
+      <section id="module-1">
+        <div class="sec-head">
+          <h2><span class="num">01</span>连镜插件管理后台</h2>
+          <p class="lead">一个独立的官方项目。它同时扮演两个角色：对内的运营/开发者后台，以及对外的商城 API 与制品下发服务。</p>
+        </div>
+
+        <div id="m1-scope" class="stack">
+          <h3>职责与角色</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>角色</th><th>能做什么</th><th>入口</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>插件开发者</td>
+                  <td>创建插件（固定 <code>pluginId</code>）、上传新版本 ZIP、查看清单/权限与校验报告、提交审核、处理退回反馈</td>
+                  <td>开发者工作台：我的插件 / 版本 / 审核反馈</td>
+                </tr>
+                <tr>
+                  <td>商城运营</td>
+                  <td>审核并发布或退回版本、设置价格与上架状态、下架/封禁版本、处理订单与授权、查看实例绑定</td>
+                  <td>运营后台：发布审核 / 商品 / 订单与授权</td>
+                </tr>
+                <tr>
+                  <td>连镜实例管理员</td>
+                  <td>在自部署实例里浏览目录、连接商城账号、绑定时确认、安装/启用插件</td>
+                  <td>连镜管理后台 → 画布插件 → 插件商城（走实例侧接口）</td>
+                </tr>
+                <tr>
+                  <td>商城账号</td>
+                  <td>登录或注册时绑定实例；查看已购；分配权益到某台实例</td>
+                  <td>商城网页（仅商城域名承载凭据输入）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="grid-2" style="margin-top: 14px">
+            <div class="card">
+              <h4>核心职责</h4>
+              <ul class="list-clean">
+                <li><span><strong>插件目录：</strong>公开可见、已发布且可售的版本快照。</span></li>
+                <li><span><strong>制品分发：</strong>按 <code>pluginId + version + digest</code> 返回固定 ZIP；免费可匿名获取，付费核对实例和权益。</span></li>
+                <li><span><strong>账号与实例：</strong>实例 UUID 永久指向一个商城账号；同一账号可绑定多台实例。</span></li>
+                <li><span><strong>订单与授权：</strong>支付回调验真去重后签发权益；权益按实例分配；退款撤销权益。</span></li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4>边界：不做什么</h4>
+              <ul class="list-clean">
+                <li><span>不保存实例的本地用户、画布内容、素材或供应商密钥。</span></li>
+                <li><span>不替实例执行插件，不托管画布运行环境。</span></li>
+                <li><span>不把「界面上的下载按钮」当作防拷贝承诺；自部署方能看到已装文件。</span></li>
+                <li><span>不用公开目录返回后台账号私有视图；目录只读公开快照。</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <hr class="divider">
+
+        <div id="m1-lifecycle" class="stack">
+          <h3>插件与版本的生命周期</h3>
+          <div class="flow">
+            <div class="step"><div class="n"></div><div class="body"><b>草稿 / 上传</b><span>开发者上传 ZIP，系统解析 <code>manifest.json</code> 与静态资源，生成校验报告与权限清单。</span></div></div>
+            <div class="step"><div class="n"></div><div class="body"><b>校验</b><span>结构、路径越界、条目数量、大小、图标/截图类型、清单字段与权限白名单；失败留在草稿并指出字段。</span></div></div>
+            <div class="step"><div class="n"></div><div class="body"><b>待审</b><span>运营查看产物、权限差异、清单与版本说明。</span></div></div>
+            <div class="step"><div class="n"></div><div class="body"><b>已发布</b><span>审核通过时冻结产物与清单，生成不可变发布快照；售价与可售状态独立设置。新改动必须升级版本号。</span></div></div>
+            <div class="step"><div class="n"></div><div class="body"><b>停售 / 退回 / 封禁</b><span>普通停售停止新购买，既有权益仍可下载允许分发的版本；紧急撤销把版本标为 <code>blocked</code>，停止新下载与运行续签。</span></div></div>
+          </div>
+          <p class="footnote">关键约束：同一 <code>pluginId + version</code> 对应唯一内容；发布快照不可变；上架指针与价格分离；「已购」不等于「已安装」。</p>
+        </div>
+
+        <hr class="divider">
+
+        <div id="m1-data" class="stack">
+          <h3>数据模型（提案）</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>实体</th><th>关键字段与约束</th><th>说明</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><code>publisher</code></td>
+                  <td><code>id</code>、<code>slug</code>、显示名、状态</td>
+                  <td>开发者身份；<code>pluginId</code> 的命名空间</td>
+                </tr>
+                <tr>
+                  <td><code>plugin</code></td>
+                  <td><code>pluginId</code>（全局唯一）、publisher、标题、作者、节点类型</td>
+                  <td>同一插件持续发布新版本</td>
+                </tr>
+                <tr>
+                  <td><code>market_release</code></td>
+                  <td><code>pluginId + version</code> 联合唯一；<code>title</code>、<code>author</code>、<code>node</code>、<code>hostRange</code>、<code>permissions[]</code>、<code>digest</code>（SHA-256）、<code>artifactRef</code>、<code>notes</code>；审核状态；不可变</td>
+                  <td>公开目录只返回已发布快照；定价（cny cents）与可售状态独立</td>
+                </tr>
+                <tr>
+                  <td><code>instance_binding</code></td>
+                  <td><code>instanceId</code> UUID 主键、<code>accountId</code>、<code>name</code>、<code>boundAt</code>、<code>revision</code></td>
+                  <td>永久映射；改名不改 ID；不允许改绑</td>
+                </tr>
+                <tr>
+                  <td><code>order</code></td>
+                  <td><code>orderId</code>、<code>accountId</code> + 幂等键唯一、金额（分）、状态 <code>pending/paid/cancelled/refunded</code></td>
+                  <td>支付回调验真去重，报价变化 409</td>
+                </tr>
+                <tr>
+                  <td><code>entitlement / grant</code></td>
+                  <td><code>grantId</code> 主键、订单行唯一、<code>accountId + pluginId</code> 索引、<code>assignedInstanceId</code> 可空、<code>revision</code></td>
+                  <td>一份权益只分配给一台实例，成员共享</td>
+                </tr>
+                <tr>
+                  <td><code>review_audit</code></td>
+                  <td>审核人、时间、动作、版本、原因</td>
+                  <td>可追溯发布包、订单与授权状态变化</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="footnote">存储建议：元数据、订单、授权、审核放 PostgreSQL；ZIP 按摘要放对象存储；短期下载链接与目录缓存可走 Redis；正式分发只允许固定 HTTPS 源，禁止任意跳转。</p>
+        </div>
+
+        <hr class="divider">
+
+        <div id="m1-api" class="stack">
+          <h3>对外接口契约（提案）</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>端点</th><th>输入 → 输出</th><th>错误与约束</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /market/v1/catalog</code></td>
+                  <td><code>q</code>、<code>node</code>、<code>cursor</code>、<code>hostVersion</code> → <code>items</code>（<code>id/version/title/author/node/permissions/digest/cents</code>）、<code>nextCursor</code>、<code>ETag</code></td>
+                  <td>只返回已发布、可售快照，含兼容原因；304 复用缓存</td>
+                </tr>
+                <tr>
+                  <td><code>POST /market/v1/deliveries</code></td>
+                  <td>实例身份、<code>pluginId</code>、<code>version</code>、<code>digest</code>、付费 <code>grantId</code> → 固定 ZIP 流</td>
+                  <td>免费匿名可获取；付费核对实例与权益；下架 410、未授权 403</td>
+                </tr>
+                <tr>
+                  <td><code>POST /market/v1/link/start</code> 等四个</td>
+                  <td><code>/link/start</code>、<code>/link/confirm</code>、<code>/link/status</code>、<code>/link/cancel</code>：实例身份、intent（login/register）、nonce → <code>sessionId</code>、授权页 URL、<code>expiresIn</code>、<code>interval</code></td>
+                  <td>仅 pending 可取消；过期 410；拒绝 403；已绑定冲突 409</td>
+                </tr>
+                <tr>
+                  <td><code>POST /market/v1/accounts/register</code></td>
+                  <td>注册资料、验证证明及 link 请求标识 → 账号与绑定结果</td>
+                  <td>重复账号 409 转登录；未验证不得绑定</td>
+                </tr>
+                <tr>
+                  <td><code>GET /market/v1/entitlements</code></td>
+                  <td>账号授权 + 实例 → 本人权益列表</td>
+                  <td>越权 403</td>
+                </tr>
+                <tr>
+                  <td><code>POST /market/v1/assignments</code></td>
+                  <td><code>grantId</code>、<code>instanceId</code>、<code>revision</code> → 实例许可</td>
+                  <td>占用 409；按比较后写入，原子</td>
+                </tr>
+                <tr>
+                  <td><code>POST /market/v1/orders</code> · <code>GET /orders/:id</code></td>
+                  <td><code>pluginId</code>、报价、幂等键 → <code>orderId</code> 与商城支付页；查询返回状态</td>
+                  <td>支付通知验真去重后生成授权；报价变化 409</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout gold" style="margin-top: 4px">
+            <div>
+              <p><strong>目录条目字段</strong>是连镜宿主当前直接消费的最小集合：<code>id</code>、<code>version</code>、<code>digest</code>、<code>title</code>、<code>author</code>、<code>node</code>、<code>permissions</code>、<code>cents</code>。宿主管理后台的商城页、详情页和获取流程都基于它渲染；详情页只展示真实返回字段，不虚构评分、使用量或截图。</p>
+            </div>
+          </div>
+          <div class="callout" style="margin-top: 4px">
+            <div>
+              <p><strong>安全基线：</strong>正式分发固定 HTTPS 源，禁止任意跳转；安装包校验 SHA-256 与尺寸；不把实例本地 JWT、DB 配置、画布内容或供应商密钥发给商城；日志脱敏；目录/权益响应私有 no-store。</p>
+            </div>
+          </div>
+          <p class="footnote">参考现状：相邻的 lianjing-plugins 工作区已有 workspace / users / plugins / SDK 等后台骨架与审核发布模型；正式开发前需要先确认新项目仓库结构和可复用部分。</p>
+        </div>
+      </section>
+
+      <!-- ================= 模块 02 ================= -->
+      <section id="module-2">
+        <div class="sec-head">
+          <h2><span class="num">02</span>连镜项目本身</h2>
+          <p class="lead">自部署的宿主项目。它默认连接连镜后台管理，把目录、下载、账号绑定接进来，本地负责预检、安装、启用和运行时。</p>
+        </div>
+
+        <div id="m2-default" class="stack">
+          <h3>自部署默认连接 <span class="tag ok">已实现基础</span></h3>
+          <p>部署配置里用 <code>APP_MARKET_API</code>（服务端访问）和 <code>APP_MARKET_WEB</code>（浏览器授权页）指向连镜插件管理后台。新的项目上线后，自部署的默认值即指向它；部署本身不需要先登录商城，离线也能启动和运行本地功能。</p>
+          <pre><code># docker-compose / .env 示例（当前配置项）
+APP_MARKET_API=http://host.docker.internal:18080   # 实例后端访问商城的 API 源
+APP_MARKET_WEB=http://127.0.0.1:15173              # 浏览器打开授权页的网站源</code></pre>
+          <ul class="list-clean">
+            <li><span>启动、本地注册、画布编辑、素材生成、插件安装/启用都不依赖商城在线。</span></li>
+            <li><span>目录读取与实例授权互相独立；商城不可达时展示离线提示与重试，已安装页仍可打开。</span></li>
+            <li><span>只有超管可管理插件；普通成员沿用本地身份，不需要商城账号。</span></li>
+            <li><span>实例身份与密钥随数据库安全备份；恢复实例须校验原账号，防止双活。</span></li>
+          </ul>
+        </div>
+
+        <hr class="divider">
+
+        <div id="m2-bind" class="stack">
+          <h3>首次连接与绑定流程 <span class="tag ok">已实现基础</span></h3>
+          <div class="flow">
+            <div class="step"><div class="n"></div><div class="body"><b>本地超管首次登录</b><span>确认是实例超管后查询绑定状态和该超管的提示记录；普通成员不请求绑定信息。</span></div></div>
+            <div class="step"><div class="n"></div><div class="body"><b>居中弹窗「连接连镜插件账号」</b><span>展示实例名、短 ID、共享范围，提供「登录商城账号」「注册并绑定」「稍后再说」。关闭或 Esc 等同稍后，不重复弹。</span></div></div>
+            <div class="step"><div class="n"></div><div class="body"><b>商城网页确认</b><span>仅商城域名承载凭据输入；登录后核对账号、实例名称与编号，确认「授权并永久绑定」。新账号在注册表单里勾选后自动绑定。</span></div></div>
+            <div class="step"><div class="n"></div><div class="body"><b>实例轮询回执</b><span>实例凭据轮询绑定状态，浏览器只拿状态与账号掩码；页面回跳参数不能作为成功凭证。</span></div></div>
+            <div class="step"><div class="n"></div><div class="body"><b>绑定完成</b><span>实例后台顶栏显示「已绑定 · 账号掩码」与实例编号；已绑定不再引导，不展示解绑或换号。未绑定时可浏览和安装免费插件，付费和已购提示连接。</span></div></div>
+          </div>
+          <p class="footnote">本地表：<code>plugin_market_identity</code> 保存唯一实例凭据（源、密钥、nonce、账号掩码）；<code>plugin_market_prompts</code> 记录每位管理员的提示去重。</p>
+        </div>
+
+        <hr class="divider">
+
+        <div id="m2-market" class="stack">
+          <h3>后台「画布插件」商城页 <span class="tag ok">页面已实现</span></h3>
+          <p>位置：管理后台 → 画布插件。整体是后台外壳 + App Store 风格的商城内容：上面保留页签与连接状态，下面是浏览、详情和安装。</p>
+          <div class="grid-2">
+            <div class="card">
+              <h4>商城页签</h4>
+              <ul class="list-clean">
+                <li><span>顶部分段页签：<strong>插件商城 / 已安装</strong>（设计中还有已购，等权益接口就绪）。</span></li>
+                <li><span>右侧连接状态胶囊：<strong>已绑定 · 账号掩码 · 实例编号</strong>，点击看连接详情。</span></li>
+                <li><span>节点筛选：全部 / 图片节点 / 视频节点；搜索插件、ID 或作者。</span></li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4>推荐视图（App Store 风格）</h4>
+              <ul class="list-clean">
+                <li><span>顶部编辑推荐横幅、两张精选大卡片。</span></li>
+                <li><span>分区列表：我们喜爱的插件 / 为图片节点精选的插件 / 让视频动起来。</span></li>
+                <li><span>三列应用行：图标、名称、节点与作者、右侧「获取」胶囊（免费/价格/已安装/暂未开放购买）。</span></li>
+                <li><span>搜索或筛选时切换为结果列表。</span></li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>动作</th><th>行为</th><th>状态</th></tr></thead>
+              <tbody>
+                <tr><td>点击插件行 / 精选卡</td><td>进入详情页：返回、大图标、节点标签、标题、作者与版本、获取按钮、版本/类别/价格/作者统计、申请权限、插件信息（插件 ID、摘要）</td><td><span class="tag ok">已实现</span></td></tr>
+                <tr><td>点击「获取」</td><td>调用实例后端 <code>prepare</code>：受限下载 ZIP → 核对摘要与包标识 → 预检 → 打开居中核对弹窗</td><td><span class="tag ok">已实现</span></td></tr>
+                <tr><td>核对弹窗</td><td>展示版本、作者（未认证标记）、适用节点、兼容宿主版本、插件 ID、SHA-256 摘要、权限清单（新增权限标记），底部「安装并启用」</td><td><span class="tag ok">已实现</span></td></tr>
+                <tr><td>安装结果</td><td>事务写入版本、活动指针和审计；成功后刷新画布贡献；失败保留旧版本并提示错误</td><td><span class="tag ok">已实现</span></td></tr>
+                <tr><td>已安装管理</td><td>启用 / 停用、切换到旧版本、卸载；保留手动上传本地 ZIP</td><td><span class="tag ok">已实现</span></td></tr>
+                <tr><td>已购与分配</td><td>按插件列出可分配份数、目标实例；已授权本机可安装；仅其他实例已占用时显示原因</td><td><span class="tag warn">提案</span></td></tr>
+                <tr><td>购买与支付</td><td>商城确认订单、价格与实例；返回后按服务端订单结果刷新；已支付生成授权，分配后回到安装</td><td><span class="tag warn">提案</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="footnote">代码位置：<span class="file-ref">web/src/pages/admin/product-plugins/market.tsx</span>、<span class="file-ref">web/src/pages/admin/product-plugins/index.tsx</span>、<span class="file-ref">web/src/components/admin-ui/market-connection.tsx</span>、<span class="file-ref">web/src/api/product-plugins/market.ts</span>。原型：<span class="file-ref">docs/design/画布插件商城/画布插件商城原型.html</span>。</p>
+        </div>
+
+        <hr class="divider">
+
+        <div id="m2-runtime" class="stack">
+          <h3>本地运行时与实例接口 <span class="tag ok">核心已实现</span></h3>
+          <div class="grid-2">
+            <div class="card">
+              <h4>本地运行约束</h4>
+              <ul class="list-clean">
+                <li><span>ZIP 根目录包含 <code>manifest.json</code>、<code>dist/main.js</code> 和可选 <code>ui/panel.json</code>；当前安装包上限 10 MiB。</span></li>
+                <li><span>预检只解析数据，不执行插件逻辑；安装时重验摘要、完整权限、修订，再写版本、活动指针与审计。</span></li>
+                <li><span>声明式面板由宿主渲染；自定义界面运行在不带同源权限的 iframe 内，通过受控消息端口提交结果。</span></li>
+                <li><span>插件不能直接改 React Flow 或 <code>payload_json</code>；结果意图由宿主校验权限后走画布编辑命令，统一受 <code>revision</code> 乐观锁与撤销历史约束。</span></li>
+                <li><span>插件入口只在节点类型匹配、已有可读素材、有编辑权限、无互斥编辑状态、插件已启用时出现。</span></li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4>实例侧接口</h4>
+              <ul class="list-clean">
+                <li><span><code>GET /api/v1/admin/product-plugins</code>：已安装列表。</span></li>
+                <li><span><code>GET …/market/catalog</code>、<code>POST …/market/prepare</code>：目录与预检。</span></li>
+                <li><span><code>GET …/market/binding</code>、<code>POST …/market/connect</code>：绑定状态与发起授权。</span></li>
+                <li><span><code>GET …/market/prompt</code>、<code>POST …/market/seen</code>：首次连接提示去重。</span></li>
+                <li><span><code>POST …/preflight</code>、<code>POST …/install</code>、<code>POST …/:id/:operation</code>：预检、安装、启停/回滚/卸载。</span></li>
+                <li><span><code>GET /api/v1/product-plugin-contributions</code>、<code>GET …/versions/:version/bundle</code>：画布贡献与包读取。</span></li>
+              </ul>
+              <p class="footnote" style="margin: 8px 0 0">规划中（见设计文档）：<code>/owned</code>、<code>/assign</code>、<code>/checkout</code>、<code>/jobs/:id</code> 等。</p>
+            </div>
+          </div>
+          <div class="callout" style="margin-top: 4px">
+            <div>
+              <p><strong>失败与离线：</strong>目录缓存建议 5 分钟并展示最后同步时间；无缓存时显示重试并禁用在线安装；安装中同实例同插件互斥，失败保持旧版本；付费插件离线宽限建议最长 7 天（待确认）。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 模块 03 ================= -->
+      <section id="module-3">
+        <div class="sec-head">
+          <h2><span class="num">03</span>连镜插件开发 SDK</h2>
+          <p class="lead">给插件开发者的抽象层：不用懂 React Flow、<code>payload_json</code> 或后端接口，只写清单、界面声明和业务逻辑，最终交付一个 ZIP 包。</p>
+        </div>
+
+        <div id="m3-package" class="stack">
+          <h3>独立工程与安装包 <span class="tag ok">协议已实现</span> <span class="tag warn">SDK 包待封装</span></h3>
+          <div class="grid-2">
+            <div>
+              <span class="code-label">独立插件工程（示例）</span>
+              <pre><code>image-tools/
+├── manifest.json      # 插件清单：ID、版本、宿主范围、权限、贡献点
+├── ui/panel.json      # 声明式面板：控件、事件、布局（自定义界面可省略）
+├── src/main.ts        # 插件动作与业务逻辑
+└── dist/main.js       # 经典脚本，入口注册</code></pre>
+            </div>
+            <div>
+              <span class="code-label">交付的 ZIP（上传到管理后台这同一个包）</span>
+              <pre><code>zip -q image-tools-1.0.0.zip \
+  manifest.json dist/main.js ui/panel.json
+
+# ZIP 根目录直接放这三项，不要多一层目录
+# 当前实例安装上限：10 MiB；拒绝路径越界、
+# 符号链接、可执行内容与无法解析的条目</code></pre>
+            </div>
+          </div>
+          <p>插件独立开发与构建，安装端无需 Node.js 或 npm 脚本。版本以 SemVer 标识，<code>hostRange</code> 用空格连接 1–4 个比较条件，例如 <code>&gt;=0.8.5 &lt;1.0.0</code>。</p>
+        </div>
+
+        <hr class="divider">
+
+        <div id="m3-manifest" class="stack">
+          <h3>清单与面板</h3>
+          <span class="code-label">manifest.json（图片节点，SDK v1）</span>
+          <pre><code>{
+  "schemaVersion": 1,
+  "sdkVersion": 1,
+  "pluginId": "publisher.image-tools",
+  "version": "1.0.0",
+  "title": "图片工具箱",
+  "hostRange": ">=0.8.5 <1.0.0",
+  "entry": "dist/main.js",
+  "ui": "ui/panel.json",
+  "permissions": [
+    "canvas.image.read",
+    "canvas.asset.create",
+    "canvas.node.create",
+    "canvas.history.commit"
+  ],
+  "contributions": [{
+    "surface": "canvas.nodeToolbar",
+    "nodeTypes": ["image"],
+    "actionId": "crop",
+    "label": "图片裁切",
+    "icon": "crop",
+    "panel": "image-crop"
+  }]
+}</code></pre>
+
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>字段</th><th>说明</th></tr></thead>
+              <tbody>
+                <tr><td><code>schemaVersion</code> / <code>sdkVersion</code></td><td>清单协议版本；<code>1</code> 面向图片节点，<code>2</code> 增加视频节点贡献点</td></tr>
+                <tr><td><code>pluginId</code></td><td>全局唯一标识；同一插件升级版本时保持不变</td></tr>
+                <tr><td><code>version</code></td><td>正式 SemVer；同版本不得换内容</td></tr>
+                <tr><td><code>title</code> / <code>author</code></td><td>商城与管理后台展示的名称与作者</td></tr>
+                <tr><td><code>hostRange</code></td><td>兼容的宿主版本范围（1–4 个比较条件）</td></tr>
+                <tr><td><code>entry</code> / <code>ui</code></td><td>包内脚本入口与面板声明路径</td></tr>
+                <tr><td><code>permissions</code></td><td>申请的宿主权限，安装前必须由管理员确认</td></tr>
+                <tr><td><code>contributions[]</code></td><td><code>surface: "canvas.nodeToolbar"</code>、<code>nodeTypes</code>、<code>actionId</code>、<code>label</code>、可选 <code>icon</code>、<code>panel</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h4 style="margin-top: 8px">面板的两种形态</h4>
+          <div class="grid-2">
+            <div class="card">
+              <h4>声明式面板（宿主渲染）</h4>
+              <p style="margin-bottom: 8px">在 <code>ui/panel.json</code> 里声明 <code>layout: "toolbar" | "dialog"</code>、<code>controls</code>（<code>button</code> / <code>select</code>，各自带 <code>event</code>、<code>label</code>，可设 <code>primary</code>、<code>options</code>、<code>default</code>）。</p>
+              <p style="margin: 0">宿主负责布局、主题、焦点和动效；插件只处理事件和结果意图。<code>selection: true</code> 时显示宿主选框。</p>
+            </div>
+            <div class="card">
+              <h4>自定义界面（iframe 沙箱）</h4>
+              <p style="margin-bottom: 8px">面板声明 <code>"layout": "custom"</code>，脚本里用 <code>definePluginUI(1 | 2, actions)</code> 注册。</p>
+              <p style="margin: 0">宿主提供容器 <code>root</code>、已授权素材 <code>image</code> / 视频 Blob、<code>theme</code>、<code>locale</code>、<code>commit()</code>、<code>close()</code>；插件负责绘制自己的界面并提交结果。</p>
+            </div>
+          </div>
+          <p class="footnote">支持的图标白名单：<code>crop</code>、<code>puzzle</code>、<code>scissors</code>、<code>proportions</code>、<code>rotate-cw</code>、<code>rotate-ccw</code>、<code>flip-horizontal</code>、<code>flip-vertical</code>、<code>lightbulb</code>。省略时入口显示拼图图标。</p>
+        </div>
+
+        <hr class="divider">
+
+        <div id="m3-api" class="stack">
+          <h3>动作 API、上下文与结果意图</h3>
+          <p>入口脚本通过 <code>definePlugin(1, actions)</code> 或 <code>definePlugin(2, actions)</code> 按清单的 <code>actionId</code> 注册函数。控件事件携带 <code>event</code>、可选 <code>value</code>、归一化选框 <code>crop: {x, y, width, height}</code>、<code>rotation</code>（0/90/180/270）、可选 <code>flipX</code> / <code>flipY</code> 与原图 <code>image.width/height</code>。</p>
+
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>返回意图</th><th>字段</th><th>所需权限</th></tr></thead>
+              <tbody>
+                <tr><td><code>preview</code></td><td>图片意图</td><td><code>canvas.image.read</code></td></tr>
+                <tr><td><code>create-node</code></td><td>图片或视频结果，可选 <code>label</code>、<code>linkFromSource</code>（默认连接源节点与结果）</td><td><code>canvas.image.read</code>、<code>canvas.asset.create</code>、<code>canvas.node.create</code>、<code>canvas.history.commit</code></td></tr>
+                <tr><td><code>replace-node</code></td><td>图片或视频结果，可选 <code>label</code></td><td>上述权限 + <code>canvas.node.replace</code></td></tr>
+                <tr><td><code>update-node</code></td><td><code>label</code>（修改当前节点标题）</td><td><code>canvas.image.read</code>、<code>canvas.node.update</code>、<code>canvas.history.commit</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="grid-2" style="margin-top: 14px">
+            <div class="card">
+              <h4>图片能力（SDK v1 <span class="tag ok">已实现</span>）</h4>
+              <p>宿主图片处理原语：裁切、旋转、翻转；结果支持 PNG / JPEG / WebP，最大 64 MiB，长边不超过 4096 像素。裁切、旋转在宿主内完成，插件返回意图即可。</p>
+            </div>
+            <div class="card">
+              <h4>视频能力（SDK v2 <span class="tag ok">协议已实现</span>）</h4>
+              <p>上下文包含 <code>nodeId</code>、<code>assetId</code>、<code>label</code>、<code>mediaType</code>、<code>width</code>、<code>height</code>、<code>duration</code>、<code>frameRate</code>、<code>hasAudio</code>、<code>readOnly</code>。API：<code>read</code>、<code>metadata</code>、<code>frame</code>、<code>thumbnails</code>、<code>trim</code>。</p>
+            </div>
+          </div>
+
+          <div class="table-wrap" style="margin-top: 14px">
+            <table>
+              <thead><tr><th>能力</th><th>权限名</th><th>界面含义</th></tr></thead>
+              <tbody>
+                <tr><td>读取当前图片</td><td><code>canvas.image.read</code></td><td>读取当前图片</td></tr>
+                <tr><td>保存素材</td><td><code>canvas.asset.create</code></td><td>保存处理后的素材</td></tr>
+                <tr><td>新建节点</td><td><code>canvas.node.create</code></td><td>新建媒体节点</td></tr>
+                <tr><td>替换素材</td><td><code>canvas.node.replace</code></td><td>替换当前素材</td></tr>
+                <tr><td>修改标题</td><td><code>canvas.node.update</code></td><td>修改当前节点标题</td></tr>
+                <tr><td>提交编辑</td><td><code>canvas.history.commit</code></td><td>提交可撤销的画布编辑</td></tr>
+                <tr><td>读取节点摘要</td><td><code>canvas.selection.read</code></td><td>读取当前节点摘要</td></tr>
+                <tr><td>视频</td><td><code>canvas.video.read</code> · <code>metadata</code> · <code>frame</code> · <code>thumbnails</code> · <code>trim</code></td><td>读取视频、读元数据、截帧、缩略图、修剪</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="grid-2" style="margin-top: 14px">
+            <div>
+              <span class="code-label">图片插件动作（definePlugin v1）</span>
+              <pre><code>definePlugin(1, {
+  crop({ crop, rotation, flipX, flipY, event }) {
+    // 返回宿主能校验和执行的意图
+    if (event === "preview") {
+      return { type: "preview", crop, rotation, flipX, flipY };
+    }
+    return { type: "create-node", crop, rotation, flipX, flipY, label: "裁切结果" };
+  }
+});</code></pre>
+            </div>
+            <div>
+              <span class="code-label">自定义视频界面（definePluginUI v2）</span>
+              <pre><code>definePluginUI(2, {
+  async trim({ root, video, commit, close }) {
+    // 插件自己绘制播放器、时间轴和参数区
+    root.append(timelineElement);
+    await commit({
+      type: "create-node",
+      mediaType: "video",
+      video: trimmedBlob,
+      label: "修剪后视频",
+      linkFromSource: true
+    });
+  }
+});</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <hr class="divider">
+
+        <div id="m3-plan" class="stack">
+          <h3>SDK 包规划 <span class="tag warn">提案</span></h3>
+          <p>现在仓库里落地的是<strong>协议</strong>（清单、面板、动作、iframe 沙箱、权限和意图）以及宿主执行端；还缺一个真正给开发者用的 SDK 包。目标是把它做成一个 npm 包 + 脚手架：</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>模块</th><th>内容</th><th>解决的问题</th></tr></thead>
+              <tbody>
+                <tr><td>类型与 Schema</td><td>Manifest、Panel、控件事件、结果意图、VideoContext / VideoApi 的 TypeScript 类型；导出 JSON Schema 2020-12</td><td>编辑器提示、编译期校验、后台/宿主共用同一份结构</td></tr>
+                <tr><td>运行时辅助</td><td><code>definePlugin</code>、<code>definePluginUI</code>、事件/结果构造器</td><td>开发者不手写握手协议和消息端口</td></tr>
+                <tr><td>构建与打包</td><td>把 TS 构建成经典脚本 <code>dist/main.js</code>；生成并校验 <code>manifest.json</code>；输出标准 ZIP</td><td>两个命令完成从源码到可上传包</td></tr>
+                <tr><td>本地测试</td><td>mock 宿主（事件负载、图片/视频上下文、意图断言）与测试工具</td><td>不装连镜也能验证动作逻辑和权限</td></tr>
+                <tr><td>模板与示例</td><td>图片裁切、灯光调节、视频封面设计、视频修剪、自定义界面示例</td><td>演示两种面板形态与主要意图</td></tr>
+                <tr><td>发布文档</td><td>SDK 使用说明、清单字段表、权限表、结果意图与兼容策略</td><td>开发者只读一份文档就能交付</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="footnote">版本策略：SDK 版本与 <code>schemaVersion</code> 对应（v1 图片，v2 视频）；宿主通过 <code>hostRange</code> 判断兼容；SDK 不改变宿主协议。</p>
+        </div>
+      </section>
+
+      <!-- ================= 端到端 ================= -->
+      <section id="e2e">
+        <div class="sec-head">
+          <h2>完整链路</h2>
+          <p class="lead">从开发者提交，到管理员在自部署实例里安装，再到创作者在画布使用，一次走通。</p>
+        </div>
+        <div class="flow">
+          <div class="step"><div class="n"></div><div class="body"><b>开发</b><span>开发者用 SDK 写插件、构建出 <code>dist/main.js</code>，按约定打包成 ZIP 并附上清单。</span></div></div>
+          <div class="step"><div class="n"></div><div class="body"><b>上传与审核</b><span>在插件管理后台（新项目）上传版本；系统校验结构与权限；运营审核后发布，冻结快照。</span></div></div>
+          <div class="step"><div class="n"></div><div class="body"><b>部署实例</b><span>自部署连镜默认连到管理后台；首位本地注册者成为超管，首次登录弹出「连接连镜插件账号」。</span></div></div>
+          <div class="step"><div class="n"></div><div class="body"><b>浏览商城</b><span>后台 → 画布插件 → 插件商城：实例向管理后台请求公开目录，按节点筛选、搜索、查看详情。</span></div></div>
+          <div class="step"><div class="n"></div><div class="body"><b>获取与安装</b><span>点「获取」→ 实例后端从管理后台下载固定制品 → 核对摘要、预检 → 居中弹窗确认版本/作者/权限 → 安装并启用。</span></div></div>
+          <div class="step"><div class="n"></div><div class="body"><b>在画布使用</b><span>插件启用后，满足条件的图片/视频节点工具栏出现动作；插件返回意图，宿主校验权限并写入画布历史。</span></div></div>
+          <div class="step"><div class="n"></div><div class="body"><b>后续维护</b><span>管理员可以停用、切换到旧版本、卸载；商城下架/封禁版本、退款撤销权益；离线实例在本地继续使用已安装插件。</span></div></div>
+        </div>
+      </section>
+
+      <!-- ================= 路线图 ================= -->
+      <section id="roadmap">
+        <div class="sec-head">
+          <h2>分阶段实施</h2>
+          <p class="lead">先跑通免费插件的完整闭环，再补付费授权和 SDK 打包体验。</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>阶段</th><th>交付</th><th>验收标准</th><th>状态</th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="nowrap">阶段 0 · 基础</td>
+                <td>实例插件安装器（预检/安装/启停/回滚/卸载/审计）、SDK v1 图片与 v2 视频协议、实例商城目录/prepare/绑定/提示接口、后台商城页面</td>
+                <td>管理员能在实例后台看到商城页，获取免费插件并安装启用；测试通过</td>
+                <td><span class="tag ok">基本完成</span></td>
+              </tr>
+              <tr>
+                <td class="nowrap">阶段 1 · 管理后台闭环</td>
+                <td>新项目的开发者工作台、版本上传校验、运营审核发布、公开 catalog、免费制品 deliveries、实例 link 绑定与账号注册</td>
+                <td>两款免费样例插件从新后台发布到实例安装全链路走通；断网仍可用已安装插件</td>
+                <td><span class="tag warn">待开发</span></td>
+              </tr>
+              <tr>
+                <td class="nowrap">阶段 2 · 自部署体验</td>
+                <td>自部署默认源配置与文档、离线/缓存/错误提示完善、已购页与分配、详情与权限确认联调</td>
+                <td>全新部署不改配置即可连接管理后台；未绑定提示、注册自动绑定、绑定冲突处理通过</td>
+                <td><span class="tag warn">待开发</span></td>
+              </tr>
+              <tr>
+                <td class="nowrap">阶段 3 · 付费与授权</td>
+                <td>订单、支付回调验真去重、权益签发与分配、退款撤销、许可续期与离线宽限</td>
+                <td>使用测试权益完成购买→分配→安装→退款撤销演练，不发起真实扣费</td>
+                <td><span class="tag todo">待确认</span></td>
+              </tr>
+              <tr>
+                <td class="nowrap">阶段 4 · SDK 发布</td>
+                <td>npm SDK 包、JSON Schema、脚手架/打包 CLI、mock 宿主、示例工程与文档</td>
+                <td>外部开发者照文档从零写一个插件，能打包并上传到后台审核</td>
+                <td><span class="tag warn">待开发</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= 待确认 ================= -->
+      <section id="open">
+        <div class="sec-head">
+          <h2>待确认事项</h2>
+        </div>
+        <ul class="list-clean">
+          <li><span><strong>新项目仓库与技术栈：</strong>是否以相邻的 lianjing-plugins 工作区为基础整理成独立仓库；域名、部署环境与数据库归属。</span></li>
+          <li><span><strong>支付渠道与结算：</strong>首版是否只开放免费插件；正式域名、支付渠道、退款规则与开发者结算都未确定。</span></li>
+          <li><span><strong>离线宽限：</strong>付费授权离线最长可用天数（建议 7 天）以及断网时的降级行为。</span></li>
+          <li><span><strong>授权与迁移：</strong>授权是否允许跨实例转移；实例灾难恢复的校验规则。</span></li>
+          <li><span><strong>SDK 发布形态：</strong>npm 公开包还是私有源；是否同时提供 CLI 脚手架；示例插件由官方还是社区首批提供。</span></li>
+          <li><span><strong>审核运营：</strong>审核角色、退回原因模板、审核 SLA、封禁/紧急撤销流程。</span></li>
+          <li><span><strong>安全边界：</strong>付费插件防拷贝只能到接口与许可约束，不能承诺自部署方无法复制文件。</span></li>
+        </ul>
+      </section>
+
+      <!-- ================= 附录 ================= -->
+      <section id="appendix">
+        <div class="sec-head">
+          <h2>附录与原型</h2>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h4>设计文档</h4>
+            <ul class="list-clean">
+              <li><span class="file-ref">docs/design/产品插件与市场/产品插件与市场.md</span></li>
+              <li><span class="file-ref">docs/design/插件商城接入/插件商城接入.md</span></li>
+              <li><span class="file-ref">docs/design/画布节点插件第一阶段/画布节点插件第一阶段.md</span></li>
+              <li><span class="file-ref">docs/design/画布节点插件第二阶段/视频节点插件设计.md</span></li>
+              <li><span class="file-ref">docs/canvas-product-plugin.zh-CN.md</span></li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>可打开的原型与代码</h4>
+            <ul class="list-clean">
+              <li><span class="file-ref">docs/design/画布插件商城/画布插件商城原型.html</span>（后台商城页，App Store 风格混合版）</li>
+              <li><span class="file-ref">docs/design/插件商城接入/插件商城接入-演示.html</span>（绑定与购买流程）</li>
+              <li><span class="file-ref">docs/design/产品插件与市场/产品插件与市场-演示.html</span></li>
+              <li><span class="file-ref">web/src/pages/admin/product-plugins/market.tsx</span></li>
+              <li><span class="file-ref">backend/internal/service/plugin_market.go</span></li>
+              <li><span class="file-ref">backend/internal/productplugin/package.go</span></li>
+            </ul>
+          </div>
+        </div>
+        <p class="footnote" style="margin-top: 14px">本方案依据 2026-12-20 至 2026-12-23 的设计文档、会话讨论与当前工作区实现整理；标记为「提案」的内容尚未落地，实现前以最新代码和确认结论为准。</p>
+      </section>
+    </main>
+  </div>
+</div>
+
+</body>
+</html>
