@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>出现集数弹层原型</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --background: oklch(1 0 0);
+        --foreground: oklch(0.145 0 0);
+        --popover: oklch(1 0 0);
+        --muted-foreground: oklch(0.556 0 0);
+        --primary: oklch(0.205 0 0);
+        --primary-foreground: oklch(0.985 0 0);
+        --border: oklch(0.922 0 0);
+        --muted: oklch(0.97 0 0);
+        font-family: Geist, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        display: grid;
+        min-height: 100svh;
+        place-items: center;
+        margin: 0;
+        padding: 24px;
+        color: var(--foreground);
+        background-color: var(--muted);
+        background-image: radial-gradient(oklch(0 0 0 / 0.14) 1px, transparent 1px);
+        background-size: 18px 18px;
+      }
+
+      .popover {
+        width: min(100%, 420px);
+        padding: 20px;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: var(--popover);
+        box-shadow: 0 12px 36px oklch(0 0 0 / 0.12);
+      }
+
+      .source, .hint { color: var(--muted-foreground); }
+      .source { margin: 0 0 18px; font-size: 14px; line-height: 1.5; }
+      .title { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 6px;
+        max-height: 198px;
+        overflow-y: auto;
+        padding: 2px;
+        scrollbar-width: thin;
+      }
+
+      button {
+        min-width: 0;
+        height: 42px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        color: var(--foreground);
+        background: var(--background);
+        font: inherit;
+        font-size: 15px;
+        cursor: pointer;
+        transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+      }
+
+      button:hover { background: var(--muted); }
+      button[aria-pressed="true"] { border-color: transparent; color: var(--primary-foreground); background: var(--primary); }
+      button:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+      .hint { margin: 12px 0 0; font-size: 12px; }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --background: oklch(0.145 0 0);
+          --foreground: oklch(0.985 0 0);
+          --popover: oklch(0.205 0 0);
+          --muted-foreground: oklch(0.708 0 0);
+          --primary: oklch(0.922 0 0);
+          --primary-foreground: oklch(0.205 0 0);
+          --border: oklch(1 0 0 / 0.14);
+          --muted: oklch(0.269 0 0);
+        }
+      }
+
+      @media (max-width: 480px) {
+        .popover { padding: 16px; }
+        .grid { gap: 5px; }
+        button { height: 38px; border-radius: 10px; }
+      }
+    </style>
+  </head>
+  <body>
+    <section class="popover" aria-label="出现集数">
+      <p class="source">来源短剧 · 第 1、2、3、4、5、6 集</p>
+      <h1 class="title">本画布使用集数</h1>
+      <div class="grid" id="episodes" aria-label="选择集数"></div>
+      <p class="hint">都不选 = 全集</p>
+    </section>
+    <script>
+      const selected = new Set([1, 2, 3, 4, 5, 6]);
+      const grid = document.querySelector("#episodes");
+      for (let episode = 1; episode <= 36; episode += 1) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = String(episode);
+        button.setAttribute("aria-pressed", String(selected.has(episode)));
+        button.addEventListener("click", () => {
+          if (selected.has(episode)) selected.delete(episode);
+          else selected.add(episode);
+          button.setAttribute("aria-pressed", String(selected.has(episode)));
+        });
+        grid.append(button);
+      }
+    </script>
+  </body>
+</html>
