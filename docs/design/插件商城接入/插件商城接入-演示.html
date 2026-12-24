@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>插件商城接入</title>
+    <style>
+      /* 颜色全走变量，明暗主题只换变量。仓库已有演示或前端令牌时，改用同一套。 */
+      :root {
+        --radius: 0.625rem;
+        --background: 0 0% 100%;
+        --foreground: 240 10% 3.9%;
+        --card: 0 0% 100%;
+        --muted: 240 4.8% 95.9%;
+        --muted-foreground: 240 3.8% 46.1%;
+        --primary: 240 5.9% 10%;
+        --primary-foreground: 0 0% 98%;
+        --accent: 240 4.8% 95.9%;
+        --border: 240 5.9% 90%;
+        --ok: 5 150 105;
+        --bad: 220 38 38;
+        --warn: 180 83 9;
+        --info: 2 132 199;
+        --violet: 124 58 237;
+        color-scheme: light;
+      }
+      .dark {
+        --background: 240 10% 3.9%;
+        --foreground: 0 0% 98%;
+        --card: 240 10% 5.5%;
+        --muted: 240 3.7% 15.9%;
+        --muted-foreground: 240 5% 64.9%;
+        --primary: 0 0% 98%;
+        --primary-foreground: 240 5.9% 10%;
+        --accent: 240 3.7% 15.9%;
+        --border: 240 3.7% 17%;
+        --ok: 52 211 153;
+        --bad: 248 113 113;
+        --warn: 251 191 36;
+        --info: 56 189 248;
+        --violet: 167 139 250;
+        color-scheme: dark;
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        font-family: Geist, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        background: hsl(var(--background));
+        color: hsl(var(--foreground));
+        -webkit-font-smoothing: antialiased;
+        line-height: 1.55;
+      }
+      code, .mono { font-family: "Geist Mono", "SF Mono", Consolas, monospace; }
+      code { font-size: 0.92em; background: hsl(var(--muted)); padding: 1px 5px; border-radius: 5px; }
+      [data-lucide] { width: 1em; height: 1em; flex: none; }
+      h1, h2, h3, h4, p { margin: 0; }
+      button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+      table { border-collapse: collapse; width: 100%; }
+      th { font-weight: 500; text-align: left; }
+      [hidden] { display: none !important; }
+      .muted { color: hsl(var(--muted-foreground)); }
+      .row { display: flex; align-items: center; gap: 8px; }
+      .wrapflex { flex-wrap: wrap; }
+      .spacer { margin-left: auto; }
+
+      /* ---- 顶栏与标签页 ---- */
+      .top {
+        position: sticky; top: 0; z-index: 30;
+        background: hsl(var(--background) / 0.92);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid hsl(var(--border));
+      }
+      .top-in { max-width: 1160px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 16px; height: 56px; }
+      .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; white-space: nowrap; }
+      .logo { width: 28px; height: 28px; border-radius: 8px; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); display: grid; place-items: center; }
+      .tabs { display: flex; gap: 2px; margin-left: 8px; overflow-x: auto; }
+      .tab {
+        height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500;
+        color: hsl(var(--muted-foreground)); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
+        transition: background 0.15s, color 0.15s;
+      }
+      .tab:hover { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
+      .tab[aria-selected="true"] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+      .btn { height: 32px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+      .btn:hover { background: hsl(var(--accent)); }
+      .btn-primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+      .btn-primary:hover { background: hsl(var(--primary) / 0.9); }
+      .btn-outline { border: 1px solid hsl(var(--border)); }
+      .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+      .switch { width: 34px; height: 20px; border-radius: 999px; background: hsl(var(--border)); position: relative; transition: background 0.15s; }
+      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+      .switch[aria-checked="true"] { background: rgb(var(--violet)); }
+      .switch[aria-checked="true"]::after { transform: translateX(14px); }
+
+      /* ---- 页面内容 ---- */
+      .wrap { max-width: 1160px; margin: 0 auto; padding: 32px 20px 80px; }
+      .h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+      .lead { margin-top: 10px; max-width: 820px; font-size: 15px; color: hsl(var(--muted-foreground)); }
+      .lead b { color: hsl(var(--foreground)); }
+      .sec { margin-top: 36px; }
+      .sec > h2 { font-size: 18px; font-weight: 600; }
+      .sec > .sub { margin: 4px 0 14px; max-width: 820px; font-size: 13.5px; color: hsl(var(--muted-foreground)); }
+      .card { border: 1px solid hsl(var(--border)); background: hsl(var(--card)); border-radius: var(--radius); padding: 16px; }
+      .grid { display: grid; gap: 12px; }
+      .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      @media (max-width: 820px) { .g2, .g3 { grid-template-columns: 1fr; } .top-in { padding: 0 12px; } .wrap { padding: 24px 16px 64px; } }
+      ul.list { margin: 0; padding-left: 18px; font-size: 13.5px; }
+
+      /* ---- 标签：核实度、状态 ---- */
+      .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; }
+      .t-ok { background: rgb(var(--ok) / 0.12); color: rgb(var(--ok)); }
+      .t-bad { background: rgb(var(--bad) / 0.12); color: rgb(var(--bad)); }
+      .t-warn { background: rgb(var(--warn) / 0.12); color: rgb(var(--warn)); }
+      .t-info { background: rgb(var(--info) / 0.12); color: rgb(var(--info)); }
+      .t-mute { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+
+      /* ---- 提示框 ---- */
+      .callout { display: flex; gap: 10px; padding: 12px 14px; border-radius: var(--radius); font-size: 13.5px; border: 1px solid; }
+      .callout > i { margin-top: 3px; }
+      .c-info { background: rgb(var(--info) / 0.07); border-color: rgb(var(--info) / 0.3); }
+      .c-info > i { color: rgb(var(--info)); }
+      .c-warn { background: rgb(var(--warn) / 0.07); border-color: rgb(var(--warn) / 0.3); }
+      .c-warn > i { color: rgb(var(--warn)); }
+      .c-bad { background: rgb(var(--bad) / 0.07); border-color: rgb(var(--bad) / 0.3); }
+      .c-bad > i { color: rgb(var(--bad)); }
+      .c-ok { background: rgb(var(--ok) / 0.07); border-color: rgb(var(--ok) / 0.3); }
+      .c-ok > i { color: rgb(var(--ok)); }
+
+      /* ---- 主线流程图 ---- */
+      .flow { display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap; padding: 14px; border-radius: var(--radius); }
+      .flow .node { flex: 1 1 140px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; }
+      .flow .node b { display: block; font-size: 13px; margin-bottom: 2px; }
+      .flow .node.hl { border-color: hsl(var(--primary)); box-shadow: 0 0 0 1px hsl(var(--primary)); }
+      .flow .arrow { display: grid; place-items: center; color: hsl(var(--muted-foreground)); }
+
+      /* ---- 对比表 ---- */
+      .cmp-wrap { overflow-x: auto; border: 1px solid hsl(var(--border)); border-radius: var(--radius); }
+      .cmp th, .cmp td { padding: 9px 12px; font-size: 13px; vertical-align: top; border-bottom: 1px solid hsl(var(--border)); }
+      .cmp tr:last-child th, .cmp tr:last-child td { border-bottom: 0; }
+      .cmp thead th { background: hsl(var(--muted)); font-size: 12.5px; white-space: nowrap; }
+      .cmp tbody th { width: 120px; color: hsl(var(--muted-foreground)); font-weight: 500; }
+      .cmp .y { color: rgb(var(--ok)); }
+      .cmp .m { color: rgb(var(--warn)); }
+      .cmp .m b, .cmp .m { font-weight: 500; }
+
+      /* ---- 有序步骤 ---- */
+      .steps { list-style: none; counter-reset: s; display: grid; gap: 12px; }
+      .steps li { counter-increment: s; position: relative; padding-left: 32px; font-size: 13.5px; }
+      .steps li::before {
+        content: counter(s); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%;
+        background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); display: grid; place-items: center; font-size: 12px; font-weight: 600;
+      }
+      .steps li small { display: block; color: hsl(var(--muted-foreground)); font-size: 12.5px; }
+
+      /* ---- 代码块（提案伪代码） ---- */
+      .codeblock { background: hsl(var(--muted)); border-radius: var(--radius); padding: 14px; font-family: "Geist Mono", "SF Mono", Consolas, monospace; font-size: 12.5px; overflow-x: auto; }
+
+      /* ---- 假浏览器框（原型） ---- */
+      .frame { border: 1px solid hsl(var(--border)); border-radius: 12px; overflow: hidden; background: hsl(var(--background)); }
+      .frame-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: hsl(var(--muted)); font-size: 12px; color: hsl(var(--muted-foreground)); }
+      .dot { width: 9px; height: 9px; border-radius: 50%; background: hsl(var(--border)); }
+      .proto { min-height: 360px; position: relative; }
+
+      /* ---- 设计标注层：顶栏开关控制显隐 ---- */
+      .note { outline: 1.5px dashed rgb(var(--violet)); outline-offset: 3px; position: relative; }
+      .note-txt { display: none; margin-top: 6px; font-size: 11.5px; line-height: 1.5; color: rgb(var(--violet)); }
+      .show-notes .note-txt { display: block; }
+      body:not(.show-notes) .note { outline: none; }
+
+      /* ---- 轻提示 ---- */
+      .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 60; pointer-events: none; }
+      .toast > div { display: flex; align-items: center; gap: 8px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); border-radius: 10px; padding: 10px 14px; font-size: 13px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+    </style>
+  <style>
+:root{--background:42 25% 94%;--card:42 30% 98%;--muted:39 16% 90%;--accent:39 16% 87%;--beam:31 78% 42%;--ease:cubic-bezier(.2,0,0,1)}
+html.dark{--background:0 0% 7%;--card:0 0% 11%;--muted:0 0% 16%;--accent:0 0% 20%;--beam:35 88% 66%}
+body{font-variant-numeric:tabular-nums}a{color:inherit}.wrap{min-width:0}.intro{gap:12px;margin:20px 0}.sec .callout{margin-top:12px}.card h3{font-size:16px;margin-bottom:8px}.card{font-size:14px}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid hsl(var(--beam));outline-offset:2px}
+button:active:not(:disabled){transform:scale(.98)}button{transition:transform 120ms var(--ease)}input,select{accent-color:hsl(var(--beam));font:inherit}input[type=search],select{border-radius:9px;border:1px solid hsl(var(--border));height:36px;background:hsl(var(--card));color:inherit;padding:0 12px;font-size:13px}
+#options label{padding:10px;border-bottom:1px solid hsl(var(--border))}
+#proto{padding:28px;background:hsl(var(--background));min-height:460px}.frame-bar{padding:12px 16px}.frame-bar span{margin-left:12px}
+.start{max-width:544px;margin:16px auto;display:grid;justify-items:center;gap:20px;padding:36px;background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:20px;text-align:center}
+.seal{width:64px;height:64px;display:grid;place-items:center}
+.start small,#proto small,dialog small{font-size:12px;color:hsl(var(--muted-foreground))}
+.start p,.product p,dialog p{font-size:14px;color:hsl(var(--muted-foreground));line-height:1.8}
+#proto .btn,dialog .btn{padding:0 16px;height:38px}
+.shophead,.bar,.end{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.shophead{justify-content:space-between}.bar{margin:24px 0 16px;gap:4px}
+.bar button{padding:8px 14px;border-radius:9px;font-size:14px;color:hsl(var(--muted-foreground))}.bar button:hover,.bar button[aria-pressed=true]{background:hsl(var(--accent));color:hsl(var(--foreground))}
+#shelf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.product{overflow:hidden;border-radius:16px;border:1px solid hsl(var(--border));background:hsl(var(--card))}
+.art{height:136px;padding:12px;position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:start;justify-content:space-between;color:white;background:linear-gradient(125deg,rgb(var(--tone)/.25),transparent),hsl(240 8% 9%);--tone:var(--warn)}
+.a1{--tone:var(--info)}.a2{--tone:var(--ok)}.a3{--tone:var(--violet)}
+.art svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.art span,.art b{font-size:11px;font-weight:500;padding:4px 8px;border-radius:20px;background:hsl(240 10% 6%/.68)}
+.pad{padding:16px}.pad h3{font-size:17px}.pad p{min-height:76px;margin:12px 0}.pad .row{padding-top:12px;border-top:1px solid hsl(var(--border))}
+.blank{grid-column:1/-1;display:grid;justify-items:center;gap:16px;padding:76px 12px;text-align:center;color:hsl(var(--muted-foreground))}
+dialog{color:inherit;width:min(464px,94vw);max-height:90dvh;overflow:auto;background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:20px;padding:24px}
+dialog[open]{animation:rise 240ms var(--ease)}dialog::backdrop{background:hsl(0 0% 0%/.6)}
+@keyframes rise{from{opacity:0;transform:translateY(8px) scale(.98)}}
+dialog h2{margin:14px 0;font-size:22px}.end{margin-top:24px;justify-content:flex-end}
+.receipt,.ticket{padding:16px;margin:16px 0;background:hsl(var(--muted));border-radius:12px;display:grid;gap:8px;font-size:14px;overflow-wrap:anywhere}
+.ticket{text-align:center;font-size:26px;letter-spacing:.14em}.cmp-wrap{max-width:100%}.cmp td{overflow-wrap:anywhere}.cmp{min-width:540px}
+#feedback{font-size:13px}.note{margin-top:8px}
+@media(max-width:990px){#shelf{grid-template-columns:repeat(2,minmax(0,1fr))}.top-in{flex-wrap:wrap;height:auto;gap:8px;padding-block:8px}.tabs{order:3;width:100%;margin:0}.top .spacer{white-space:nowrap}.brand{font-size:13px}}
+@media(max-width:620px){#proto{padding:14px}#shelf{grid-template-columns:1fr}.bar input[type=search]{width:100%;order:4;margin-top:8px}.bar button{padding:8px}.start{padding:20px 12px}.start .row{justify-content:center}.pad p{min-height:0}.logo{display:none}.top-in{gap:4px}.tab{padding:0 8px}.wrap{padding-inline:12px}.section-label{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}button:active:not(:disabled){transform:none}}
+</style>
+<style>
+.lobby{max-width:760px;margin:32px auto}.lobby h2{font-size:30px;margin:12px 0}.lobby p,.quiet{color:hsl(var(--muted-foreground));font-size:13px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:16px;margin:24px 0}.tiles article{padding:24px;background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:16px}.tiles p{margin:12px 0 24px}.choices{display:grid;gap:10px;margin:20px 0 16px}.choices .btn{height:44px;justify-content:center}dialog .quiet{font-size:12px;margin-top:12px}dialog .callout{align-items:flex-start}dialog input{flex:none;margin-top:4px}dialog .receipt{overflow-wrap:anywhere}.lobby small{font-size:13px}
+</style></head>
+
+  <body class="show-notes">
+    <header class="top">
+      <div class="top-in">
+        <div class="brand">
+          <span class="logo"><svg width="85%" height="85%" viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" d="M16.2 3.6L14.4 4.6L12.5 5.7L10.8 7.0L9.2 8.4L7.7 10.0L6.4 11.7L5.3 13.5L4.3 15.4L3.5 17.5L2.9 19.6L2.5 21.8L2.4 24.0L2.5 26.2L2.9 28.3L3.5 30.4L4.3 32.5L5.3 34.4L6.4 36.2L7.7 37.9L9.2 39.5L10.8 40.9L12.5 42.2L14.4 43.3L16.2 44.3L16.7 44.4L17.2 44.4L17.6 44.3L18.0 44.0L18.3 43.7L18.4 43.2L18.4 42.7L18.3 42.3L18.0 41.9L17.7 41.6L16.0 40.7L14.5 39.6L13.3 38.3L12.2 36.9L11.3 35.4L10.6 33.9L10.1 32.3L9.6 30.6L9.3 29.0L9.1 27.3L9.0 25.6L9.0 24.0L9.0 22.3L9.1 20.6L9.3 18.9L9.6 17.3L10.1 15.6L10.6 14.0L11.3 12.5L12.2 11.0L13.3 9.6L14.5 8.3L16.0 7.2L17.7 6.3L18.0 6.0L18.3 5.6L18.4 5.2L18.4 4.7L18.3 4.2L18.0 3.9L17.6 3.6L17.2 3.5L16.7 3.5Z"/>
+  <path fill="currentColor" d="M30.2 6.3L32.0 7.2L33.4 8.3L34.6 9.6L35.7 11.0L36.6 12.5L37.3 14.0L37.9 15.6L38.3 17.3L38.6 18.9L38.8 20.6L38.9 22.3L38.9 24.0L38.9 25.6L38.8 27.3L38.6 29.0L38.3 30.6L37.9 32.3L37.3 33.9L36.6 35.4L35.7 36.9L34.6 38.3L33.4 39.6L32.0 40.7L30.2 41.6L29.9 41.9L29.6 42.3L29.5 42.7L29.5 43.2L29.6 43.7L29.9 44.0L30.3 44.3L30.7 44.4L31.2 44.4L31.7 44.3L33.5 43.3L35.4 42.2L37.1 40.9L38.7 39.5L40.2 37.9L41.5 36.2L42.6 34.4L43.6 32.5L44.4 30.4L45.0 28.3L45.4 26.2L45.5 24.0L45.4 21.8L45.0 19.6L44.4 17.5L43.6 15.4L42.6 13.5L41.5 11.7L40.2 10.0L38.7 8.4L37.1 7.0L35.4 5.7L33.5 4.6L31.7 3.6L31.2 3.5L30.7 3.5L30.3 3.6L29.9 3.9L29.6 4.2L29.5 4.7L29.5 5.2L29.6 5.6L29.9 6.0Z"/>
+  <path fill="hsl(var(--beam))" d="M26.0 2.1L24.5 3.6L23.1 5.3L22.1 7.0L21.2 8.8L20.6 10.6L20.2 12.5L20.0 14.4L20.0 16.4L20.1 18.3L20.3 20.2L20.6 22.1L21.0 23.9L21.5 25.7L22.0 27.4L22.4 29.1L22.9 30.8L23.2 32.4L23.4 34.1L23.5 35.7L23.3 37.4L23.0 39.0L22.3 40.7L21.3 42.4L20.0 44.1L19.7 44.5L19.7 44.9L19.7 45.3L19.9 45.7L20.1 46.0L20.5 46.2L20.9 46.3L21.3 46.2L21.7 46.1L22.0 45.8L23.5 44.0L24.8 42.1L25.9 40.2L26.7 38.3L27.3 36.3L27.7 34.3L27.9 32.2L27.9 30.2L27.8 28.2L27.6 26.3L27.3 24.4L26.9 22.5L26.4 20.7L25.9 19.0L25.5 17.4L25.1 15.8L24.7 14.2L24.5 12.7L24.4 11.2L24.6 9.8L24.9 8.3L25.6 6.8L26.5 5.3L27.9 3.9L28.1 3.5L28.2 3.1L28.2 2.7L28.1 2.3L27.9 2.0L27.5 1.8L27.1 1.7L26.7 1.7L26.3 1.8Z"/>
+</svg></span>插件商城接入
+        </div>
+        <div class="tabs" role="tablist">
+          <!-- 标签页按读者的问题分；不需要的页（例如没有界面就没有原型）直接删掉标签和对应 section -->
+          <button class="tab" role="tab" data-tab="overview" aria-selected="true">总览</button>
+          <button class="tab" role="tab" data-tab="demo" aria-selected="false">交互演示</button>
+          <button class="tab" role="tab" data-tab="proto" aria-selected="false">可点击原型</button>
+          <button class="tab" role="tab" data-tab="impl" aria-selected="false">数据与接口</button>
+        </div>
+        <div class="spacer row">
+          <label class="row muted" style="font-size: 12px">
+            设计标注
+            <button class="switch" id="notesSw" role="switch" aria-checked="true" onclick="toggleNotes()"></button>
+          </label>
+          <button class="btn" onclick="document.documentElement.classList.toggle('dark')" aria-label="切换明暗主题">
+            ◐
+          </button>
+        </div>
+      </div>
+    </header>
+
+<main class="wrap"><section id="tab-overview">
+<h1 class="h1">首次进入连镜，按需连接插件商城</h1>
+<p class="lead">部署直接完成。管理员首次登录网页时，可登录商城、注册并绑定，或稍后再说。<b>一台实例只绑定一个账号，绑定后不能更换。</b> 同一账号可管理多台实例，付费权益分配到指定实例。</p>
+<div class="row wrapflex intro"><button class="btn btn-primary" onclick="showTab('proto')">体验首次登录 →</button><span class="tag t-ok">已核对 · 仓库</span><span class="tag t-info">提案 · 交互</span><span class="tag t-warn">示意 · 数据</span><span class="tag t-mute">未验证 · 联调</span></div>
+<p class="muted">点击「体验首次登录」查看网页弹窗。页面不联网、不发布、不收费，刷新复原。设计依据见 <a href="插件商城接入.md">同名设计文档</a> 第 1–7 节。</p>
+<div class="sec"><h2>从部署到画布 <span class="tag t-info">提案</span></h2><p class="sub">后台自动获取目录。实例超管负责安装，成员在节点上使用。</p>
+<div class="flow card"><div class="node"><b>01　部署完成</b>直接启动 Video Canvas</div><div class="arrow">→</div><div class="node hl"><b>02　登录网页</b>本地超管首次进入</div><div class="arrow">→</div><div class="node"><b>03　连接弹窗</b>登录、注册或稍后再说</div><div class="arrow">→</div><div class="node"><b>04　选择插件</b>免费直装 · 付费查授权</div></div>
+<p class="callout c-warn">暂时跳过 → 进入插件商城再提示。商城离线不影响部署或本地登录。安装失败 → 保留原版，重试无需再购买。</p></div>
+<div class="sec"><h2>三个入口各管什么 <span class="tag t-info">提案</span></h2><p class="sub">首次登录已跳过的用户，在购买或查看已购时补登。</p>
+<div class="grid g3"><div class="card"><h3>商城</h3>查找插件，查看作用和权限。</div><div class="card"><h3>已购</h3>区分可分配、本机授权、他机占用。</div><div class="card"><h3>已安装</h3>看本机版本，启停和回滚。保留原有本地导入。</div></div></div>
+<div class="sec"><h2>两次登录分别确认什么</h2><p class="sub">本地身份控制谁能改实例，商城身份确认谁拥有付费权益。</p>
+<div class="cmp-wrap"><table class="cmp"><thead><tr><th>对比</th><th>Video Canvas</th><th>连镜插件账号</th></tr></thead><tbody><tr><th>谁来登录</th><td>每位本地用户</td><td>本地超管在商城网页登录或注册</td></tr><tr><th>何时需要</th><td>正常进入实例</td><td>首次登录网页时提示；购买、同步和分配时需要验证</td></tr><tr><th>有效范围</th><td>本机菜单和画布权限</td><td>多台实例，逐台授权</td></tr><tr><th>核实度</th><td>已核对 · 已有登录</td><td>商城登录已存在，跨站授权为提案</td></tr></tbody></table></div></div>
+<div class="sec"><h2>当测试环境已占用一份授权 <span class="tag t-warn">示意</span></h2><p class="sub">生产实例登录相同账号，核对归属后再决定是否另购。</p><div class="grid g2"><ol class="steps"><li><b>进入已购</b><small>发现弹窗裁切已分配给测试环境。</small></li><li><b>核对实例编号</b><small>上海创作室的安装按钮暂不可用。</small></li><li><b>选择另购一份或取消</b><small>不会动到测试环境的授权。</small></li></ol><aside class="callout c-warn">绑定、购买、分配是三个不同动作。绑定不扣费，也不会自动安装所有已购插件。购买前必须看见目标实例。</aside></div></div>
+</section>
+<section id="tab-demo" hidden><h1 class="h1">这台实例能装吗？</h1><p class="lead"><b>提案 · 条件推演</b>　修改条件试试，不影响原型里的账号。对应主文档第 6、7 节。</p><div class="grid g2 sec"><div class="card grid" id="options"><label><input type="checkbox" checked id="power"> 我是本地超级管理员</label><label><input type="checkbox" checked id="online"> 商城在线</label><label><input type="checkbox" checked id="paid"> 付费插件</label><label><input type="checkbox" id="verified"> 已验证绑定账号</label><label>授权归属 <select id="which"><option>可分配</option><option>本实例</option><option>另一台实例</option><option>尚未购买</option></select></label></div><div class="card grid" style="align-content:center"><small class="muted">下一步 · 示意</small><h2 id="next"></h2><p id="why"></p><button class="btn btn-outline" onclick="showTab('proto')">前往可点击原型 →</button></div></div></section>
+<section id="tab-proto" hidden>
+<h1 class="h1">首次登录后的连接弹窗</h1>
+<p class="lead"><b>交互提案 · 模拟数据</b>　部署和本地登录均已完成。选择「稍后再说」再进入商城，体验补充授权。重置后可体验注册自动绑定或已有账号同步已购。选择「验证过期」模拟失败。</p>
+<div class="row wrapflex intro"><label>模拟环境　<select id="fault"><option>正常</option><option>商城离线</option><option>空目录</option><option>版本不兼容</option><option>摘要错误</option><option>验证过期</option></select></label><button class="btn btn-outline" id="reset">重置演示</button><span class="muted" id="feedback" role="status"></span></div>
+<div class="note"><div class="frame"><div class="frame-bar"><i class="dot"></i><i class="dot"></i><i class="dot"></i><span id="address"></span></div><div id="proto"></div></div></div>
+<p class="note-txt">本地登录完成后才弹窗。此处用居中弹窗模拟独立商城网页，实际密码仅在商城输入。此处用弹窗模拟跨设备确认。绑定前可取消，绑定后没有解绑或切换账号入口。「重置演示」只清空本页样例。</p>
+<dialog id="popup" aria-labelledby="heading"></dialog>
+</section>
+<section id="tab-impl" hidden><h1 class="h1">数据与接口（提案）</h1><p class="lead">对应主文档第 6、8 节。<b>跨站接口尚未实现。</b> 已有插件接口指 codex/canvas-plugin-packages 分支。此处列出交互实现所需的关系、状态与防错条件。</p><div class="sec"><h2>谁与谁绑定</h2><div class="cmp-wrap"><table class="cmp"><tr><th>对象</th><th>约束</th></tr><tr><td>实例与账号</td><td>实例 UUID 永久指向一个商城账号 ID；同一账号可有多台实例。账号改名不改 ID。绑定记录在商城持久化，本地保存引用。</td></tr><tr><td>购买与授权</td><td>一份购买权益只分配给一台实例，成员共享。未分配、已分配本机、已分配他机、已撤销分开处理。</td></tr><tr><td>商品与安装</td><td>公开版本指向审核快照。购买、下载安装和启用互相独立，不能靠前端标记跳过授权。</td></tr></table></div></div><div class="sec"><h2>发布和授权分别保存什么</h2><div class="cmp-wrap"><table class="cmp"><tr><th>实体</th><th>字段和约束</th></tr><tr><td>instance_binding</td><td>instanceId UUID 主键，accountId string 索引，name string，boundAt timestamp，revision uint64；本地只存掩码和加密凭据引用。待授权会话另存 Redis，一次性请求标识限次，私有会话密钥不进浏览器或日志。另存 prompt_seen(instanceId, adminId, seenAt)，前两列联合唯一。</td></tr><tr><td>market_release</td><td>pluginId string + version SemVer 联合唯一，title、author、node、hostRange、permissions[]、digest SHA-256、artifactRef、notes 不可变；上架指针与 CNY cents 非负整数独立。禁止把新草稿元数据拼到旧版已发布包上。</td></tr><tr><td>order / entitlement</td><td>orderId UUID，账号+幂等键唯一，金额以分计，状态 pending/paid/cancelled/refunded；grantId UUID 主键，订单行唯一，accountId+pluginId 索引，assignedInstanceId 可空，revision uint64，分配原子比较后写入。</td></tr><tr><td>install_job</td><td>jobId UUID，instanceId、pluginId、version、digest、actorId、grantId 可空、expectedRevision、阶段和 errorCode；实例+幂等键唯一。运行时关联本地版本与许可。</td></tr></table></div></div><div class="sec"><h2>实例和商城怎样通信</h2><div class="cmp-wrap"><table class="cmp"><tr><th>端点</th><th>输入 → 输出及错误</th></tr><tr><td>商城 GET /market/v1/catalog</td><td>q、node、cursor、hostVersion → items、nextCursor、ETag，只有在售快照，含兼容原因；304 复用缓存。</td></tr><tr><td>商城 POST /market/v1/link/start、/link/confirm、/link/status、/link/cancel</td><td>实例身份、intent(login/register)、nonce → sessionId、授权网页 URL、expiresIn、interval；商城会话+请求标识+明确同意 → 绑定回执。实例凭据轮询取得结果。仅 pending 可取消，expired 410、denied 403、bound_elsewhere 409。</td></tr><tr><td>商城 POST /market/v1/accounts/register</td><td>仅商城网页提交注册资料、验证证明及 link 请求标识。返回账号与绑定结果。重复账号 409 转登录，未验证不得绑定。</td></tr><tr><td>商城 GET /market/v1/entitlements；POST /market/v1/assignments</td><td>账号授权+实例 → 本人权益列表；grantId、instanceId、revision → 实例许可。越权 403，占用 409。</td></tr><tr><td>商城 POST /market/v1/orders；GET /market/v1/orders/:id</td><td>pluginId、报价、幂等键 → orderId 和商城支付页；查询返回状态，支付通知验真去重后生成授权。报价变化 409。</td></tr><tr><td>商城 POST /market/v1/deliveries</td><td>实例身份、pluginId、version、digest、付费 grantId → 固定来源的 ZIP 流。免费可匿名获取，付费核对实例和权益。下架 410，未授权 403。</td></tr><tr><td>实例 /api/v1/admin/product-plugins/market</td><td>GET /catalog、/binding、/owned、/jobs/:id；POST /prompt-seen、/connect、/assign、/checkout、/install。均需本地 superOnly；传对应商城参数，不收浏览器指定的下载地址。提示记录取当前超管 ID；连接返回授权页网址和会话状态，安装返回 202 与 jobId，状态为 fetching/checking/enabling/done/failed。</td></tr><tr><td>分支已有 /api/v1/admin/product-plugins</td><td>POST /preflight、/install 及 /:id/:operation。复用服务层，传 uploadId、digest、acceptedPermissions、expectedRevision；失败沿用 ErrProductPluginConflict、ErrProductPluginTooLarge、ErrProductPluginInvalid 等。</td></tr></table></div></div><div class="sec"><h2>登录与安装流程 · 提案</h2><p>授权会话有效 10 分钟，后端默认每 5 秒查询一次。新账号验证并同意后自动绑定，已有账号登录并确认。拒绝、过期不影响本地登录。绑定成功不再提示，断线核对回执，冲突禁止覆盖。绑定只授予实例范围内的权限。</p><pre class="codeblock">
+网页端：部署完成 → 本地超管首次登录 → 连接弹窗 → 登录授权 / 注册并绑定 / 稍后进入商城再提示
+安装端：检查本地超管 → 固定版本、权限、价格与摘要 → 付费核验实例许可
+→ 受限下载 ≤10 MiB → 核对公开摘要和包标识 → Preflight
+→ 匹配确认的权限与修订 → Install 事务 → 已启用 → 刷新画布贡献
+失败 → 清理临时数据，保留旧版本，按错误类型重试或重新确认
+</pre><p>只信任固定商城来源。账号凭据不交给自部署站点。授权范围、价格及版本以服务端为准。</p></div><div class="sec"><h2>已确认的决定</h2><p>自动连接目录，部署完成后在网页授权，管理员首次登录展示弹窗，未绑定进入商城再确认，免费可安装；实例超管绑定，成员共享；实例不能解绑，账号可绑定多台，已购按实例分配；只提供一键安装，后台下载。弹窗居中。</p></div></section>
+</main><div class="toast" id="toast"></div>
+
+    <script>
+      const $ = (s, r = document) => r.querySelector(s);
+      /* 动态内容进 innerHTML 前必须过 esc() */
+      const esc = (s) =>
+        String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      const icons = () => {
+        if (window.lucide) lucide.createIcons();
+      };
+
+      function toggleNotes() {
+        const on = document.body.classList.toggle("show-notes");
+        $("#notesSw").setAttribute("aria-checked", String(on));
+      }
+
+      let toastTimer;
+      function toast(msg, kind = "ok") {
+        const icon = { ok: "circle-check", bad: "circle-x", warn: "triangle-alert" }[kind] || "info";
+        $("#toast").innerHTML = `<div><i data-lucide="${icon}" style="color: rgb(var(--${kind}))"></i>${esc(msg)}</div>`;
+        icons();
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => ($("#toast").innerHTML = ""), 2200);
+      }
+
+      function showTab(id) {
+        document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + id));
+        document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === id)));
+        window.scrollTo(0, 0);if(id==='proto')firstLogin();
+      }
+      document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
+
+      /* 内存状态：刷新复原。输入框只改状态、不整体重绘，否则会失焦；原型的异步用 setTimeout 模拟并标注“示意”。 */
+
+
+const artwork=["<svg viewBox=\"0 0 300 144\" preserveAspectRatio=\"xMidYMid slice\" aria-hidden=\"true\"><circle cx=\"110\" cy=\"77\" r=\"42\" fill=\"rgb(var(--tone)/.78)\"/><g stroke=\"rgb(var(--tone))\" fill=\"none\"><path d=\"M-20 98 C70 -72 160 215 315 -12\" opacity=\"0.2\"/><path d=\"M-20 100 C70 -68 160 209 315 -8\" opacity=\"0.218\"/><path d=\"M-20 102 C70 -64 160 203 315 -4\" opacity=\"0.23600000000000002\"/><path d=\"M-20 104 C70 -60 160 197 315 0\" opacity=\"0.254\"/><path d=\"M-20 106 C70 -56 160 191 315 4\" opacity=\"0.272\"/><path d=\"M-20 108 C70 -52 160 185 315 8\" opacity=\"0.29000000000000004\"/><path d=\"M-20 110 C70 -48 160 179 315 12\" opacity=\"0.308\"/><path d=\"M-20 112 C70 -44 160 173 315 16\" opacity=\"0.326\"/><path d=\"M-20 114 C70 -40 160 167 315 20\" opacity=\"0.344\"/><path d=\"M-20 116 C70 -36 160 161 315 24\" opacity=\"0.362\"/><path d=\"M-20 118 C70 -32 160 155 315 28\" opacity=\"0.38\"/><path d=\"M-20 120 C70 -28 160 149 315 32\" opacity=\"0.398\"/><path d=\"M-20 122 C70 -24 160 143 315 36\" opacity=\"0.416\"/><path d=\"M-20 124 C70 -20 160 137 315 40\" opacity=\"0.434\"/><path d=\"M-20 126 C70 -16 160 131 315 44\" opacity=\"0.452\"/><path d=\"M-20 128 C70 -12 160 125 315 48\" opacity=\"0.47\"/><path d=\"M-20 130 C70 -8 160 119 315 52\" opacity=\"0.488\"/><path d=\"M-20 132 C70 -4 160 113 315 56\" opacity=\"0.506\"/><path d=\"M-20 134 C70 0 160 107 315 60\" opacity=\"0.524\"/><path d=\"M-20 136 C70 4 160 101 315 64\" opacity=\"0.542\"/><path d=\"M-20 138 C70 8 160 95 315 68\" opacity=\"0.56\"/><path d=\"M-20 140 C70 12 160 89 315 72\" opacity=\"0.578\"/><path d=\"M-20 142 C70 16 160 83 315 76\" opacity=\"0.596\"/><path d=\"M-20 144 C70 20 160 77 315 80\" opacity=\"0.614\"/><path d=\"M-20 146 C70 24 160 71 315 84\" opacity=\"0.6319999999999999\"/><path d=\"M-20 148 C70 28 160 65 315 88\" opacity=\"0.6499999999999999\"/><path d=\"M-20 150 C70 32 160 59 315 92\" opacity=\"0.6679999999999999\"/><path d=\"M-20 152 C70 36 160 53 315 96\" opacity=\"0.6859999999999999\"/><path d=\"M-20 154 C70 40 160 47 315 100\" opacity=\"0.704\"/><path d=\"M-20 156 C70 44 160 41 315 104\" opacity=\"0.722\"/><path d=\"M-20 158 C70 48 160 35 315 108\" opacity=\"0.74\"/><path d=\"M-20 160 C70 52 160 29 315 112\" opacity=\"0.758\"/><path d=\"M-20 162 C70 56 160 23 315 116\" opacity=\"0.776\"/><path d=\"M-20 164 C70 60 160 17 315 120\" opacity=\"0.794\"/><path d=\"M-20 166 C70 64 160 11 315 124\" opacity=\"0.812\"/><path d=\"M-20 168 C70 68 160 5 315 128\" opacity=\"0.8300000000000001\"/></g></svg>","<svg viewBox=\"0 0 300 144\" preserveAspectRatio=\"xMidYMid slice\" aria-hidden=\"true\"><circle cx=\"137\" cy=\"77\" r=\"38\" fill=\"rgb(var(--tone)/.78)\"/><g stroke=\"rgb(var(--tone))\" fill=\"none\"><path d=\"M-20 98 C70 -8 160 159 315 -12\" opacity=\"0.2\"/><path d=\"M-20 100 C70 -4 160 153 315 -8\" opacity=\"0.218\"/><path d=\"M-20 102 C70 0 160 147 315 -4\" opacity=\"0.23600000000000002\"/><path d=\"M-20 104 C70 4 160 141 315 0\" opacity=\"0.254\"/><path d=\"M-20 106 C70 8 160 135 315 4\" opacity=\"0.272\"/><path d=\"M-20 108 C70 12 160 129 315 8\" opacity=\"0.29000000000000004\"/><path d=\"M-20 110 C70 16 160 123 315 12\" opacity=\"0.308\"/><path d=\"M-20 112 C70 20 160 117 315 16\" opacity=\"0.326\"/><path d=\"M-20 114 C70 24 160 111 315 20\" opacity=\"0.344\"/><path d=\"M-20 116 C70 28 160 105 315 24\" opacity=\"0.362\"/><path d=\"M-20 118 C70 32 160 99 315 28\" opacity=\"0.38\"/><path d=\"M-20 120 C70 36 160 93 315 32\" opacity=\"0.398\"/><path d=\"M-20 122 C70 40 160 87 315 36\" opacity=\"0.416\"/><path d=\"M-20 124 C70 44 160 81 315 40\" opacity=\"0.434\"/><path d=\"M-20 126 C70 48 160 75 315 44\" opacity=\"0.452\"/><path d=\"M-20 128 C70 52 160 69 315 48\" opacity=\"0.47\"/><path d=\"M-20 130 C70 56 160 63 315 52\" opacity=\"0.488\"/><path d=\"M-20 132 C70 60 160 57 315 56\" opacity=\"0.506\"/><path d=\"M-20 134 C70 64 160 51 315 60\" opacity=\"0.524\"/><path d=\"M-20 136 C70 68 160 45 315 64\" opacity=\"0.542\"/><path d=\"M-20 138 C70 72 160 39 315 68\" opacity=\"0.56\"/><path d=\"M-20 140 C70 76 160 33 315 72\" opacity=\"0.578\"/><path d=\"M-20 142 C70 80 160 27 315 76\" opacity=\"0.596\"/><path d=\"M-20 144 C70 84 160 21 315 80\" opacity=\"0.614\"/><path d=\"M-20 146 C70 88 160 15 315 84\" opacity=\"0.6319999999999999\"/><path d=\"M-20 148 C70 92 160 9 315 88\" opacity=\"0.6499999999999999\"/><path d=\"M-20 150 C70 96 160 3 315 92\" opacity=\"0.6679999999999999\"/><path d=\"M-20 152 C70 100 160 -3 315 96\" opacity=\"0.6859999999999999\"/><path d=\"M-20 154 C70 104 160 -9 315 100\" opacity=\"0.704\"/><path d=\"M-20 156 C70 108 160 -15 315 104\" opacity=\"0.722\"/><path d=\"M-20 158 C70 112 160 -21 315 108\" opacity=\"0.74\"/><path d=\"M-20 160 C70 116 160 -27 315 112\" opacity=\"0.758\"/><path d=\"M-20 162 C70 120 160 -33 315 116\" opacity=\"0.776\"/><path d=\"M-20 164 C70 124 160 -39 315 120\" opacity=\"0.794\"/><path d=\"M-20 166 C70 128 160 -45 315 124\" opacity=\"0.812\"/><path d=\"M-20 168 C70 132 160 -51 315 128\" opacity=\"0.8300000000000001\"/></g></svg>","<svg viewBox=\"0 0 300 144\" preserveAspectRatio=\"xMidYMid slice\" aria-hidden=\"true\"><circle cx=\"164\" cy=\"77\" r=\"34\" fill=\"rgb(var(--tone)/.78)\"/><g stroke=\"rgb(var(--tone))\" fill=\"none\"><path d=\"M-20 98 C70 56 160 103 315 -12\" opacity=\"0.2\"/><path d=\"M-20 100 C70 60 160 97 315 -8\" opacity=\"0.218\"/><path d=\"M-20 102 C70 64 160 91 315 -4\" opacity=\"0.23600000000000002\"/><path d=\"M-20 104 C70 68 160 85 315 0\" opacity=\"0.254\"/><path d=\"M-20 106 C70 72 160 79 315 4\" opacity=\"0.272\"/><path d=\"M-20 108 C70 76 160 73 315 8\" opacity=\"0.29000000000000004\"/><path d=\"M-20 110 C70 80 160 67 315 12\" opacity=\"0.308\"/><path d=\"M-20 112 C70 84 160 61 315 16\" opacity=\"0.326\"/><path d=\"M-20 114 C70 88 160 55 315 20\" opacity=\"0.344\"/><path d=\"M-20 116 C70 92 160 49 315 24\" opacity=\"0.362\"/><path d=\"M-20 118 C70 96 160 43 315 28\" opacity=\"0.38\"/><path d=\"M-20 120 C70 100 160 37 315 32\" opacity=\"0.398\"/><path d=\"M-20 122 C70 104 160 31 315 36\" opacity=\"0.416\"/><path d=\"M-20 124 C70 108 160 25 315 40\" opacity=\"0.434\"/><path d=\"M-20 126 C70 112 160 19 315 44\" opacity=\"0.452\"/><path d=\"M-20 128 C70 116 160 13 315 48\" opacity=\"0.47\"/><path d=\"M-20 130 C70 120 160 7 315 52\" opacity=\"0.488\"/><path d=\"M-20 132 C70 124 160 1 315 56\" opacity=\"0.506\"/><path d=\"M-20 134 C70 128 160 -5 315 60\" opacity=\"0.524\"/><path d=\"M-20 136 C70 132 160 -11 315 64\" opacity=\"0.542\"/><path d=\"M-20 138 C70 136 160 -17 315 68\" opacity=\"0.56\"/><path d=\"M-20 140 C70 140 160 -23 315 72\" opacity=\"0.578\"/><path d=\"M-20 142 C70 144 160 -29 315 76\" opacity=\"0.596\"/><path d=\"M-20 144 C70 148 160 -35 315 80\" opacity=\"0.614\"/><path d=\"M-20 146 C70 152 160 -41 315 84\" opacity=\"0.6319999999999999\"/><path d=\"M-20 148 C70 156 160 -47 315 88\" opacity=\"0.6499999999999999\"/><path d=\"M-20 150 C70 160 160 -53 315 92\" opacity=\"0.6679999999999999\"/><path d=\"M-20 152 C70 164 160 -59 315 96\" opacity=\"0.6859999999999999\"/><path d=\"M-20 154 C70 168 160 -65 315 100\" opacity=\"0.704\"/><path d=\"M-20 156 C70 172 160 -71 315 104\" opacity=\"0.722\"/><path d=\"M-20 158 C70 176 160 -77 315 108\" opacity=\"0.74\"/><path d=\"M-20 160 C70 180 160 -83 315 112\" opacity=\"0.758\"/><path d=\"M-20 162 C70 184 160 -89 315 116\" opacity=\"0.776\"/><path d=\"M-20 164 C70 188 160 -95 315 120\" opacity=\"0.794\"/><path d=\"M-20 166 C70 192 160 -101 315 124\" opacity=\"0.812\"/><path d=\"M-20 168 C70 196 160 -107 315 128\" opacity=\"0.8300000000000001\"/></g></svg>","<svg viewBox=\"0 0 300 144\" preserveAspectRatio=\"xMidYMid slice\" aria-hidden=\"true\"><circle cx=\"191\" cy=\"77\" r=\"30\" fill=\"rgb(var(--tone)/.78)\"/><g stroke=\"rgb(var(--tone))\" fill=\"none\"><path d=\"M-20 98 C70 120 160 47 315 -12\" opacity=\"0.2\"/><path d=\"M-20 100 C70 124 160 41 315 -8\" opacity=\"0.218\"/><path d=\"M-20 102 C70 128 160 35 315 -4\" opacity=\"0.23600000000000002\"/><path d=\"M-20 104 C70 132 160 29 315 0\" opacity=\"0.254\"/><path d=\"M-20 106 C70 136 160 23 315 4\" opacity=\"0.272\"/><path d=\"M-20 108 C70 140 160 17 315 8\" opacity=\"0.29000000000000004\"/><path d=\"M-20 110 C70 144 160 11 315 12\" opacity=\"0.308\"/><path d=\"M-20 112 C70 148 160 5 315 16\" opacity=\"0.326\"/><path d=\"M-20 114 C70 152 160 -1 315 20\" opacity=\"0.344\"/><path d=\"M-20 116 C70 156 160 -7 315 24\" opacity=\"0.362\"/><path d=\"M-20 118 C70 160 160 -13 315 28\" opacity=\"0.38\"/><path d=\"M-20 120 C70 164 160 -19 315 32\" opacity=\"0.398\"/><path d=\"M-20 122 C70 168 160 -25 315 36\" opacity=\"0.416\"/><path d=\"M-20 124 C70 172 160 -31 315 40\" opacity=\"0.434\"/><path d=\"M-20 126 C70 176 160 -37 315 44\" opacity=\"0.452\"/><path d=\"M-20 128 C70 180 160 -43 315 48\" opacity=\"0.47\"/><path d=\"M-20 130 C70 184 160 -49 315 52\" opacity=\"0.488\"/><path d=\"M-20 132 C70 188 160 -55 315 56\" opacity=\"0.506\"/><path d=\"M-20 134 C70 192 160 -61 315 60\" opacity=\"0.524\"/><path d=\"M-20 136 C70 196 160 -67 315 64\" opacity=\"0.542\"/><path d=\"M-20 138 C70 200 160 -73 315 68\" opacity=\"0.56\"/><path d=\"M-20 140 C70 204 160 -79 315 72\" opacity=\"0.578\"/><path d=\"M-20 142 C70 208 160 -85 315 76\" opacity=\"0.596\"/><path d=\"M-20 144 C70 212 160 -91 315 80\" opacity=\"0.614\"/><path d=\"M-20 146 C70 216 160 -97 315 84\" opacity=\"0.6319999999999999\"/><path d=\"M-20 148 C70 220 160 -103 315 88\" opacity=\"0.6499999999999999\"/><path d=\"M-20 150 C70 224 160 -109 315 92\" opacity=\"0.6679999999999999\"/><path d=\"M-20 152 C70 228 160 -115 315 96\" opacity=\"0.6859999999999999\"/><path d=\"M-20 154 C70 232 160 -121 315 100\" opacity=\"0.704\"/><path d=\"M-20 156 C70 236 160 -127 315 104\" opacity=\"0.722\"/><path d=\"M-20 158 C70 240 160 -133 315 108\" opacity=\"0.74\"/><path d=\"M-20 160 C70 244 160 -139 315 112\" opacity=\"0.758\"/><path d=\"M-20 162 C70 248 160 -145 315 116\" opacity=\"0.776\"/><path d=\"M-20 164 C70 252 160 -151 315 120\" opacity=\"0.794\"/><path d=\"M-20 166 C70 256 160 -157 315 124\" opacity=\"0.812\"/><path d=\"M-20 168 C70 260 160 -163 315 128\" opacity=\"0.8300000000000001\"/></g></svg>"]
+function decide(admin,online,paid,verified,grant){
+ if(!admin)return ['无管理权限','请联系实例超管。已启用插件可按本地画布权限使用。']
+ if(!online)return ['等待商城恢复','保留本地管理，联网后重试。']
+ if(!paid)return ['安装并启用','免费插件无需商城登录，仍需确认权限。']
+ if(!verified)return ['连接或重新验证','仅在商城网页验证，已绑定时只能使用原账号。']
+ return [['分配给本实例','核对名称和编号后占用一份授权。'],['安装并启用','本机已有授权，安装不再付费。'],['查看归属','本机暂不可装。另购不会影响另一台实例。'],['前往购买','订单确认后分配授权。']][grant]
+}
+function evaluateOptions(){
+ const result=decide(...['power','online','paid','verified'].map(id=>$('#'+id).checked),$('#which').selectedIndex)
+ $('#next').textContent=result[0];$('#why').textContent=result[1]
+}
+$('#options').onchange=evaluateOptions;evaluateOptions()
+const goods=[
+ ['灯光调节','图片','image-lighting','1.1.0',0,'调整灯光方向、强度和颜色，生成新的图片。','读取图片 · 创建素材与节点 · 记录撤销'],
+ ['视频封面设计','视频','video-cover-designer','1.0.1',29,'在时间轴上选一帧，生成视频封面。','读取视频和元数据 · 截帧 · 创建图片 · 记录撤销'],
+ ['旋转副本','图片','rotate-copy','1.0.0',0,'旋转图片并保留原图，便于并排对比。','读取图片 · 创建素材与节点 · 记录撤销'],
+ ['弹窗裁切','图片','dialog-crop','1.0.0',12,'在独立窗口中取景，裁出合适的画幅。','读取图片 · 创建素材与节点 · 记录撤销']
+].map(([name,type,id,v,price,desc,rights],i)=>({name,type,id:'example.'+id,v,price,desc,rights,i}))
+const popup=$('#popup'),proto=$('#proto'),fault=$('#fault')
+let state,job
+
+
+function landing(){
+ $('#address').textContent='Video Canvas　/　首页　/　实例超级管理员'
+ proto.innerHTML=`<div class="lobby"><small>部署已完成　·　已登录本地超级管理员</small><h2>欢迎使用连镜</h2><p>${esc(host)}</p><div class="tiles"><article><b>我的画布</b><p>本地创作和已有项目可正常使用。</p>${btn('打开本地画布','canvas')}</article><article><b>插件商城</b><p>${state.bound?'已关联 '+esc(state.account):'浏览免费工具，连接账号同步已购。'}</p>${btn('进入插件商城','market',true)}</article></div>${btn('模拟再次登录','again')}</div>`
+}
+function promptAccount(i=-1){
+ if(state.bound)return authPage('login',i)
+ modal('连接连镜插件账号',`<p>${state.first?'本地管理员已登录。连接后，可以同步已购插件并为这台实例安装使用。':'这台实例还没有绑定商城账号。登录已有账号或注册新账号，继续同步已购。'}</p><div class="receipt"><b>${esc(host)}</b><small>本实例内有权限的成员可共享已安装插件</small></div><div class="choices">${btn('登录商城账号','signin:'+i,true)}${btn('注册并绑定','signup:'+i)}</div><p class="quiet">账号绑定后无法解绑或更换。暂不连接也可以使用本地画布和免费插件。</p>`,btn('稍后再说','close'),'连镜插件 · 可选连接')
+}
+function authPage(kind,i){
+ const signup=kind==='register',renew=state.bound
+ if(fault.selectedIndex===1||fault.selectedIndex===5)return modal(fault.selectedIndex===1?'商城暂时无法连接':'本次授权已过期','<p>本地登录和原有绑定不受影响。请切回正常环境再重试。</p>',btn('返回','close'))
+ const name=renew?state.account:signup?'新用户 · new***@example.com':'林予安 · lin***@example.com'
+ const title=renew?'验证原商城账号':signup?'注册并绑定实例':'授权绑定实例'
+ modal(title,`<p>商城独立网页 · ${signup?'模拟已完成新账号验证':'模拟商城登录成功'}，无需输入真实密码。</p>
+ <div class="receipt"><small>商城账号</small><b>${esc(name)}</b><small>将要关联的实例</small><b>${esc(host)}</b></div>
+ ${renew?'<p>只能用原账号恢复授权。</p>':'<label class="callout c-warn"><input id="agree" type="checkbox">我确认此账号将永久绑定这台实例，无法解绑或更换。</label>'}
+ <p class="quiet">授权不会产生费用，也不会自动安装插件。</p>`,
+ btn('取消','close')+btn(renew?'确认验证':signup?'注册并永久绑定':'授权并永久绑定',(signup?'create:':'bind:')+i,true,!renew),'连镜商城网页 · 示意')
+ if($('#agree'))$('#agree').onchange=e=>popup.querySelector('.btn-primary').disabled=!e.target.checked
+}
+function complete(kind,i){
+ if(!state.bound&&!$('#agree')?.checked)return
+ if(state.bound&&kind==='create')return
+ if(!state.bound){
+ state.account=kind==='create'?'新用户 · new***@example.com':'林予安 · lin***@example.com'
+ if(kind==='create')state.owned=['','','','']
+ }
+ state.bound=true;state.valid=true;popup.close();render()
+ feedback('商城账号已关联 · 同步完成')
+ if(i>=0)return detail(i)
+ if(state.first)modal('已绑定商城账号',`<p>${esc(state.account)}</p><p>今后自动保持关联，无需重复登录。</p>`,btn('返回首页','close')+btn('进入插件商城','market',true))
+}
+function openShop(){
+ popup.close()
+ state.first=false;state.tab='商城';state.q='';state.node='全部';render()
+ if(!state.bound)promptAccount()
+}
+function firstLogin(){
+ render()
+ if(state.first&&!state.seen&&!state.bound){state.seen=true;promptAccount()}
+}
+
+function reset(){
+
+ clearTimeout(job);fault.disabled=false;popup.close();state={seen:false,account:"",first:true,bound:false,valid:false,tab:'商城',q:'',node:'全部',owned:['','可分配','','他机'],local:{},busy:false};fault.selectedIndex=0;feedback('');if($('#tab-proto').hidden)render();else firstLogin()
+}
+function feedback(s){$('#feedback').textContent=s}
+function btn(title,act,primary=false,disabled=false){return `<button class="btn ${primary?'btn-primary':'btn-outline'}" data-act="${esc(act)}" ${disabled?'disabled':''}>${esc(title)}</button>`}
+function modal(title,body,actions='',stage=''){
+ popup.innerHTML=`<div class="row"><span class="tag t-info">${esc(stage||'上海创作室 · VC-28A6')}</span><button class="spacer btn" aria-label="关闭" data-act="close">✕</button></div><h2 id="heading">${esc(title)}</h2>${body}<div class="row wrapflex end">${actions}</div>`
+ if(!popup.open)popup.showModal()
+}
+const host='上海创作室 · VC-28A6'
+function render(){
+ if(state.first)return landing()
+ $('#address').textContent='Video Canvas　/　管理后台　/　画布插件'
+ const offline=fault.selectedIndex===1
+ proto.innerHTML=`<div class="shophead"><div>${btn('← 首页','again')}<h2>画布插件</h2><small>${host}　·　${offline?'商城离线 · 缓存示意':'商城已连接'}</small></div>${btn(state.valid?state.account.split(' · ')[0]+' · 已绑定':state.bound?'原账号待验证':'登录商城账号',state.valid?'identity':'connect:-1',false,offline)}</div>
+ <div class="bar">${['商城','已购','已安装'].map(a=>`<button data-act="tab:${a}" aria-pressed="${a===state.tab}">${a}</button>`).join('')}<input class="spacer" type="search" id="search" placeholder="搜索名称、ID 或作者" value="${esc(state.q)}" aria-label="搜索插件"><select aria-label="节点类型" id="node">${['全部','图片','视频'].map(n=>`<option ${state.node===n?'selected':''}>${n}</option>`).join('')}</select></div><div id="shelf"></div>`
+ $('#search').oninput=e=>{state.q=e.target.value;shelf()};$('#node').onchange=e=>{state.node=e.target.value;shelf()};shelf()
+}
+function shelf(){
+ const offline=fault.selectedIndex===1,owned=state.tab==='已购',local=state.tab==='已安装'
+ let html=''
+ if(owned&&(!state.valid||offline))html=`<div class="blank">${offline?'已购信息需要联网验证':'连接商城账号后查看已购与授权归属'} ${btn('连接账号','connect:-1',true,offline)}</div>`
+ else{
+ const matches=goods.filter(g=>(local?state.local[g.i]:owned?state.owned[g.i]:fault.selectedIndex!==2)&&(state.node==='全部'||state.node===g.type)&&[g.id,g.name,'连镜实验室'].join(' ').toLowerCase().includes(state.q.trim().toLowerCase()))
+ html=matches.map(g=>{
+ const installed=state.local[g.i],allocation=state.valid&&!offline?state.owned[g.i]:''
+ const tag=installed||({本机:'已授权本实例',可分配:'可分配 1 份',他机:'已分配给测试环境'})[allocation]||(g.price?'¥'+g.price:'免费')
+ return `<article class="product"><div class="art a${g.i}">${artwork[g.i]}<b>${esc(g.type)}节点</b><span>${esc(tag)}</span></div><div class="pad"><h3>${esc(g.name)}</h3><small>连镜实验室 · v${esc(g.v)}</small><p>${esc(g.desc)}</p><div class="row"><small>${!installed&&offline?'离线不可安装':!installed&&fault.selectedIndex===3?'宿主版本不兼容':g.price?'¥'+esc(g.price):'免费'}</small><span class="spacer">${btn(installed?'管理':allocation==='他机'?'查看授权':'查看详情','item:'+g.i)}</span></div></div></article>`
+ }).join('')||`<div class="blank">${local?'没有匹配的已安装插件':owned&&!state.owned.some(Boolean)?'暂无已购插件':fault.selectedIndex===2?'暂时没有上架插件':'没有匹配的插件'}　${btn('返回商城','tab:商城')}</div>`
+ }
+ $('#shelf').innerHTML=html
+}
+function detail(i){
+ const g=goods[i],offline=fault.selectedIndex===1,installed=state.local[i],right=state.owned[i]
+ let text='',buttons=''
+ if(installed){
+ text=installed==='已启用'?`已启用 · 成员选中${g.type}节点，在上方操作栏点击「${g.name}」。`:'已停用 · 本地版本和配置保留。'
+ buttons=btn(installed==='已启用'?'停用':'启用','toggle:'+i)
+ }else if(offline||fault.selectedIndex===3){
+ text=offline?'离线时无法下载，请恢复网络后重试。':'宿主版本不兼容，请更新 Video Canvas。';buttons=btn('暂不可安装','',false,true)
+ }else if(g.price&&!state.valid){text='先验证商城账号，已购无需重复付款。';buttons=btn('登录并查看已购','connect:'+i,true)}
+ else if(g.price&&!right){text='此账号尚未购买该插件。购买后可分配给本实例。';buttons=btn('购买 ¥'+g.price,'buy:'+i,true)}
+ else if(right==='他机'){text='已有 1 份分配给「测试环境 VC-71B2」，本机不可使用，另购不会改变原授权。';buttons=btn('本机未授权','',false,true)+btn('另购一份 ¥'+g.price,'buy:'+i,true)}
+ else if(right==='可分配'){text='已购 1 份尚未分配。分配后，仅这台实例中的成员可用。';buttons=btn('分配给本实例','assign:'+i,true)}
+ else{ text='确认以下全部权限后，实例会自动下载、预检和启用。'+(g.price?' 已授权本实例，无需付款。':' 无需登录商城。');buttons=btn('安装并启用','install:'+i,true)}
+ modal(g.name+' · v'+g.v,`<p>${esc(g.desc)}</p><div class="receipt"><b>连镜实验室 · ${esc(g.type)}节点</b><small>${esc(g.id)}</small><span>申请权限</span><span>${esc(g.rights)}</span></div><p>${esc(text)}</p>`,buttons)
+}
+function install(i){
+ state.busy=true;fault.disabled=true
+ popup.close()
+ render()
+ const phases=['正在下载','校验摘要与权限','正在启用']
+ let step=0
+ function run(){
+ const fail=step===2&&fault.selectedIndex===4
+ if(fail||step===3){
+ state.busy=false;fault.disabled=false
+ if(fail){feedback('摘要错误，已丢弃下载。恢复正常后重试。');modal('安装未完成','<p>文件摘要不符，未写入实例。已购权益和原版本保持不变。</p>',btn('返回','close'));return}
+ state.local[i]='已启用';state.tab='已安装';state.q='';state.node='全部';render();feedback('已安装并启用');detail(i);return}
+ feedback(goods[i].name+' · '+phases[step++]+'…');job=setTimeout(run,450)
+ }
+ run()
+}
+function act(e){
+ const b=e.target.closest('[data-act]');if(!b||state.busy)return
+ const [a,id]=b.dataset.act.split(':'),i=Number(id)
+ feedback('')
+ if(a==='close')return popup.close()
+ if(a==='again'||a==='canvas'){state.first=true;firstLogin();if(a==='canvas')feedback('本地画布可正常使用 · 示意');return}
+ if(a==='market')return openShop()
+ if(a==='connect')return promptAccount(i)
+ if(a==='signin'||a==='signup')return authPage(a==='signup'?'register':'login',i)
+ if(a==='bind'||a==='create')return complete(a,i)
+ if(a==='identity')return modal('已永久绑定',`<p>${esc(state.account)}</p><p>${host}</p><p>绑定不可解除或更换，日常使用无需重复登录。</p>`,btn('知道了','close',true))
+ if(a==='tab'){state.tab=id;state.q='';state.node='全部';render();return}
+ if(a==='item')return detail(i)
+ if(a==='buy')return modal('确认订单 · 模拟支付',`<p>${esc(goods[i].name)} · 1 份 · ¥${esc(goods[i].price)}</p><p>${esc(state.account)} · 计划用于${host}。不会真实扣费。</p>`,btn('取消','close')+btn('模拟支付成功','ordered:'+i,true))
+ if(a==='ordered'){state.owned[i]='可分配';render();return detail(i)}
+ if(a==='assign')return modal('确认分配授权',`<p>将「${esc(goods[i].name)}」的 1 份授权分配给 ${host}。首版不支持自行转移。</p>`,btn('取消','close')+btn('确认分配','grant:'+i,true))
+ if(a==='grant'){state.owned[i]='本机';render();return detail(i)}
+ if(a==='install')return install(i)
+ if(a==='toggle'){state.local[i]=state.local[i]==='已启用'?'已停用':'已启用';render();detail(i)}
+}
+proto.onclick=popup.onclick=act
+fault.onchange=()=>{if(fault.selectedIndex===5)state.valid=false;render();feedback(fault.selectedIndex===5?'切回正常后重新验证':'环境已切换')}
+$('#reset').onclick=reset
+reset()
+if(location.hash==='#proto')showTab('proto')
+
+
+</script>
+  </body>
+</html>

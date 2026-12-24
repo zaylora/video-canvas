@@ -13,13 +13,16 @@ import (
 
 // NewProductPluginHandler 组装实例插件的服务与事务。
 func NewProductPluginHandler(db *gorm.DB) *handler.ProductPluginHandler {
+	return handler.NewProductPluginHandler(newProductService(db))
+}
+func newProductService(db *gorm.DB) *service.ProductPluginService {
 	repo := repository.NewProductPluginRepository(db)
 	write := func(ctx context.Context, change service.ProductPluginMutation) error {
 		return repo.WithTx(ctx, func(tx *repository.ProductPluginRepository) error {
 			return writeProductPlugin(ctx, tx, change)
 		})
 	}
-	return handler.NewProductPluginHandler(service.NewProductPluginService(repo, write, version.Version))
+	return service.NewProductPluginService(repo, write, version.Version)
 }
 
 // writeProductPlugin 原子更新安装包、活动指针和审计记录。

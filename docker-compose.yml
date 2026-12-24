@@ -39,6 +39,8 @@ services:
       APP_REDIS_ENABLED: "true"
       APP_REDIS_ADDR: redis:6379
       APP_JWT_SECRET: ${APP_JWT_SECRET:?APP_JWT_SECRET is required}
+      APP_MARKET_API: ${APP_MARKET_API:?APP_MARKET_API is required}
+      APP_MARKET_WEB: ${APP_MARKET_WEB:?APP_MARKET_WEB is required}
       APP_AI_SECRET_KEY: ${APP_AI_SECRET_KEY:?APP_AI_SECRET_KEY is required}
       APP_AI_PLUGIN_RUNNER_MODE: external
       APP_AI_PLUGIN_RUNNER_NETWORK: unix

@@ -43,6 +43,8 @@ services:
       APP_REDIS_ENABLED: "true"
       APP_REDIS_ADDR: "redis:6379"
       APP_JWT_SECRET: "change-me-in-dev"
+      APP_MARKET_API: ${APP_MARKET_API:?APP_MARKET_API is required}
+      APP_MARKET_WEB: ${APP_MARKET_WEB:?APP_MARKET_WEB is required}
       APP_AI_SECRET_KEY: "video-canvas-dev-ai-secret"
       # 开发机常开着代理工具的 Fake-IP 模式（所有域名被解析到 198.18.0.0/15），不放行就连不上任何外部接口；线上不要设
       APP_AI_ALLOW_FAKE_IP: "true"

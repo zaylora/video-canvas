@@ -56,6 +56,7 @@ type Handlers struct {
 	AdminAI             *handler.AdminAIHandler      // AI 模型配置管理
 	AdminCatalog        *handler.AdminCatalogHandler // 渠道 / 插件 / 模型的分页列表与下拉 options
 	ProductPlugin       *handler.ProductPluginHandler
+	PluginMarket        *handler.PluginMarketHandler
 	AdminPlugin         *handler.AdminPluginHandler         // 协议插件管理
 	AdminChannel        *handler.AdminChannelHandler        // 渠道管理
 	AdminStats          *handler.AdminStatsHandler          // 总览页任务统计
@@ -433,6 +434,15 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		if h.ProductPlugin != nil {
 			productPlugins := auth.Group("/admin/product-plugins", superOnly)
 			productPlugins.GET("", h.ProductPlugin.List)
+			if m := h.PluginMarket; m != nil {
+				market := productPlugins.Group("/market")
+				market.GET("/catalog", m.Catalog)
+				market.POST("/prepare", m.Prepare)
+				market.GET("/prompt", m.Prompt(false))
+				market.POST("/seen", m.Prompt(true))
+				market.GET("/binding", m.Connection(false))
+				market.POST("/connect", m.Connection(true))
+			}
 			productPlugins.POST("/preflight", h.ProductPlugin.Preflight)
 			productPlugins.POST("/install", h.ProductPlugin.Install)
 			productPlugins.POST("/:id/:operation", h.ProductPlugin.Operate)

@@ -11,6 +11,10 @@ import (
 )
 
 type Config struct {
+	Market struct {
+		API string `mapstructure:"api"`
+		Web string `mapstructure:"web"`
+	} `mapstructure:"market"`
 	Server   Server   `mapstructure:"server"`
 	Log      Log      `mapstructure:"log"`
 	Database Database `mapstructure:"database"`
@@ -270,6 +274,8 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("agent.web_enabled", true) // 联网工具默认开启
 	v.SetDefault("ai.queue.max_concurrency", 64)
 	v.SetDefault("update.check_enabled", true)
+	v.SetDefault("market.api", "")
+	v.SetDefault("market.web", "")
 	v.SetDefault("update.repo", DefaultUpdateRepo)
 	v.SetDefault("update.updater_socket", "/run/updater/updater.sock")
 	v.SetDefault("log.payload.enabled", true)

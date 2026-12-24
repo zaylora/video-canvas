@@ -1,23 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Puzzle, Upload } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { MarketConnection } from "@/components/admin-ui/market-connection";
+import { prepareListing, type Listing } from "@/api/product-plugins/market";
+import { PluginMarket } from "./market";
+import { Puzzle } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 import { toast } from "sonner";
 
-import {
-  installPlugin,
-  listPluginInstallations,
-  operatePlugin,
-  preflightPlugin,
-} from "@/api/product-plugins";
+import { installPlugin, listPluginInstallations, operatePlugin } from "@/api/product-plugins";
 import type { PluginInstallation, PluginPreflight } from "@/api/product-plugins/type";
-import { DataPage } from "@/components/admin-ui/data-panel";
-import {
-  PageHeader,
-  PageHeaderActions,
-  PageHeaderHeading,
-  PageHeaderTitle,
-} from "@/components/admin-ui/page-header";
+import { DataPage, DataPanel, DataPanelBody } from "@/components/admin-ui/data-panel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,13 +23,17 @@ import { canManageInfra } from "@/utils/admin/role";
 import { trialPlugin } from "@/product-plugins/runtime";
 import { publishPluginChange } from "@/product-plugins/catalog";
 import { ApiError } from "@/utils/requests/request";
+import { permissionKey } from "@/product-plugins/market";
+
+/** 商城暂不开放，恢复入口时改回 true。 */
+const showPluginMarket = false;
 
 export default function ProductPluginsPage() {
   const { t } = useTranslation("admin");
   const canManage = useAdminStore((state) => canManageInfra(state.role));
-  const fileInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<PluginInstallation[] | null>(null);
   const [listError, setListError] = useState(false);
+  const [market, setMarket] = useState(showPluginMarket);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<PluginPreflight | null>(null);
   const [open, setOpen] = useState(false);
@@ -57,10 +52,10 @@ export default function ProductPluginsPage() {
     if (canManage) void refresh();
   }, [canManage, refresh]);
 
-  const pick = async (file: File) => {
+  const pick = async (file: Listing) => {
     setBusy(true);
     try {
-      setDraft(await preflightPlugin(file));
+      setDraft(await prepareListing(file));
       setOpen(true);
     } catch {
       setDraft(null);
@@ -75,6 +70,7 @@ export default function ProductPluginsPage() {
     try {
       await trialPlugin(draft.package);
       await installPlugin(draft);
+      setMarket(false);
       setOpen(false);
       publishPluginChange();
       toast.success(t("productPlugins.installed"));
@@ -105,110 +101,122 @@ export default function ProductPluginsPage() {
   if (!canManage) return <DataPage>{t("productPlugins.superOnly")}</DataPage>;
   return (
     <DataPage>
-      <PageHeader>
-        <PageHeaderHeading>
-          <PageHeaderTitle>{t("nav.productPlugins")}</PageHeaderTitle>
-        </PageHeaderHeading>
-        <PageHeaderActions>
-          <Button variant="outline" render={<Link to="/canvases" />}>
-            {t("productPlugins.openCanvas")}
-          </Button>
-          <Button disabled={busy} onClick={() => fileInput.current?.click()}>
-            <Upload />
-            {t(busy ? "productPlugins.working" : "productPlugins.upload")}
-          </Button>
-        </PageHeaderActions>
-      </PageHeader>
-      <input
-        ref={fileInput}
-        type="file"
-        accept=".zip,application/zip"
-        hidden
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (file) void pick(file);
-        }}
-      />
-
-      {listError ? (
-        <Button variant="outline" onClick={() => void refresh()}>
-          {t("productPlugins.retry")}
-        </Button>
-      ) : rows === null ? (
-        <p role="status">{t("productPlugins.loading")}</p>
-      ) : rows.length === 0 ? (
-        <div className="text-muted-foreground grid justify-items-center gap-3 py-16">
-          <Puzzle className="size-6" />
-          <p>{t("productPlugins.empty")}</p>
-        </div>
-      ) : (
-        <ul className="border-border divide-border divide-y rounded-xl border">
-          {rows.map((row) => {
-            const active = row.versions.find((item) => item.version === row.active);
-            return (
-              <li
-                key={row.pluginId}
-                className="flex flex-wrap items-center justify-between gap-3 p-4"
+      <DataPanel className="min-h-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2 p-3">
+          {showPluginMarket ? (
+            <div className="bg-muted flex rounded-xl p-1">
+              <Button
+                size="sm"
+                variant={market ? "secondary" : "ghost"}
+                aria-pressed={market}
+                onClick={() => setMarket(true)}
+                className="rounded-lg"
               >
-                <div className="min-w-0">
-                  <div className="font-medium break-words">
-                    {active?.manifest.title ?? row.pluginId}
-                  </div>
-                  <div className="text-muted-foreground text-sm break-all tabular-nums">
-                    {row.pluginId} · {row.active} ·{" "}
-                    {t(row.enabled ? "productPlugins.enabled" : "productPlugins.disabled")}
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {row.versions.length > 1 && (
-                    <select
-                      aria-label={t("productPlugins.rollback")}
-                      disabled={busy}
-                      value=""
-                      className="bg-background border-border h-9 rounded-lg border px-2 text-sm"
-                      onChange={(event) => {
-                        const version = event.target.value;
-                        if (version) void operate(row, "rollback", version).catch(() => undefined);
-                      }}
-                    >
-                      <option value="">{t("productPlugins.rollback")}</option>
-                      {row.versions
-                        .filter((item) => item.version !== row.active)
-                        .map((item) => (
-                          <option key={item.version} value={item.version}>
-                            {item.version}
-                          </option>
-                        ))}
-                    </select>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() =>
-                      void operate(row, row.enabled ? "disable" : "enable").catch(() => undefined)
-                    }
+                {t("market.title")}
+              </Button>
+              <Button
+                size="sm"
+                variant={!market ? "secondary" : "ghost"}
+                aria-pressed={!market}
+                onClick={() => setMarket(false)}
+                className="rounded-lg"
+              >
+                {t("market.installed")}
+              </Button>
+            </div>
+          ) : (
+            <h1 className="px-2 text-sm font-medium">{t("market.installed")}</h1>
+          )}
+          <div className="ml-auto">
+            <MarketConnection />
+          </div>
+        </div>
+        <DataPanelBody className="border-t-0 p-4">
+          {listError ? (
+            <Button variant="outline" onClick={() => void refresh()}>
+              {t("productPlugins.retry")}
+            </Button>
+          ) : rows === null ? (
+            <p role="status">{t("productPlugins.loading")}</p>
+          ) : market ? (
+            <PluginMarket rows={rows} busy={busy} pick={(item) => void pick(item)} />
+          ) : rows.length === 0 ? (
+            <div className="text-muted-foreground grid justify-items-center gap-3 py-16">
+              <Puzzle className="size-6" />
+              <p>{t("productPlugins.empty")}</p>
+            </div>
+          ) : (
+            <ul className="border-chrome-border divide-border divide-y overflow-hidden rounded-2xl border bg-card/60">
+              {rows.map((row) => {
+                const active = row.versions.find((item) => item.version === row.active);
+                return (
+                  <li
+                    key={row.pluginId}
+                    className="flex flex-wrap items-center justify-between gap-4 p-5 transition-colors hover:bg-muted/40"
                   >
-                    {t(row.enabled ? "productPlugins.disable" : "productPlugins.enable")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => {
-                      setRemove(row);
-                      setRemoveOpen(true);
-                    }}
-                  >
-                    {t("productPlugins.uninstall")}
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                    <div className="min-w-0">
+                      <div className="font-medium break-words">
+                        {active?.manifest.title ?? row.pluginId}
+                      </div>
+                      <div className="text-muted-foreground text-sm break-all tabular-nums">
+                        {row.pluginId} · {row.active} ·{" "}
+                        {t(row.enabled ? "productPlugins.enabled" : "productPlugins.disabled")}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {row.versions.length > 1 && (
+                        <select
+                          aria-label={t("productPlugins.rollback")}
+                          disabled={busy}
+                          value=""
+                          className="bg-background border-border h-9 rounded-lg border px-2 text-sm"
+                          onChange={(event) => {
+                            const version = event.target.value;
+                            if (version)
+                              void operate(row, "rollback", version).catch(() => undefined);
+                          }}
+                        >
+                          <option value="">{t("productPlugins.rollback")}</option>
+                          {row.versions
+                            .filter((item) => item.version !== row.active)
+                            .map((item) => (
+                              <option key={item.version} value={item.version}>
+                                {item.version}
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() =>
+                          void operate(row, row.enabled ? "disable" : "enable").catch(
+                            () => undefined,
+                          )
+                        }
+                      >
+                        {t(row.enabled ? "productPlugins.disable" : "productPlugins.enable")}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setRemove(row);
+                          setRemoveOpen(true);
+                        }}
+                      >
+                        {t("productPlugins.uninstall")}
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </DataPanelBody>
+      </DataPanel>
 
       <Dialog
         open={open}
@@ -260,22 +268,6 @@ export default function ProductPluginsPage() {
   );
 }
 
-const permissionLabels = {
-  "canvas.selection.read": "productPlugins.permission.selection_read",
-  "canvas.video.read": "productPlugins.permission.video_read",
-  "canvas.video.metadata": "productPlugins.permission.video_metadata",
-  "canvas.video.frame": "productPlugins.permission.video_frame",
-  "canvas.video.thumbnails": "productPlugins.permission.video_thumbnails",
-  "canvas.video.trim": "productPlugins.permission.video_trim",
-
-  "canvas.image.read": "productPlugins.permission.image_read",
-  "canvas.asset.create": "productPlugins.permission.asset_create",
-  "canvas.node.create": "productPlugins.permission.node_create",
-  "canvas.node.replace": "productPlugins.permission.node_replace",
-  "canvas.node.update": "productPlugins.permission.node_update",
-  "canvas.history.commit": "productPlugins.permission.history_commit",
-} as const;
-
 function Review({ draft }: { draft: PluginPreflight }) {
   const { t } = useTranslation("admin");
   const { manifest, digest } = draft.package;
@@ -302,9 +294,7 @@ function Review({ draft }: { draft: PluginPreflight }) {
       <ul className="space-y-1">
         {manifest.permissions.map((permission) => (
           <li key={permission}>
-            {permissionLabels[permission as keyof typeof permissionLabels]
-              ? t(permissionLabels[permission as keyof typeof permissionLabels])
-              : permission}{" "}
+            {permissionKey(permission) ? t(permissionKey(permission)!) : permission}{" "}
             {draft.addedPermissions?.includes(permission) ? t("productPlugins.added") : ""}
           </li>
         ))}

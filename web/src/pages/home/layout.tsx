@@ -1,3 +1,4 @@
+import { MarketConnection } from "@/components/admin-ui/market-connection";
 import { useState, type CSSProperties } from "react";
 import { Outlet, useLocation, useViewTransitionState } from "react-router";
 import { motion, MotionConfig } from "motion/react";
@@ -72,6 +73,7 @@ export default function HomeLayout() {
         }}
       >
         <AppSidebar />
+        <MarketConnection home />
         <SidebarInset className="ring-border min-w-0 md:peer-data-[variant=inset]:rounded-[22px] md:peer-data-[variant=inset]:shadow-[0_12px_40px_-18px_oklch(0_0_0/0.35)] md:peer-data-[variant=inset]:ring-1">
           <SiteHeader />
           <PageTransition />
