@@ -31,6 +31,7 @@ func (DramaCanvasImport) TableName() string { return "drama_canvas_imports" }
 type DramaCanvasImportScope struct {
 	Episodes []int    `json:"episodes" binding:"max=500,dive,min=1"`
 	Content  []string `json:"content" binding:"max=4,dive,oneof=script assets media timeline"`
+	Grouping string   `json:"grouping" binding:"omitempty,oneof=episode assetType hybrid workflow preserve none"`
 }
 
 // CreateDramaCanvasImportReq 通过已确认的范围和预览受理一次创建。
