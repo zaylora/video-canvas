@@ -2058,6 +2058,9 @@ export class AgentEngine {
     if (!msg) return;
     const store = this.#o.store;
     const maxSteps = this.#o.defaultMaxSteps ?? DEFAULT_MAX_STEPS;
+    // 唤醒运行沿用最近一批等待所属运行登记时的协作代数；协作画布的后台唤醒也要带上，
+    // 否则平台会按「协作会话已变更」拒绝准备运行，整批结果永远交付不了
+    const epoch = store.getRunById(ready.at(-1)![1].runId).collaborationEpoch;
     let run: Run;
     try {
       run = store.createRun({
@@ -2068,6 +2071,7 @@ export class AgentEngine {
         mode: sess.mode,
         budgetCredits: 0,
         maxSteps,
+        ...(epoch ? { collaborationEpoch: epoch } : {}),
       });
     } catch (e) {
       if (e instanceof DuplicateError) {

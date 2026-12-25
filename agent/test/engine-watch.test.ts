@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { decodeRunContext } from "../src/platform-client.ts";
 import { withEngine, type Env } from "./engine-helpers.ts";
 
 /**
@@ -45,8 +46,8 @@ const GEN_TURN = {
 };
 
 /** 模型申请生成 → 用户批准 → 本轮结束（后台等待中） */
-async function approved(e: Env) {
-  const run = await e.start();
+async function approved(e: Env, start: Partial<Parameters<Env["start"]>[0]> = {}) {
+  const run = await e.start(start);
   await e.engine.idle();
   const [approval] = e.store.listApprovals(run.id);
   await e.engine.decide("1", approval.id, { decision: "approve" });
@@ -527,3 +528,26 @@ test("Go 暂时不可用：整批结束但取不到结果，不丢唤醒，下�
     { piClock: true },
   );
 });
+
+test("协作画布：后台等待自动唤醒的新运行沿用登记等待时的协作代数", () =>
+  withEngine(
+    {
+      turns: [GEN_TURN, { text: "已提交" }, { text: "验收完成" }],
+      propose: propose(true),
+      execute,
+    },
+    async (e) => {
+      const { run } = await approved(e, { collaborationEpoch: "17" });
+      assert.equal(e.run(run.id).collaborationEpoch, 17);
+      await e.engine.taskSettled(run.id, "101", "succeeded");
+      await e.engine.taskSettled(run.id, "102", "succeeded");
+      await wakeRunDone(e, "协作代数沿用后唤醒");
+      const wake = e.run(wakes(e)[0].runId);
+      assert.equal(wake.status, "succeeded");
+      assert.equal(wake.collaborationEpoch, 17);
+      const prepares = e.go.seen.filter((s) => s.path.endsWith("/runs/prepare"));
+      const ctx = decodeRunContext(String(prepares.at(-1)!.headers["x-agent-context"]));
+      assert.equal(ctx.collaboration_epoch, 17);
+    },
+    { piClock: true },
+  ));
