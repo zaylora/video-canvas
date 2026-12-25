@@ -17,6 +17,10 @@ const maxImageJSONBytes = 64 << 20
 const maxInlineImageBytes = 12 << 20
 const maxInlineImages = 10
 
+// maxImageFieldBytes 是交给插件的单个响应字段编码后的上限。上游会在图片之外附带大块数据（如 OpenAI 的
+// encrypted_edit_state，随出图尺寸可达数 MB），插件用不到，也放不进沙箱 1MB 的入参。
+const maxImageFieldBytes = 64 << 10
+
 type inlineImage struct {
 	item map[string]any
 	data []byte
@@ -46,6 +50,7 @@ func (o *operation) imageJSONResponse(resp *http.Response) (hookResponse, error)
 		image.item["asset_index"] = index
 	}
 	scrubImageData(body)
+	dropOversizedFields(body)
 	sanitized, err := json.Marshal(body)
 	if err != nil {
 		return hookResponse{}, terminalErr("", "处理图片响应失败", nil)
@@ -146,6 +151,28 @@ func scrubImageData(value any) {
 	case []any:
 		for _, child := range v {
 			scrubImageData(child)
+		}
+	}
+}
+
+// dropOversizedFields 删掉顶层和 data[] 成员里过大的字段：图片已经取出，不能因为附带数据太大连图一起拒收。
+// data 是图片列表，逐项处理，不整体删除。
+func dropOversizedFields(body map[string]any) {
+	drop := func(object map[string]any, keep string) {
+		for key, value := range object {
+			if key == keep {
+				continue
+			}
+			if raw, err := json.Marshal(value); err == nil && len(raw) > maxImageFieldBytes {
+				delete(object, key)
+			}
+		}
+	}
+	drop(body, "data")
+	list, _ := body["data"].([]any)
+	for _, value := range list {
+		if item, ok := value.(map[string]any); ok {
+			drop(item, "")
 		}
 	}
 }

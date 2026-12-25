@@ -667,12 +667,78 @@ func TestOpenAIImageParseRunnerFailureDoesNotRetry(t *testing.T) {
 	}
 }
 
+// OpenAI 会在图片之外附带 encrypted_edit_state（多轮改图用），体积随出图尺寸增长，可达数 MB。
+// 这类字段插件用不到，也放不进沙箱入参：只丢字段，不能连图片一起拒收（上游已经出图、计费）。
+func TestOpenAIImageDropsOversizedFields(t *testing.T) {
+	picture := realImage(t, "png")
+	item := func(key string, value any) map[string]any {
+		return map[string]any{"b64_json": base64.StdEncoding.EncodeToString(picture), "generation_id": "gen-1", key: value}
+	}
+	state := func(kb int) string { return strings.Repeat("a", kb<<10) }
+	nested := map[string]any{}
+	for i := range 2000 {
+		nested[fmt.Sprintf("key-%d", i)] = strings.Repeat("a", 64)
+	}
+	cases := []struct {
+		name string
+		body map[string]any
+	}{
+		{"1024x1024 的编辑状态", map[string]any{"data": []any{item("encrypted_edit_state", state(895))}}},
+		{"1536x1024 的编辑状态", map[string]any{"data": []any{item("encrypted_edit_state", state(2765))}}},
+		{"多张图各带编辑状态", map[string]any{"data": []any{item("encrypted_edit_state", state(2765)), item("encrypted_edit_state", state(2765))}}},
+		{"由小字段组成的大对象", map[string]any{"data": []any{item("image_metadata", nested)}}},
+		{"顶层大字段", map[string]any{"metadata": state(1024), "data": []any{item("revised_prompt", "r")}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.body["usage"] = map[string]any{"total_tokens": 7}
+			raw, err := json.Marshal(tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv, _ := openaiimageServer(t, 0, string(raw))
+			env := newOpenAIImageEnv(t)
+			ctx, trace := provider.WithTrace(context.Background())
+			sub, err := env.exec.Submit(ctx, env.snapshot(srv.URL, "gpt-image-2.6"), provider.SubmitInput{Task: provider.TaskRef{ID: 2, UserID: 9}, Input: map[string]any{"prompt": "p"}})
+			if err != nil || sub.Immediate == nil || sub.Immediate.Status != provider.StatusSucceeded {
+				t.Fatalf("附带数据过大不应导致出图失败：%+v %v", sub, err)
+			}
+			want := len(tc.body["data"].([]any))
+			if len(sub.Immediate.Outputs) != want || len(env.saver.bodies) != want {
+				t.Fatalf("应保存 %d 张图：产物 %d，保存 %d", want, len(sub.Immediate.Outputs), len(env.saver.bodies))
+			}
+			for _, saved := range env.saver.bodies {
+				if !bytes.Equal(saved, picture) {
+					t.Fatal("保存的图片与上游返回的不一致")
+				}
+			}
+			steps, err := json.Marshal(trace.Steps())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(steps), strings.Repeat("a", 64)) {
+				t.Fatal("过大的字段不应交给插件，也不应进入追踪")
+			}
+			if !strings.Contains(string(steps), "gen-1") || !strings.Contains(string(steps), "total_tokens") {
+				t.Fatalf("其余字段应原样交给插件：%s", steps)
+			}
+		})
+	}
+}
+
+// 单个字段都不大、合起来仍放不进沙箱入参时，在保存前拒绝，不留素材。
 func TestOpenAIImageOversizedMetadataBeforeSave(t *testing.T) {
-	encoded := base64.StdEncoding.EncodeToString(realImage(t, "png"))
-	body := `{"metadata":"` + strings.Repeat("a", 1<<20) + `","data":[{"b64_json":"` + encoded + `"}]}`
-	srv, _ := openaiimageServer(t, 0, body)
+	body := map[string]any{"data": []any{map[string]any{"b64_json": base64.StdEncoding.EncodeToString(realImage(t, "png"))}}}
+	for i := range 20 {
+		body[fmt.Sprintf("metadata-%d", i)] = strings.Repeat("a", 60<<10)
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := openaiimageServer(t, 0, string(raw))
 	env := newOpenAIImageEnv(t)
-	_, err := env.submit(t, srv.URL, "gpt-image-1", map[string]any{"prompt": "p"})
+	_, err = env.submit(t, srv.URL, "gpt-image-1", map[string]any{"prompt": "p"})
 	if err == nil || len(env.saver.inputs) != 0 {
 		t.Fatalf("应在保存前拒绝过大元数据：%v", err)
 	}
