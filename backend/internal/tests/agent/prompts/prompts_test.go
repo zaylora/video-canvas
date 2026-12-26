@@ -306,3 +306,12 @@ func TestReplyLanguage(t *testing.T) {
 		t.Fatal("default canvas prompt must retain the Chinese reply instruction")
 	}
 }
+
+func TestSkillGalleryDoesNotAuthorizeActions(t *testing.T) {
+	text := prompts.System("all")
+	for _, phrase := range []string{"技能广场", "创作示例", "不代表已选择技能", "不授权生成"} {
+		if !strings.Contains(text, phrase) {
+			t.Errorf("缺少技能广场的使用边界 %q", phrase)
+		}
+	}
+}

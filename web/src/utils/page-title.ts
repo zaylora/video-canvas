@@ -35,6 +35,7 @@ export function canvasPageTitle(title: string, prefix = ""): string {
 /** 首页外壳下有自己名称的一级页面，首页（创作页）只显示应用名 */
 const HOME_SECTIONS = [
   "canvases",
+  "skills",
   "assets",
   "profile",
   "conversations",

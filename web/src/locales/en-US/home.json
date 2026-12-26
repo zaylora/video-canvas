@@ -4,7 +4,8 @@
     "explore": "Explore",
     "assets": "Assets",
     "drama": "Drama Studio",
-    "marketing": "Marketing Studio"
+    "marketing": "Marketing Studio",
+    "skills": "Skill Gallery"
   },
   "sidebar": {
     "canvases": "Canvases",
@@ -561,5 +562,64 @@
     "saveConflict": "Saving paused due to a conflict",
     "viewOnly": "View only",
     "back": "Back to dramas"
+  },
+  "gallery": {
+    "all": "All",
+    "example": "Creative examples",
+    "skill": "$t(common:brand.agent) skills",
+    "search": "Search skills, scenes or inputs",
+    "detail": "View breakdown",
+    "back": "Back to gallery",
+    "prev": "Previous example",
+    "next": "Next example",
+    "copy": "Copy prompt",
+    "copied": "Copied",
+    "failed": "Copy failed. Select the text to copy it manually.",
+    "use": "Open in Create",
+    "draft": "Create has a draft or submission in progress. You can copy the prompt instead.",
+    "prompt": "Example prompt",
+    "input": "What to prepare",
+    "outcome": "Expected result",
+    "empty": "No matches",
+    "loading": "Loading skills…",
+    "unavailable": "Skill disabled or unavailable",
+    "missing": "Example unavailable",
+    "error": "Could not load skills",
+    "retry": "Retry",
+    "clear": "Clear filters",
+    "none": "No skills enabled yet",
+    "canvas": "Choose a canvas",
+    "how": "Open $t(common:brand.agent) in a canvas you can access, type / and select “{{title}}”.",
+    "team": "Team skill",
+    "builtin": "Built-in skill",
+    "casting": {
+      "title": "From a character brief to a turnaround",
+      "need": "A role, an outfit and one defining accessory.",
+      "result": "Front, side and back views with consistent proportions and wardrobe.",
+      "text": "An island lighthouse keeper with a black bob, a vermilion scarf and a deep teal sailing jacket. On a seamless beige background, show a close-up on the left and full-length front, side and back views on the right. Keep the same height, clothing and accessories. Include the shoes.",
+      "alt": "A close-up of a lighthouse keeper in a red scarf beside full-length front, side and back views."
+    },
+    "bottle": {
+      "title": "Perfume on mossy stone",
+      "need": "Bottle material, surroundings and space for copy.",
+      "result": "Rim light separates the glass from the forest.",
+      "text": "A teal glass perfume bottle on wet mossy stone. Side backlight cuts through the mist and highlights droplets on the edges. Blur the distant forest. Low close-up, sharp bottle, room for copy above.",
+      "alt": "Sunlight filters through leaves and catches droplets on a green glass bottle set on moss."
+    },
+    "station": {
+      "title": "A goodbye in the rain",
+      "need": "Two positions, a line of sight and a reflective surface.",
+      "result": "A reflection connects two people on opposite sides of a train window.",
+      "text": "Last train on a rainy night. One person stands on the platform with an umbrella, the other looks back from inside. Medium shot through wet glass. The reflected face meets the gaze of the passenger. Cool platform lights, warm carriage.",
+      "alt": "A traveler holds a red umbrella on a rainy platform beside a train with warmly lit windows."
+    },
+    "dunes": {
+      "title": "A standoff on the dunes",
+      "need": "Positions, gestures and wind direction.",
+      "result": "Silhouettes and a ridge establish distance and the direction of movement.",
+      "text": "Two swordsmen face each other across a dune at sunset. The one on the left crouches and the other reaches for the hilt. Low wide shot, fine sand blowing from right to left, distinct silhouettes. Freeze the moment before the draw.",
+      "alt": "Two fighters cross swords on a dune as the sunset lights the swirling sand."
+    },
+    "position": "{{current}} of {{total}}"
   }
 }

@@ -94,6 +94,7 @@
     "src/pages/admin/ai/queue",
     "src/utils/admin/queue.ts",
     "src/pages/assets",
+    "src/pages/skills",
     "src/pages/profile",
     "src/components/profile",
     "src/utils/profile",

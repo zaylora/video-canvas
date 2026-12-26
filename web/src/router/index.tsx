@@ -101,6 +101,8 @@ function RootLayout() {
   );
 }
 
+const loadSkills = async () => ({ Component: (await import("@/pages/skills")).default });
+
 export const router = createBrowserRouter([
   {
     element: <RootLayout />,
@@ -127,6 +129,13 @@ export const router = createBrowserRouter([
             element: <HomeLayout />,
             children: [
               { index: true, element: <Home /> },
+              {
+                path: "skills",
+                children: [
+                  { index: true, lazy: loadSkills },
+                  { path: ":kind/:name", lazy: loadSkills },
+                ],
+              },
               { path: "canvases", element: <CanvasList /> },
               { path: "assets", element: <Assets /> },
               { path: "drama", element: <DramaList /> },

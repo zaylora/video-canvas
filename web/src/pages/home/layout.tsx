@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from "react";
+import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useViewTransitionState } from "react-router";
 import { motion, MotionConfig } from "motion/react";
 
@@ -42,6 +43,13 @@ function PageTransition() {
   );
 }
 
+/** 单独订阅语言和路径，切换界面语言后同步更新浏览器标题。 */
+export function HomePageTitle() {
+  useTranslation("common");
+  usePageTitle(homePageTitle(useLocation().pathname));
+  return null;
+}
+
 /**
  * 首页与所有画布页的外壳（设计稿 docs/design/首页）：左侧侧栏是底层，右边内容区是浮起的一张圆角页面（吸顶顶栏 + 页面内容）。
  * MotionConfig 的 reducedMotion="user" 让系统开了「减少动态效果」时只保留淡入淡出。
@@ -51,10 +59,10 @@ function PageTransition() {
 export default function HomeLayout() {
   const [open, setOpen] = useState(readSidebarOpen);
   const transitioning = useViewTransitionState("/canvases");
-  usePageTitle(homePageTitle(useLocation().pathname));
 
   return (
     <MotionConfig reducedMotion="user">
+      <HomePageTitle />
       <SidebarProvider
         data-shell="home"
         className="home-theme"

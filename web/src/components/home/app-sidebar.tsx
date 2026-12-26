@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   Clapperboard,
   Compass,
+  Sparkles,
   Film,
   FolderOpen,
   ShieldCheck,
@@ -43,7 +44,7 @@ import { useCanEnterAdmin } from "@/components/canvas-workbench/canvas-account-t
 /** 侧栏里的一项导航 */
 type NavItem = {
   /** 显示名，收起后也是 Tooltip 的文字 */
-  label: "nav.create" | "nav.explore" | "nav.assets" | "nav.drama" | "nav.marketing";
+  label: "nav.create" | "nav.skills" | "nav.explore" | "nav.assets" | "nav.drama" | "nav.marketing";
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** 跳转地址；没有就是还没上线的入口 */
   to?: string;
@@ -53,6 +54,7 @@ type NavItem = {
 
 const NAV: NavItem[] = [
   { label: "nav.create", icon: Clapperboard, to: "/" },
+  { label: "nav.skills", icon: Sparkles, to: "/skills" },
   { label: "nav.explore", icon: Compass },
   { label: "nav.assets", icon: FolderOpen, to: "/assets" },
   { label: "nav.drama", icon: Film, to: "/drama" },
@@ -150,7 +152,13 @@ export function AppSidebar() {
           <SidebarMenu className="gap-0.5">
             {NAV.map((item) => (
               <SidebarMenuItem key={item.label}>
-                <NavButton item={item} active={item.to === pathname} />
+                <NavButton
+                  item={item}
+                  active={
+                    item.to === pathname ||
+                    (item.to === "/skills" && pathname.startsWith("/skills/"))
+                  }
+                />
               </SidebarMenuItem>
             ))}
           </SidebarMenu>
