@@ -38,6 +38,9 @@ export type UnitKind = "episode" | "scene" | "chapter" | "chunk";
 /** 提示词的五个环节：分集规划 / 分集剧本 / 资产拆解 / 资产图提示词 / 视频提示词 */
 export type PromptStep = "plan" | "scripts" | "assets" | "asset_prompts" | "video" | "board";
 
+/** 提示词语言：与成片语言同一套取值，一个项目只能用自己那一种 */
+export type PromptLanguage = "zh" | "en";
+
 /** 任务状态 */
 export type DramaJobStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
 
@@ -75,10 +78,12 @@ export interface PromptPreset {
   name: string;
   description: string;
   revision: number;
+  language: PromptLanguage;
 }
 
 export interface PromptPresetGroup {
   step: PromptStep;
+  language: PromptLanguage;
   default_id: string;
   items: PromptPreset[];
 }
@@ -186,6 +191,8 @@ export interface BackendDramaView {
   status: DramaStatus;
   source_kind: DramaSourceKind;
   genre: string;
+  /** 成片语言：zh / en；存量项目为 zh */
+  language: "zh" | "en";
   style_key: string;
   style_custom: string;
   ratio: DramaRatio;
@@ -330,6 +337,8 @@ export interface Drama {
   status: DramaStatus;
   sourceKind: DramaSourceKind;
   genre: string;
+  /** 成片语言：zh / en；存量项目为 zh */
+  language: "zh" | "en";
   styleKey: string;
   styleCustom: string;
   ratio: DramaRatio;
@@ -406,6 +415,8 @@ export interface CreateDramaInput {
   ratio: StartRatio;
   /** 题材 */
   genre?: string;
+  /** 成片语言；省略 = zh */
+  language?: "zh" | "en";
   /** 画风 key */
   styleKey: string;
   /** 自定义画风描述 */
@@ -433,6 +444,8 @@ export interface UpdateDramaInput {
   revision: number;
   title?: string;
   genre?: string;
+  /** 成片语言；只有还没写过剧本时才能改 */
+  language?: "zh" | "en";
   styleKey?: string;
   styleCustom?: string;
   ratio?: DramaRatio;
@@ -703,6 +716,8 @@ export interface SourcePreflight {
   kindGuess: "script" | "novel" | "unknown";
   /** 一句话依据，界面直接显示 */
   kindSignals: string;
+  /** 原文语言，认不出时为 unknown；新建时用作成片语言默认值 */
+  language: "zh" | "en" | "unknown";
   /** 单元种类 */
   unitKind: UnitKind;
   /** 单元目录 */
@@ -739,6 +754,8 @@ export interface SourceEstimateInput {
   episodeSeconds: number;
   /** 文本模型 key，空串 = 默认模型 */
   textModel: string;
+  /** 成片语言：规划提示词按同一语言取正文，估算才和建剧时一致 */
+  language: PromptLanguage;
   planPrompt?: PromptChoice;
 }
 
@@ -766,6 +783,8 @@ export interface MyPrompt {
   id: string;
   /** 环节 */
   step: PromptStep;
+  /** 语言：与成片语言一致的才能选中 */
+  language: PromptLanguage;
   /** 名称，同环节内不重复 */
   name: string;
   /** 各页正文，键是该环节 pages[].key 的子集，缺的页用内置 */
@@ -780,6 +799,8 @@ export interface MyPrompt {
 export interface MyPromptInput {
   /** 环节 */
   step: PromptStep;
+  /** 语言；新建时必填，修改时以原行为准 */
+  language: PromptLanguage;
   /** 名称，≤ 40 字 */
   name: string;
   /** 各页正文 */
@@ -824,6 +845,8 @@ export interface BackendSourcePreflight {
   kind_guess: "script" | "novel" | "unknown";
   /** 一句话依据 */
   kind_signals: string;
+  /** 原文语言，认不出时为 unknown */
+  language: "zh" | "en" | "unknown";
   /** 单元种类 */
   unit_kind: UnitKind;
   /** 单元目录，可能为 null */

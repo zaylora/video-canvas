@@ -40,15 +40,16 @@ next:
 func TestDramaMigration_Upgrade(t *testing.T) {
 	db := isolatedDB(t)
 	// 短剧迁移（0017–0019）都留给升级步骤；0020 删表更晚，也不能提前跑；0042 给 0017 建的表加列，同样留到升级步骤；
-	// 0079 更新 0048 播下的预设正文，和 0048 一起留给升级步骤，否则这里会因缺表失败
-	before := migrationsExcept(t, "0017_", "0018_", "0019_", "0020_", "0025_", "0026_", "0027_", "0042_", "0047_", "0048_", "0049_", "0050_", "0051_", "0052_", "0055_", "0057_", "0079_", "0090_")
+	// 0079 更新 0048 播下的预设正文，和 0048 一起留给升级步骤，否则这里会因缺表失败；
+	// 0098 加的列在 0017–0019 建的三张表上、0099 改预设/提示词表（0048 建表），同样留到升级步骤
+	before := migrationsExcept(t, "0017_", "0018_", "0019_", "0020_", "0025_", "0026_", "0027_", "0042_", "0047_", "0048_", "0049_", "0050_", "0051_", "0052_", "0055_", "0057_", "0079_", "0090_", "0098_", "0099_")
 	if err := migration.Run(context.Background(), db, migration.Options{FS: before, Logger: testLogger()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(`INSERT INTO character_cards (user_id, name, avatar_asset_id) VALUES (7, '母亲', 41)`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := migration.Run(context.Background(), db, migration.Options{FS: migrationsExcept(t, "0020_", "0025_", "0026_", "0027_"), Logger: testLogger()}); err != nil {
+	if err := migration.Run(context.Background(), db, migration.Options{FS: migrationsExcept(t, "0020_", "0025_", "0026_", "0027_", "0098_", "0099_"), Logger: testLogger()}); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"drama_projects", "drama_episodes", "drama_jobs"} {

@@ -1,4 +1,4 @@
-import type { PromptPreset, PromptStep } from "@/api/drama/type";
+import type { PromptLanguage, PromptPreset, PromptStep } from "@/api/drama/type";
 import service from "@/utils/requests/service";
 
 export type PresetStatus = "enabled" | "disabled" | "archived";
@@ -13,6 +13,7 @@ export interface AdminPreset extends PromptPreset {
 
 export interface AdminPresetGroup {
   step: PromptStep;
+  language: PromptLanguage;
   default_id: string;
   original_body?: string;
   revision: number;
@@ -20,6 +21,8 @@ export interface AdminPresetGroup {
 }
 
 export type PresetInput = Pick<AdminPreset, "name" | "description" | "body"> & {
+  /** 新建时决定这条属于哪一套；改已有条目时后端以行上的语言为准 */
+  language: PromptLanguage;
   revision?: number;
 };
 

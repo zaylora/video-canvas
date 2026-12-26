@@ -25,6 +25,7 @@ import {
 
 import { ContinuePlanDialog } from "./continue-plan-dialog";
 import { useWorkspace } from "./context";
+import { episodeLabel } from "@/utils/drama/episode-label";
 import { ProgressRing } from "./job-bar";
 
 /** 分集栏一行的高度（含行距）；集多时只渲染可见的那几行 */
@@ -226,10 +227,7 @@ export function EpisodeRail({
                   <RailItem
                     active={!doc && ep === episode.no}
                     className={cn(item, "h-[52px] justify-center py-0")}
-                    label={t("dramaWorkspace.episodeTitle", {
-                      no: episode.no,
-                      title: episode.title,
-                    })}
+                    label={episodeLabel(episode.no, episode.title, drama.language)}
                     onClick={() => onPick(episode.no)}
                     corner={
                       running.get(episode.no) ? (

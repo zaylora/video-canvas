@@ -58,6 +58,8 @@ const pre = (patch: Partial<SourcePreflight> = {}): SourcePreflight => ({
 
 const library: PromptLibrary = {
   ready: true,
+  language: "zh",
+  setLanguage: () => {},
   presets: {},
   presetStatus: "ready",
   templateStatus: "ready",
@@ -258,9 +260,77 @@ describe("开拍设置：文本模型", () => {
   });
 });
 
-test("规划估算发现模板已更新时刷新目录，保留表单和其他仍可用的选择", async () => {
+test("切到 English：目录还没到时按内置，目录到了就提交英文那套", async () => {
+  const zhPlan = { id: "zh-plan", revision: 1, name: "标准版", description: "" };
+  const enPlan = { id: "en-plan", revision: 1, name: "Standard", description: "" };
+  const group = (item: typeof zhPlan, step: string) => ({
+    step,
+    default_id: item.id,
+    items: [item],
+  });
+  const submitted: CreateDramaInput[] = [];
+  const Example = () => {
+    const [lang, setLang] = useState<"zh" | "en">("zh");
+    const [presets, setPresets] = useState<PromptLibrary["presets"]>({
+      plan: group(zhPlan, "plan"),
+    });
+    const [status, setStatus] = useState<PromptLibrary["presetStatus"]>("ready");
+    return (
+      <StartBody
+        pre={pre()}
+        library={{
+          ...library,
+          language: lang,
+          presets,
+          presetStatus: status,
+          setLanguage: (next) => {
+            setLang(next);
+            // 切语言这一刻旧语言的目录立刻作废：模拟真实 hook 的清空 + 重新拉取
+            setPresets({});
+            setStatus("loading");
+            setTimeout(() => {
+              setPresets({ plan: group(next === "en" ? enPlan : zhPlan, "plan") });
+              setStatus("ready");
+            }, 0);
+          },
+        }}
+        onCancel={() => {}}
+        onSubmit={async (input) => {
+          submitted.push(input);
+        }}
+      />
+    );
+  };
+  const mounted = await dom.mount(<Example />);
+  await dom.flush();
+
+  await dom.click(byText(mounted.container, "中文"));
+  await dom.click(byText(dom.win.document.body, "English"));
+  // 新目录还没到：不能拿中文那套凑数，先按内置走
+  expect(mounted.container.textContent).not.toContain("标准版");
+  await dom.flush(50);
+  const start = startButton(mounted.container);
+  await dom.click(start);
+  await dom.flush();
+
+  // 目录到了以后提交的必须是英文那条：列表里选得上的，提交时不能被换成另一种语言
+  expect(submitted[0]?.language).toBe("en");
+  expect(submitted[0]?.prompts?.plan).toEqual({ source: "preset", id: "en-plan", revision: 1 });
+  await mounted.unmount();
+});
+
+test("规划估算发现模板已更新时刷新目录，跟着新版本重估并保留其他选择", async () => {
   const { ApiError } = await import("@/utils/requests/request");
-  const post = spyOn(service, "post").mockRejectedValue(new ApiError("规划模板已更新", 67031, 409));
+  // 第一次估价用旧修订号被服务端拒绝，刷新目录后重估通过：真实流程就是这样走一遍
+  const post = spyOn(service, "post")
+    .mockRejectedValueOnce(new ApiError("规划模板已更新", 67031, 409))
+    .mockResolvedValue({
+      episodes_min: 900,
+      episodes_max: 1400,
+      episodes_exact: false,
+      credits: 3200,
+      minutes: 40,
+    } as never);
   const assetA = { id: "asset-a", revision: 1, name: "原资产模板", description: "" };
   const assetB = { ...assetA, id: "asset-b", name: "新默认资产模板" };
   const plan = { id: "plan-a", revision: 1, name: "规划模板", description: "" };
@@ -298,14 +368,74 @@ test("规划估算发现模板已更新时刷新目录，保留表单和其他�
   try {
     await dom.click(byText(mounted.container, "16:9"));
     await dom.flush(400);
-    expect(mounted.container.textContent).toContain("分集规划的内置提示词已变更，请重新选择");
-    expect(startButton(mounted.container).disabled).toBe(true);
-    expect(display("资产拆解")).toBe("原资产模板");
+    // 没手动选过的环节等于「跟默认走」：目录换了版本跟上去，不拦着让用户重选
+    expect(mounted.container.textContent).not.toContain("已变更，请重新选择");
+    expect(startButton(mounted.container).disabled).toBe(false);
+    expect(display("分集规划")).toBe("规划模板 · 默认");
+    expect(display("资产拆解")).toBe("新默认资产模板 · 默认");
     expect(byText(mounted.container, "16:9")?.getAttribute("aria-pressed")).toBe("true");
   } finally {
     post.mockRestore();
     await mounted.unmount();
   }
+});
+
+describe("开拍设置：切完成片语言", () => {
+  const zhPlan = { id: "zh-plan", revision: 1, name: "标准版", description: "" };
+  const enPlan = { id: "en-plan", revision: 1, name: "Standard", description: "" };
+  const group = (
+    language: "zh" | "en",
+    item: typeof zhPlan,
+  ): { step: "plan"; language: "zh" | "en"; default_id: string; items: (typeof zhPlan)[] } => ({
+    step: "plan",
+    language,
+    default_id: item.id,
+    items: [item],
+  });
+
+  /** 语言可切的最小外壳：真实弹窗由 usePromptLibrary 驱动，这里只换目录 */
+  const Harness = ({ onSubmit }: { onSubmit: (input: CreateDramaInput) => Promise<void> }) => {
+    const [language, setLanguage] = useState<"zh" | "en">("zh");
+    return (
+      <StartBody
+        pre={pre()}
+        library={{
+          ...library,
+          language,
+          setLanguage: (next) => setLanguage(next),
+          presets: { plan: group(language, language === "en" ? enPlan : zhPlan) },
+        }}
+        onCancel={() => {}}
+        onSubmit={onSubmit}
+      />
+    );
+  };
+
+  const rowLabel = (name: string) =>
+    [...dom.win.document.querySelectorAll("span")]
+      .find((element) => element.textContent === name)
+      ?.parentElement?.querySelector("button")?.textContent;
+
+  test("切到英文后分集规划跟着换成英文默认项，提交的也是英文预设", async () => {
+    const calls: CreateDramaInput[] = [];
+    const mounted = await dom.mount(<Harness onSubmit={async (input) => void calls.push(input)} />);
+    try {
+      expect(rowLabel("分集规划")).toBe("标准版 · 默认");
+      await dom.click(byText(mounted.container, "中文"));
+      await dom.flush();
+      await dom.click(byText(dom.win.document.body, "English"));
+      await dom.flush();
+      // 旧语言那条预设不能留在表单里：换成本语言的默认项，也不出现「请重新选择」
+      expect(rowLabel("分集规划")).toBe("Standard · 默认");
+      expect(mounted.container.textContent).not.toContain("请重新选择");
+      await dom.click(startButton(mounted.container));
+      await dom.flush();
+      expect(calls[0]?.language).toBe("en");
+      expect(calls[0]?.prompts?.plan).toEqual({ source: "preset", id: "en-plan", revision: 1 });
+    } finally {
+      await mounted.unmount();
+    }
+  });
 });
 
 describe("开拍设置：侧滑到提示词编辑器", () => {
@@ -705,8 +835,9 @@ describe("开拍设置：弹窗开关", () => {
           items: [
             {
               step: "video",
+              language: "zh",
               default_id: latest,
-              items: [{ id: latest, name: latest, revision: 1 }],
+              items: [{ id: latest, name: latest, language: "zh", revision: 1 }],
             },
           ],
         };
@@ -774,5 +905,21 @@ describe("开拍设置：弹窗开关", () => {
     } finally {
       release();
     }
+  });
+});
+
+describe("开拍设置：成片语言", () => {
+  const englishButtons = (root: ParentNode) =>
+    [...root.querySelectorAll("button")].filter((b) => (b.textContent ?? "").trim() === "English");
+
+  test("成片语言默认中文，不按原文语言猜", async () => {
+    const m = await mountBody(pre({ language: "en" }));
+    // 英文原著也默认出中文剧：想要英文自己切
+    expect(englishButtons(m.container)).toHaveLength(0);
+    expect(byText(m.container, "中文")).toBeTruthy();
+    // 也不显示「原文 English」这类看不懂的标注
+    expect(m.container.textContent).not.toContain("原文");
+    await dom.flush();
+    await m.unmount();
   });
 });

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Loader2 } from "lucide-react";
 
@@ -14,6 +15,7 @@ import { AgentModelPicker } from "@/components/drama/agent-model-picker";
 import {
   ChipPopover,
   GenreList,
+  LanguageList,
   OptionRow,
   SecondsList,
   StyleGrid,
@@ -84,6 +86,8 @@ function initialForm(pre: SourcePreflight): StartForm {
     rangeEnd: 0,
     ratio: prefs?.ratio ?? DEFAULT_START_RATIO,
     genre: prefs?.genre ?? "",
+    // 成片语言默认中文：英文原著想直接出英文剧时自己切，不按原文语言猜
+    language: "zh",
     styleKey: prefs?.styleKey ?? "",
     styleCustom: prefs?.styleCustom ?? "",
     seconds: prefs?.seconds ?? DEFAULT_EPISODE_SECONDS,
@@ -94,6 +98,9 @@ function initialForm(pre: SourcePreflight): StartForm {
     prompts: prefs?.prompts ?? builtinPrompts(),
   };
 }
+
+/** 目录还没就绪时的空目录：用常量保持引用稳定，免得每帧都重算提示词选择 */
+const NO_PRESETS: PromptLibrary["presets"] = {};
 
 /** 资产图片的三行：键对应请求里的 image_models / image_params，前缀是模型胶囊上的字样 */
 const IMAGE_MODEL_SLOTS = [
@@ -284,26 +291,30 @@ export function StartBody({
   onSubmit: (input: CreateDramaInput) => Promise<void>;
 }) {
   const { genres, styles } = useDramaStyles();
+  const { t } = useTranslation("home");
   const [form, setForm] = useState<StartForm>(() => initialForm(pre));
   const [secondsDraft, setSecondsDraft] = useState(() => form.seconds);
   const [editor, setEditor] = useState<{ step: PromptStep; item: MyPrompt | null } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [openedPresets, setOpenedPresets] = useState<PromptLibrary["presets"] | null>(null);
-  if (!openedPresets && library.ready && library.presetStatus === "ready") {
-    setOpenedPresets(library.presets);
-  }
+  /** 目录换了语言还没到：这一段的选择一律按内置走，不拿旧语言的正文去估价或建剧 */
+  const switching = library.presetStatus !== "ready" || library.language !== form.language;
   const patch = useCallback((change: Partial<StartForm>) => {
     setForm((prev) => ({ ...prev, ...change }));
   }, []);
 
-  /** 提示词选择：库加载完后，被删的我的提示词 / 停用的技能回落为内置（读取时推导，不回写） */
+  /**
+   * 提示词选择：按**当前显示的那份目录**校正——被删的「我的提示词」、停用的技能、切语言前选的预设
+   * 都回落到本语言的默认项（读取时推导，不回写表单）。
+   *
+   * 必须与下拉列表用同一个来源（library.presets）：列表里看得到、选得上的条目，提交时不能被判成
+   * 「另一种语言」再悄悄换掉——那正是「选英文 Standard 仍报语言不符」的成因。
+   * 换语言后新目录还没到（switching）时一律按内置走，不拿旧语言的正文去估价或建剧。
+   */
+  const presetGroup = switching ? NO_PRESETS : library.presets;
   const prompts = useMemo(
-    () =>
-      openedPresets
-        ? reconcilePrompts(form.prompts, library.mine, library.skills, openedPresets)
-        : form.prompts,
-    [form.prompts, library.mine, library.skills, openedPresets],
+    () => reconcilePrompts(form.prompts, library.mine, library.skills, presetGroup),
+    [form.prompts, library.mine, library.skills, presetGroup],
   );
 
   const word = unitWord(pre.unitKind);
@@ -352,6 +363,7 @@ export function StartBody({
           rangeEnd: script ? 0 : form.rangeEnd,
           episodeSeconds: form.seconds,
           textModel: form.textModel,
+          language: form.language,
           ...(!script && prompts.plan.source !== "builtin" ? { planPrompt: prompts.plan } : {}),
         }
       : null,
@@ -361,6 +373,7 @@ export function StartBody({
         rangeEnd: 0,
         episodeSeconds: DEFAULT_EPISODE_SECONDS,
         textModel: "",
+        language: "zh",
       },
       estimate: pre.estimate,
     },
@@ -544,6 +557,29 @@ export function StartBody({
                   onPick={() => patch({ ratio: ratio.key as StartRatio })}
                 />
               ))}
+            </div>
+          </Field>
+
+          <Field label={t("dramaWorkspace.productionLanguage")}>
+            <div className="flex flex-wrap items-center gap-2">
+              <ChipPopover
+                variant="field"
+                label={form.language === "en" ? "English" : "中文"}
+                set
+                width="w-[210px]"
+              >
+                {(close) => (
+                  <LanguageList
+                    value={form.language}
+                    onPick={(key) => {
+                      patch({ language: key });
+                      // 提示词目录、内置正文和我的提示词都按语言分开，切语言要一起换
+                      library.setLanguage(key);
+                      close();
+                    }}
+                  />
+                )}
+              </ChipPopover>
             </div>
           </Field>
 
