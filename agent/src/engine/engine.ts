@@ -2456,37 +2456,31 @@ export class AgentEngine {
       summary: string;
     },
   ): void {
-    const store = this.#o.store;
     a.paused = true;
-    if (store.listApprovals(a.run.id).some((p) => p.toolCallId === x.toolCallId)) return;
-    const next = x.kind === "ask" ? "waiting_input" : "waiting_approval";
-    // 先把运行置为等待状态（CAS）：运行已经被取消或结束时，不再产生审批。崩溃后重放时已经在等待状态，也算成功
+    const createdAt = this.#now();
+    let created;
     try {
-      store.updateRunIf(a.run.id, ["running", "waiting_approval", "waiting_input"], {
-        status: next,
-      });
+      created = this.#o.store.createPendingApproval(
+        {
+          runId: a.run.id,
+          sessionId: a.run.sessionId,
+          canvasId: a.run.canvasId,
+          userId: a.run.userId,
+          kind: x.kind,
+          toolCallId: x.toolCallId,
+          payload: x.payload,
+          quoteCredits: x.quoteCredits,
+          expiresAt: createdAt + (this.#o.approvalTtlMs ?? APPROVAL_TTL_MS),
+        },
+        createdAt,
+      );
     } catch (e) {
       if (e instanceof StateConflictError) throw Err.state();
       throw e;
     }
-    const createdAt = this.#now();
-    const approval = store.createApproval(
-      {
-        runId: a.run.id,
-        sessionId: a.run.sessionId,
-        canvasId: a.run.canvasId,
-        userId: a.run.userId,
-        kind: x.kind,
-        toolCallId: x.toolCallId,
-        payload: x.payload,
-        quoteCredits: x.quoteCredits,
-        status: "pending",
-        expiresAt: createdAt + (this.#o.approvalTtlMs ?? APPROVAL_TTL_MS),
-      },
-      createdAt,
-    );
-    this.#emit(this.#ev(a), "approval.created", this.#approvalView(approval));
-    this.#emit(this.#ev(a), "run.status", statusEvent(next));
+    if (!created) return;
+    this.#emit(this.#ev(a), "approval.created", this.#approvalView(created.approval));
+    this.#emit(this.#ev(a), "run.status", statusEvent(created.status));
   }
 }
 

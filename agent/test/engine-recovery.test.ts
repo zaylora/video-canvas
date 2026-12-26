@@ -244,6 +244,47 @@ test("没有 Pi 任务可续的运行（刚创建就被杀）：直接标为中�
     await engine.close();
   }));
 
+test("写入审批时其他连接仍看到运行中，发出审批事件时已能一起读到等待状态与审批", () =>
+  withFiles(
+    {
+      turns: [{ tools: [{ id: "call_g", name: "generate_media" }] }],
+      propose: { generate: { payload: { items: [] }, summary: "申请生成", content: "等待决定" } },
+    },
+    async (f) => {
+      const reader = openStore(f.db, { workerId: 2 });
+      try {
+        // 在两次写入之间读取，确定性覆盖另一进程依据状态判断能否安全重启的窗口。
+        const seen: [string, string, number][] = [];
+        const observe = (step: string, runId: string) => {
+          seen.push([step, reader.getRun("1", runId).status, reader.listApprovals(runId).length]);
+        };
+        const insert = f.store.createApproval.bind(f.store);
+        f.store.createApproval = (...args) => {
+          observe("insert", args[0].runId);
+          return insert(...args);
+        };
+        const engine = await f.openEngine({
+          onEvent: (ev) => {
+            if (ev.type === "approval.created") observe(ev.type, ev.runId);
+          },
+        });
+        await engine.startRun({
+          userId: "1",
+          sessionId: f.sessionId,
+          message: "生成",
+          modelKey: "claude",
+        });
+        await engine.idle();
+        assert.deepEqual(seen, [
+          ["insert", "running", 0],
+          ["approval.created", "waiting_approval", 1],
+        ]);
+      } finally {
+        reader.close();
+      }
+    },
+  ));
+
 test("等审批的运行不受重启影响：重启后用户仍可决定，审批执行、结果交给模型、运行做完", () =>
   withFiles(
     {
