@@ -126,12 +126,14 @@ const USAGE = cliText(
   canvas resume <code> --run <操作编号>                对账先前提交的协作操作
   canvas op status <code> <操作编号> [--epoch N]        查询本人操作收据
   canvas node list|get <code> [节点]                  查找节点与观察版本
-  canvas node move <code> <节点> --at x,y --epoch N --revision N
-  canvas node arrange <code> <节点...> --mode row|column|grid --epoch N --revision N
+  canvas node move <code> <节点> --at x,y [--group ID|none] [--epoch N --revision N]
+  canvas node arrange <code> <节点...> --mode row|column|grid [--epoch N --revision N]
   canvas node duplicate <code> <节点> --epoch N --revision N [--at x,y]
   canvas node refs <code> <节点> [--input 文件 --epoch N --revision N]
   canvas edge add|rm <code> <连线> [来源节点 目标节点] --epoch N --revision N
-  canvas group add|set|rm <code> <分组> --epoch N --revision N
+  canvas group add <code> [--label 名称] [--at x,y]  个人画布自动分配组编号
+  canvas group set <code> <分组> [--label 名称] [--at x,y]  个人画布需终端确认
+  canvas group add|set|rm <code> <分组> --epoch N --revision N  协作画布
   canvas comment list|add <code> --node <节点>          查看或发表节点评论
   canvas mention list <code>                          查看提及提醒
   canvas history list|show|copy <code> [版本]           查看活动、预览或另存版本
@@ -620,7 +622,7 @@ main(process.argv.slice(2)).catch((err: unknown) => {
         `${JSON.stringify({ ok: false, error: { code: err.code, message: err.message, ...(err instanceof CollaborationError && { reason: err.reason, details: err.details }) }, data: err.data })}\n`,
       );
     } else {
-      process.stderr.write(`错误：${err.message}\n`);
+      process.stderr.write(`${cliText("错误：", "Error: ")}${err.message}\n`);
     }
     // exitCode 优先：task wait 超时用 3，与「任务失败」的 1 区分开
     process.exitCode = err.exitCode ?? (err.status === 2 ? 2 : 1);
@@ -630,7 +632,9 @@ main(process.argv.slice(2)).catch((err: unknown) => {
   if (wantsJson) {
     process.stdout.write(`${JSON.stringify({ ok: false, error: { code: -1, message } })}\n`);
   } else {
-    process.stderr.write(`错误：${err instanceof Error ? err.stack : message}\n`);
+    process.stderr.write(
+      `${cliText("错误：", "Error: ")}${err instanceof Error ? err.stack : message}\n`,
+    );
   }
   process.exitCode = 1;
 });

@@ -154,7 +154,9 @@ vc canvas resume <code> --run <操作编号> --json
 - 持续监听输出当前节点运行的 `generation-progress`，包括节点 ID、运行版本和百分比。任务终态以 `change` 或 `snapshot` 中的确认状态为准。
 - `canvas presence` 采样其他在线成员，按账号合并网页与终端。加 `--follow` 才会输出指定队友共享的选中节点和视角。跟随不可用时，终端输出空视角。CLI 心跳和跟随输出均不修改画布。
 - `canvas node list/get/move` 用于定位与移动节点。`canvas edge add/rm` 和 `canvas group add/set/rm` 用于连线及分组。写入使用读取结果的 `--epoch` 和 `--revision`。
-- `canvas node refs <画布> <节点>` 分别显示入边和手选参考。用 `--input <JSON文件> --epoch E --revision N` 替换手选参考。格式为 `{"images":[{"assetId":"123"}]}`，也支持 `videos`、`audios`。`canvas node duplicate` 复制文本和媒体节点的输入配置与入边。`canvas node arrange <画布> <节点...> --mode row|column|grid` 整理所选节点。复制和布局都要求观察版本及代数。
+- 个人画布用 `node move` 移动或更换所属分组，`--group none` 移出分组。用 `node arrange` 排列 2 到 30 个普通节点。用 `canvas group add <画布编号> --label 名称` 创建分组，服务端自动分配编号。用 `canvas group set <画布编号> <分组编号>` 配合 `--label` 或 `--at` 改名或移动。组框随成员自动调整，解组请在网页中操作。操作前须在终端确认。协作写入仍须指定 `--epoch` 和 `--revision`。
+
+- 协作画布的 `canvas node refs <画布> <节点>` 分别显示入边和手选参考。用 `--input <JSON文件> --epoch E --revision N` 替换手选参考。格式为 `{"images":[{"assetId":"123"}]}`，也支持 `videos`、`audios`。`canvas node duplicate` 复制文本和媒体节点的输入配置与入边。`canvas node arrange <画布> <节点...> --mode row|column|grid` 整理所选节点。复制和布局都要求观察版本及代数。
 - `canvas character|director|storyboard get/set` 可读写单个结构化节点。`set` 需要 JSON 文件和 `get` 返回的确认版本。`canvas output list/select` 可查看并选择节点候选。
 - `canvas storyboard shot list/add/set/move/rm` 按镜头 ID 操作。写入须带 `list` 返回的 `--epoch E --revision N`，编辑用 `--input <JSON文件>`，排序用 `--index <镜号>`，删除需要终端确认。不同镜头或同镜头的不同字段可以并行提交。同字段被修改、目标已删除或重排基准已改变时，CLI 返回冲突，需要重读。
 - `canvas storyboard split --script-file <文件> --mode append|replace --max-credits N` 提交拆分镜，覆盖需要终端确认。用 `canvas storyboard status/wait <画布> <任务>` 对账。请求结果不确定时沿用原参数和幂等键。
