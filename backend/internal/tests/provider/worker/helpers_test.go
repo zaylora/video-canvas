@@ -65,14 +65,15 @@ type wkStore struct {
 	clock *wkClock
 	tasks map[uint64]*model.GenerationTask
 
-	calls        []string // 调用流水，如 "MarkSubmitted:1"
-	fails        []wkFailCall
-	upstreams    []string // 每次 Fail / FailWithUpstream 收到的上游错误原文（与 fails 一一对应）
-	completed    map[uint64][]model.TaskOutput
-	usage        map[uint64]*modelcfg.Usage
-	traces       map[uint64][][]provider.TraceStep // 每次 SaveTrace 的入参
-	saveStateErr error
-	saveTraceErr error
+	calls             []string // 调用流水，如 "MarkSubmitted:1"
+	fails             []wkFailCall
+	upstreams         []string // 每次 Fail / FailWithUpstream 收到的上游错误原文（与 fails 一一对应）
+	completed         map[uint64][]model.TaskOutput
+	usage             map[uint64]*modelcfg.Usage
+	traces            map[uint64][][]provider.TraceStep // 每次 SaveTrace 的入参
+	markSubmittingErr error
+	saveStateErr      error
+	saveTraceErr      error
 	// beforeMarkSubmitted 在 MarkSubmitted / MarkImmediate 内部触发（测试用来模拟“提交期间被取消”）
 	beforeMarkSubmitted func(id uint64)
 	// beforeMarkSubmitting 在 MarkSubmitting 内部触发（测试用来模拟“领取后、开始调用上游前被取消”）
@@ -208,6 +209,9 @@ func (s *wkStore) SaveProviderState(ctx context.Context, t *model.GenerationTask
 }
 
 func (s *wkStore) MarkSubmitting(ctx context.Context, t *model.GenerationTask) (bool, error) {
+	if s.markSubmittingErr != nil {
+		return false, s.markSubmittingErr
+	}
 	if s.beforeMarkSubmitting != nil {
 		s.beforeMarkSubmitting(t.ID)
 	}
@@ -221,6 +225,21 @@ func (s *wkStore) MarkSubmitting(ctx context.Context, t *model.GenerationTask) (
 	now := s.clock.Now()
 	cur.SubmittedAt = &now
 	s.rec("MarkSubmitting:%d", t.ID)
+	return true, nil
+}
+
+func (s *wkStore) RequeueUnaccepted(_ context.Context, t *model.GenerationTask, deadline, next time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.cas(t.ID, model.TaskPending)
+	if cur == nil {
+		return false, nil
+	}
+	cur.SubmittedAt = nil
+	cur.SlotAcquiredAt = nil
+	cur.LeaseUntil = nil
+	cur.DeadlineAt = deadline
+	cur.NextPollAt = next
 	return true, nil
 }
 

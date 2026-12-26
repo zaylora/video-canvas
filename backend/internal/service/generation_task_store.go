@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -110,6 +111,22 @@ func (s *GenerationTaskService) MarkSubmitting(ctx context.Context, t *model.Gen
 	if err != nil || !applied {
 		return false, err
 	}
+	s.publish(ctx, updated)
+	return true, nil
+}
+
+// RequeueUnaccepted 把上游明确未受理的任务退回等待队列，沿用创建时的排队期限。
+func (s *GenerationTaskService) RequeueUnaccepted(ctx context.Context, t *model.GenerationTask, deadline, next time.Time) (bool, error) {
+	// 1. 同一次条件更新清除提交标记、释放名额和租约，避免取消时仍按已受理扣费。
+	// 已经取消、超时或受理的任务不能恢复为待提交。保留冻结积分、准备结果和普通重试次数。
+	updated, applied, err := s.transit(ctx, t.ID, []string{model.TaskPending}, map[string]any{
+		"submitted_at": nil, "slot_acquired_at": nil, "lease_until": nil,
+		"deadline_at": deadline, "next_poll_at": next,
+	}, true)
+	if err != nil || !applied {
+		return false, err
+	}
+	// 2. 成功后通知前端，等待期间显示排队中。
 	s.publish(ctx, updated)
 	return true, nil
 }
@@ -362,32 +379,43 @@ func (s *GenerationTaskService) CancelForced(ctx context.Context, userID, id uin
 }
 
 func (s *GenerationTaskService) cancel(ctx context.Context, userID, id uint64, force bool) (*model.GenerationTaskView, error) {
-	t, err := s.repo.GetByID(ctx, userID, id)
-	if errors.Is(err, repository.ErrNotFound) || (err == nil && t.IsTest) {
-		return nil, errcode.ErrTaskNotFound
+	var updated *model.GenerationTask
+	var extra map[string]any
+	err := s.repo.WithTx(ctx, func(tx repository.GenerationTaskTx) error {
+		// pending 也可能已发往平台。锁住同一行后再判费，直到退费或扣款一起提交。
+		t, err := tx.LockTask(ctx, userID, id)
+		if errors.Is(err, repository.ErrNotFound) || (err == nil && t.IsTest) {
+			return errcode.ErrTaskNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(model.ActiveTaskStatuses, t.Status) {
+			return errcode.ErrTaskNotCancelable
+		}
+		if !force && t.Status == model.TaskFinalizing {
+			return errcode.ErrTaskNotCancelable.WithText("errors.task.cancelFinalizing", taskMsgCancelFinalizing, nil)
+		}
+		extra = cancelFields(t, force)
+		updated, err = s.finishTx(ctx, tx, id, []string{t.Status}, model.TaskCanceled, extra, nil)
+		return err
+	})
+	if errors.Is(err, repository.ErrStateConflict) {
+		return nil, errcode.ErrTaskNotCancelable
 	}
 	if err != nil {
 		return nil, err
 	}
-	if model.IsTerminalStatus(t.Status) {
-		return nil, errcode.ErrTaskNotCancelable
-	}
-	// 用户取消：转存中不放行；还没提交给平台的退回积分，已进入生成的扣除冻结积分。
-	// 状态迁移的前置条件按读到的情况收紧：读到之后任务状态又变了（如进入转存），这次取消不会生效
-	from := model.ActiveTaskStatuses
+	logGenFinished(ctx, updated, model.TaskCanceled, extra)
+	s.cancelProvider(ctx, updated)
+	s.publish(ctx, updated)
+	s.writeCanvasNode(ctx, updated, nil)
+	return localizedTaskView(ctx, updated), nil
+}
+
+func cancelFields(t *model.GenerationTask, force bool) map[string]any {
 	reason := "user_cancel"
-	charged := false
-	if !force {
-		if t.Status == model.TaskFinalizing {
-			return nil, errcode.ErrTaskNotCancelable.WithText("errors.task.cancelFinalizing", taskMsgCancelFinalizing, nil)
-		}
-		charged = t.Status != model.TaskPending || t.SubmittedAt != nil
-		from = []string{model.TaskPending}
-		if charged {
-			from = []string{model.TaskPending, model.TaskQueued, model.TaskRunning}
-		}
-	} else {
-		// 后台封禁并取消：不是用户自己点的，事件里写明，运营排查时不会误以为是用户取消
+	if force {
 		reason = "admin_cancel"
 	}
 	detail := map[string]any{"reason": reason}
@@ -396,22 +424,12 @@ func (s *GenerationTaskService) cancel(ctx context.Context, userID, id uint64, f
 		"error_message":           taskMsgCanceled,
 		repository.EventDetailKey: detail,
 	}
-	if charged {
+	if !force && (t.Status != model.TaskPending || t.SubmittedAt != nil) {
 		extra["error_message"] = taskMsgCanceledCharged
 		extra["charged_credits"] = t.Credits
 		detail["charged"] = true
 	}
-	updated, applied, err := s.finish(ctx, id, from, model.TaskCanceled, extra)
-	if err != nil {
-		return nil, err
-	}
-	if !applied {
-		return nil, errcode.ErrTaskNotCancelable
-	}
-	s.cancelProvider(ctx, updated)
-	s.publish(ctx, updated)
-	s.writeCanvasNode(ctx, updated, nil)
-	return localizedTaskView(ctx, updated), nil
+	return extra
 }
 
 // CancelActiveByUser 取消用户全部进行中的正式任务并退还冻结（后台封禁并取消任务用）。
@@ -476,34 +494,11 @@ func (s *GenerationTaskService) finish(ctx context.Context, id uint64, from []st
 
 // finishWithCanvasMedia 结算任务并在同一个事务内确认已获授权的产物副本。
 func (s *GenerationTaskService) finishWithCanvasMedia(ctx context.Context, id uint64, from []string, target string, extra map[string]any, staged []model.CanvasGenerationMedia) (*model.GenerationTask, bool, error) {
-	fields := map[string]any{"status": target, "finished_at": s.now(), "lease_until": nil}
-	for k, v := range extra {
-		fields[k] = v
-	}
 	var updated *model.GenerationTask
 	err := s.repo.WithTx(ctx, func(tx repository.GenerationTaskTx) error {
-		t, err := tx.UpdateIf(ctx, id, from, fields, true)
-		if err != nil {
-			return err
-		}
-		updated = t
-		if t.IsTest {
-			return nil
-		}
-		if err := settleLedger(ctx, tx, t, target); err != nil {
-			return err
-		}
-		if t.CollaborationEpoch > 0 {
-			t.CollaborationMedia = staged
-			if err := settleCanvasCollaboration(ctx, tx, t); err != nil {
-				return err
-			}
-		}
-		// Agent 发起的任务：结束的通知和结算同一个事务提交，不会出现“任务结束了但没人通知 Agent”
-		if t.AgentRunID != 0 {
-			return tx.EnqueueAgentNotify(ctx, t)
-		}
-		return nil
+		var err error
+		updated, err = s.finishTx(ctx, tx, id, from, target, extra, staged)
+		return err
 	})
 	if errors.Is(err, repository.ErrStateConflict) {
 		return nil, false, nil
@@ -513,6 +508,36 @@ func (s *GenerationTaskService) finishWithCanvasMedia(ctx context.Context, id ui
 	}
 	logGenFinished(ctx, updated, target, extra)
 	return updated, true, nil
+}
+
+// finishTx 将状态迁移、积分结算、协作回填和通知写入调用方的同一事务。
+func (s *GenerationTaskService) finishTx(ctx context.Context, tx repository.GenerationTaskTx, id uint64, from []string, target string, extra map[string]any, staged []model.CanvasGenerationMedia) (*model.GenerationTask, error) {
+	fields := map[string]any{"status": target, "finished_at": s.now(), "lease_until": nil}
+	for k, v := range extra {
+		fields[k] = v
+	}
+	t, err := tx.UpdateIf(ctx, id, from, fields, true)
+	if err != nil {
+		return nil, err
+	}
+
+	if t.IsTest {
+		return t, nil
+	}
+	if err := settleLedger(ctx, tx, t, target); err != nil {
+		return nil, err
+	}
+	if t.CollaborationEpoch > 0 {
+		t.CollaborationMedia = staged
+		if err := settleCanvasCollaboration(ctx, tx, t); err != nil {
+			return nil, err
+		}
+	}
+	// Agent 发起的任务：结束的通知和结算同一个事务提交，不会出现“任务结束了但没人通知 Agent”
+	if t.AgentRunID != 0 {
+		return t, tx.EnqueueAgentNotify(ctx, t)
+	}
+	return t, nil
 }
 
 type canvasCollaborationSettlement interface {

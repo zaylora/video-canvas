@@ -24,6 +24,9 @@ var ErrStateConflict = errors.New("task state conflict")
 // GenerationTaskTx 是任务与积分的 SQL 原语。同一个实现既可以在事务外单独使用，
 // 也会在 WithTx 里绑定到事务上传给回调；service 用它们组合出“状态迁移 + 积分”的事务。
 type GenerationTaskTx interface {
+	// LockTask 在本事务结束前锁定归属于用户的任务，用于按当前提交状态取消。
+	LockTask(ctx context.Context, userID, id uint64) (*model.GenerationTask, error)
+
 	// FindByIdempotencyKey 按 (user_id, idempotency_key) 查任务，不存在返回 ErrNotFound。
 	FindByIdempotencyKey(ctx context.Context, userID uint64, key string) (*model.GenerationTask, error)
 	// CountActive 统计用户非终态的正式任务数（不含 is_test）。
@@ -116,6 +119,17 @@ func activeStatuses() []string { return model.ActiveTaskStatuses }
 func (r *GenerationTaskRepository) GetByID(ctx context.Context, userID, id uint64) (*model.GenerationTask, error) {
 	var t model.GenerationTask
 	if err := r.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).First(&t).Error; err != nil {
+		return nil, translate(err)
+	}
+	return &t, nil
+}
+
+// LockTask 按任务归属加行锁，避免取消与提交、退回排队交错结算。
+func (r *GenerationTaskRepository) LockTask(ctx context.Context, userID, id uint64) (*model.GenerationTask, error) {
+	var t model.GenerationTask
+	err := r.db.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ? AND user_id = ?", id, userID).First(&t).Error
+	if err != nil {
 		return nil, translate(err)
 	}
 	return &t, nil

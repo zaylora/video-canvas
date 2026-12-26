@@ -300,7 +300,13 @@ func (f *fakeTaskRepo) UpdateIf(ctx context.Context, id uint64, from []string, f
 			t.Status = v.(string)
 		case "provider_task_id":
 			t.ProviderTaskID = v.(string)
+		case "slot_acquired_at":
+			t.SlotAcquiredAt = nil
 		case "submitted_at":
+			if v == nil {
+				t.SubmittedAt = nil
+				continue
+			}
 			ts := v.(time.Time)
 			t.SubmittedAt = &ts
 		case "finished_at":
@@ -916,6 +922,9 @@ func TestGenerationTaskService_Create_SnapshotFreezesChannelAndPlugin(t *testing
 	var got provider.Snapshot
 	if err := json.Unmarshal(task.ConfigSnapshot, &got); err != nil {
 		t.Fatalf("快照解码失败：%v", err)
+	}
+	if !got.QueueDeadline.Equal(task.DeadlineAt) {
+		t.Fatal("未冻结原始排队截止时间")
 	}
 	if got.ModelRevisionID != 42 || got.Model.UpstreamModel != "up-1" || got.Model.Pricing.Unit != 10 {
 		t.Fatalf("模型部分没冻结：%+v", got.Model)
@@ -1967,6 +1976,38 @@ func TestGenerationTaskService_Transitions(t *testing.T) {
 		}
 	})
 
+	t.Run("供应商拒绝受理：原子释放名额、恢复排队期限、保留冻结积分", func(t *testing.T) {
+		env, task := newEnv(model.TaskPending, func(tk *model.GenerationTask) {
+			tk.SubmittedAt = &env0Now
+			tk.SlotAcquiredAt = &env0Now
+			tk.LeaseUntil = &next
+			tk.DeadlineAt = env0Now.Add(time.Hour)
+			tk.PollAttempts = 1
+		})
+		deadline := env0Now.Add(time.Minute)
+		applied, err := env.svc.RequeueUnaccepted(ctx, task, deadline, next)
+		if err != nil || !applied {
+			t.Fatalf("apply %t: %v", applied, err)
+		}
+		got := env.repo.tasks[task.ID]
+		if got.Status != model.TaskPending || got.SubmittedAt != nil || got.SlotAcquiredAt != nil || got.LeaseUntil != nil || !got.NextPollAt.Equal(next) || !got.DeadlineAt.Equal(deadline) || got.PollAttempts != 1 {
+			t.Fatal("排队状态、上游重试次数或超时有误")
+		}
+		if len(env.bc.msgs) != 1 || len(env.repo.ledger) != 1 || got.Version != 2 {
+			t.Fatal("排队只能推送一次，不结算或退款")
+		}
+		if _, err = env.svc.Cancel(ctx, user, task.ID); err != nil {
+			t.Fatal(err)
+		}
+		if env.repo.ledgerOf(task.ID, model.LedgerRefund) == nil || env.repo.ledgerOf(task.ID, model.LedgerSettle) != nil || env.repo.credits[user].Frozen != 0 {
+			t.Fatal("退回排队后取消应解冻且不结算")
+		}
+		notifications := len(env.bc.msgs)
+		if applied, err = env.svc.RequeueUnaccepted(ctx, task, deadline, next); err != nil || applied || len(env.bc.msgs) != notifications || env.repo.tasks[task.ID].Status != model.TaskCanceled {
+			t.Fatalf("已取消任务不能重新排队：%v", err)
+		}
+	})
+
 	t.Run("Retry：只改调度字段，不 bump、不推送", func(t *testing.T) {
 		env, task := newEnv(model.TaskPending, nil)
 		applied, err := env.svc.Retry(ctx, task, 3, next)
@@ -2428,4 +2469,8 @@ func TestGenerationTaskService_CancelActiveByUser(t *testing.T) {
 			t.Fatal("应返回错误")
 		}
 	})
+}
+
+func (f *fakeTaskRepo) LockTask(ctx context.Context, userID, id uint64) (*model.GenerationTask, error) {
+	return f.GetByID(ctx, userID, id)
 }

@@ -162,7 +162,7 @@ func (w *Worker) Handle(ctx context.Context, t model.GenerationTask) {
 			w.failTransfer(ctx, &t)
 			return
 		}
-	} else if now.After(t.DeadlineAt) {
+	} else if now.After(t.DeadlineAt) || (t.Status == model.TaskPending && now.Equal(t.DeadlineAt)) {
 		w.expire(ctx, &t, snap)
 		return
 	}

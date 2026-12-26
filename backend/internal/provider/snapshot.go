@@ -3,6 +3,7 @@ package provider
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"video-canvas/internal/model"
 	"video-canvas/internal/provider/modelcfg"
@@ -13,6 +14,8 @@ import (
 // 冻结：模型 revision、渠道配置（不含 Key）、模型选的插件版本哈希与 meta、协议设置项。Key 只在执行时按渠道名解密，所以换 Key 立即对进行中的任务生效；
 // 插件代码不在快照里，按 Plugin.SHA256 / Channel.PluginVersionID 从版本表取。
 type Snapshot struct {
+	// QueueDeadline 保留创建时的排队截止时间，拿到名额时任务行的 deadline_at 会改成生成超时。
+	QueueDeadline         time.Time       `json:"queue_deadline,omitzero"`
 	RequiredFiledImageIDs []uint64        `json:"required_filed_image_ids,omitempty"`
 	Model                 ModelSnapshot   `json:"model"`
 	Channel               ChannelSnapshot `json:"channel"`

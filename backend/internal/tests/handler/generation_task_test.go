@@ -885,3 +885,7 @@ func TestGenerationTaskFilingSupportedModels(t *testing.T) {
 		})
 	}
 }
+
+func (f *fakeGenTaskRepo) LockTask(ctx context.Context, userID, id uint64) (*model.GenerationTask, error) {
+	return f.GetByID(ctx, userID, id)
+}

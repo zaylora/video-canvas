@@ -669,7 +669,7 @@
   },
   {
     "name": "task_get",
-    "description": "查询一个生成任务的状态、进度、失败原因和产物。taskId 是节点数据里记录的任务 id，或批准生成后结果里的 task_id。",
+    "description": "查询一个生成任务的状态、进度、失败原因和产物。上游明确拒绝受理并提示队列已满时，任务可能回到 pending 等待空位。请沿用原任务 ID 查询，不要重复提交。taskId 是节点数据里记录的任务 id，或批准生成后结果里的 task_id。",
     "parameters": {
       "type": "object",
       "required": [

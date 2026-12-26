@@ -31,7 +31,9 @@ const (
 	ClassTerminal        ErrorClass = "terminal"         // 参数 / 平台拒绝 / 插件出错：直接失败并退积分
 	ClassModeration      ErrorClass = "moderation"       // 内容审核未通过：失败，文案“内容未通过审核”
 	ClassProviderBalance ErrorClass = "provider_balance" // 上游账户余额不足：失败，对用户显示“服务繁忙”，告警运维
-	ClassSubmitUnknown   ErrorClass = "submit_unknown"   // 提交读超时，结果未知：失败并退积分，记录告警供人工核对
+	// ClassQueueFull 仅宿主确认提交被明确拒绝时产生，插件不能自行指定。
+	ClassQueueFull     ErrorClass = "queue_full"
+	ClassSubmitUnknown ErrorClass = "submit_unknown" // 提交读超时，结果未知：失败并退积分，记录告警供人工核对
 )
 
 // 宿主自己产生的错误码（Error.Code），worker 对其中几个有专门的处理。

@@ -25,12 +25,14 @@ func (w *Worker) submit(ctx context.Context, t *model.GenerationTask, snap *prov
 	}
 
 	// 2. 开始调用上游：记下提交时间并推送，界面从“排队中”变成“生成中”（排队 = 还没轮到名额，这里已经轮到了）。
-	//    提交重试时已经有了就不再写；任务已被取消 / 超时就别去请求上游；写失败只影响界面显示，不拦提交
+	//    提交重试时已经有了就不再写；任务取消、超时或无法确认仍在等待时，不调用可能产生费用的上游。
 	if t.SubmittedAt == nil {
 		applied, err := w.store.MarkSubmitting(ctx, t)
 		if err != nil {
-			log.Warn("记录开始提交失败，界面可能仍显示排队中", zap.Error(err))
-		} else if !applied {
+			log.Warn("暂时无法确认任务仍在等待，稍后重试", zap.Error(err))
+			return
+		}
+		if !applied {
 			log.Info("任务在开始提交前已被取消或超时，不调用上游")
 			return
 		}
@@ -175,7 +177,13 @@ func (w *Worker) onSubmitError(ctx context.Context, t *model.GenerationTask, sna
 		return
 	}
 	w.resetCrash(t.ID)
-	if provider.ClassOf(err) != provider.ClassRetryable {
+	class := provider.ClassOf(err)
+	if class == provider.ClassQueueFull && !snap.QueueDeadline.IsZero() {
+		w.waitForQueue(ctx, t, snap)
+		return
+	}
+	// 旧任务没有保存排队期限，仍按有限次数重试，避免反复申请名额导致期限顺延。
+	if class != provider.ClassRetryable && class != provider.ClassQueueFull {
 		w.fail(ctx, t, snap, failureOf(err))
 		return
 	}
@@ -188,6 +196,27 @@ func (w *Worker) onSubmitError(ctx context.Context, t *model.GenerationTask, sna
 	delay := w.jitter(submitBackoff(attempts), defaultJitter)
 	w.taskLog(t).Warn("提交失败，稍后重试", zap.Int("attempts", attempts), zap.Duration("delay", delay), zap.Error(err))
 	w.retry(ctx, t, attempts, w.opts.Now().Add(delay))
+}
+
+// waitForQueue 供应商明确未受理，不消耗普通提交重试次数。用任务年龄计算有上限的退避，
+// 重启或换 worker 后仍按同一节奏等待，无需在内存中保存每个任务的次数。
+func (w *Worker) waitForQueue(ctx context.Context, t *model.GenerationTask, snap *provider.Snapshot) {
+	now := w.opts.Now()
+	if !now.Before(snap.QueueDeadline) {
+		w.expire(ctx, t, snap)
+		return
+	}
+	delay := 2 * time.Second
+	for delay < time.Minute && delay <= now.Sub(t.CreatedAt) {
+		delay *= 2
+	}
+	next := now.Add(min(time.Minute, w.jitter(delay, defaultJitter)))
+	if next.After(snap.QueueDeadline) {
+		next = snap.QueueDeadline
+	}
+	if _, err := w.store.RequeueUnaccepted(ctx, t, snap.QueueDeadline, next); err != nil {
+		w.taskLog(t).Error("恢复排队状态失败", zap.Error(err))
+	}
 }
 
 // submitTimeout 是单次提交请求的时限：优先用模型配置的任务超时。

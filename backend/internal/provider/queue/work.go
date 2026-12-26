@@ -98,7 +98,7 @@ func (rt *Runtime) work(ctx context.Context, taskID uint64) error {
 //  3. 任务已被取消 / 超时：job 结束；
 //  4. 其它（用户名额满 / 渠道名额满 / 前面还有更早的等待者）：睡一会再来，不消耗重试次数。
 func (rt *Runtime) waitForSlot(ctx context.Context, t *model.GenerationTask) (*model.GenerationTask, error) {
-	if rt.now().After(t.DeadlineAt) {
+	if !rt.now().Before(t.DeadlineAt) {
 		rt.handler.Expire(ctx, *t)
 		return nil, nil
 	}
@@ -139,6 +139,10 @@ func (rt *Runtime) drive(ctx context.Context, t *model.GenerationTask) error {
 			return nil
 		}
 		wait := max(next.NextPollAt.Sub(rt.now()), minStep)
+		// 供应商未受理，名额已释放。交还本地并发闸门，醒来后重新检查截止时间和名额。
+		if next.Status == model.TaskPending && next.SlotAcquiredAt == nil {
+			return river.JobSnooze(wait)
+		}
 		if next.NextPollAt.Equal(t.NextPollAt) && next.Status == t.Status {
 			wait = max(wait, noProgressWait)
 		}

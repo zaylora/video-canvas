@@ -275,3 +275,15 @@ func TestAcquireSlot_Concurrent(t *testing.T) {
 		}
 	})
 }
+
+func TestAcquireSlot_QueueFullBackoffDoesNotReserveChannel(t *testing.T) {
+	db := slotDB(t)
+	repo := NewGenerationTaskRepository(db)
+	gtChannel(t, db, "ch", 1)
+	now := time.Now()
+	early := slotTask(t, repo, gtNewUserID(), "ch", model.TaskPending, false, now.Add(-time.Minute), func(tk *model.GenerationTask) { tk.NextPollAt = now.Add(time.Minute) })
+	ready := slotTask(t, repo, gtNewUserID(), "ch", model.TaskPending, false, now.Add(-time.Second), nil)
+	if got := mustAcquire(t, repo, slotReq(ready.ID, 4)); got != SlotAcquired {
+		t.Fatalf("退避任务 %d 占用了可用名额：%s", early.ID, got)
+	}
+}

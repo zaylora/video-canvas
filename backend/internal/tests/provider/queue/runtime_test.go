@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -458,5 +459,33 @@ func TestQueueRepo_Stats(t *testing.T) {
 	}
 	if ok != 1 || bad != 1 || wait < 4000 || wait > 6000 {
 		t.Fatalf("吞吐统计不符：成功 %d 失败 %d 排队 %dms（应为 1/1/约 5000）", ok, bad, wait)
+	}
+}
+
+// 上游明确没有空位后会释放名额，下一次提交必须重新取得名额。
+func TestRuntime_ReacquireAfterQueueFull(t *testing.T) {
+	db := queueDB(t)
+	addChannel(t, db, "ch", 1)
+	r := newRig(t, db, rigOpts{conc: 1, noStart: true})
+	var calls atomic.Int32
+	var missed atomic.Bool
+	r.handler.requeue = func(tk model.GenerationTask) bool {
+		if tk.Status != model.TaskPending {
+			return false
+		}
+		if tk.SlotAcquiredAt == nil {
+			missed.Store(true)
+		}
+		if calls.Add(1) != 1 {
+			return false
+		}
+		r.handler.update(tk.ID, map[string]any{"slot_acquired_at": nil, "next_poll_at": time.Now().Add(500 * time.Millisecond)})
+		return true
+	}
+	task := r.addTask(t, newUserID(), "ch", nil)
+	r.start(t)
+	r.waitStatus(t, task.ID, model.TaskSucceeded, 30*time.Second)
+	if missed.Load() || calls.Load() != 2 {
+		t.Fatalf("重试未重新申请名额或重复处理：%d", calls.Load())
 	}
 }

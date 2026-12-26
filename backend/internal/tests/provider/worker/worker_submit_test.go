@@ -737,3 +737,100 @@ func TestWorker_Submit_TimeoutFallsBackToOperationTimeout(t *testing.T) {
 		t.Fatalf("没配任务超时应沿用默认的 2 分钟，实际还剩 %v", got)
 	}
 }
+
+func queueDeadline(t *testing.T, now time.Time, limit time.Duration) func(*model.GenerationTask) {
+	t.Helper()
+	return func(tk *model.GenerationTask) {
+		var snap provider.Snapshot
+		if err := json.Unmarshal(tk.ConfigSnapshot, &snap); err != nil {
+			t.Fatal(err)
+		}
+		snap.QueueDeadline = now.Add(limit)
+		tk.CreatedAt = now
+		tk.ConfigSnapshot, _ = json.Marshal(snap)
+	}
+}
+
+func TestWorkerQueueFullWaitsForAcceptance(t *testing.T) {
+	env := newWkEnv(func(o *Options) { o.MaxSubmitRetries = 1 })
+	env.task(1, model.TaskPending, queueDeadline(t, env.clock.Now(), 30*time.Minute))
+	env.exec.submitFn = func(n int, _ provider.SubmitInput) (*provider.SubmitResult, error) {
+		if n <= 6 {
+			return nil, &provider.Error{Class: provider.ClassQueueFull}
+		}
+		return &provider.SubmitResult{ProviderTaskID: "pt-ok"}, nil
+	}
+	var previous time.Duration
+	for range 6 {
+		env.runOnce(t)
+		got := env.store.get(1)
+		wait := got.NextPollAt.Sub(env.clock.Now())
+		if got.Status != model.TaskPending || got.SubmittedAt != nil || got.PollAttempts != 0 || wait <= 0 || wait < previous {
+			t.Fatalf("排队状态错误：%s，计数 %d，退避 %v", got.Status, got.PollAttempts, wait)
+		}
+		if env.runOnce(t) != 0 {
+			t.Fatal("退避期间不能重提")
+		}
+		previous = wait
+		env.clock.Advance(wait)
+	}
+	env.runOnce(t)
+	if got := env.store.get(1); got.Status != model.TaskQueued || got.ProviderTaskID != "pt-ok" {
+		t.Fatalf("未受理：%s", got.Status)
+	}
+}
+
+func TestWorkerQueueFullStops(t *testing.T) {
+	for _, scenario := range []string{"到期", "重试前取消", "提交时取消"} {
+		t.Run(scenario, func(t *testing.T) {
+			env := newWkEnv(nil)
+			limit := time.Second
+			if scenario == "重试前取消" {
+				limit = time.Minute
+			}
+			end := env.clock.Now().Add(limit)
+			env.task(1, model.TaskPending, queueDeadline(t, env.clock.Now(), limit))
+			env.exec.submitFn = func(int, provider.SubmitInput) (*provider.SubmitResult, error) {
+				if scenario == "提交时取消" {
+					env.store.setStatus(1, model.TaskCanceled)
+				}
+				return nil, &provider.Error{Class: provider.ClassQueueFull}
+			}
+			env.runOnce(t)
+			got := env.store.get(1)
+			if got.NextPollAt.After(end) {
+				t.Fatal("不能晚于排队截止时间唤醒")
+			}
+			want := model.TaskCanceled
+			switch scenario {
+			case "到期":
+				want = model.TaskExpired
+			case "重试前取消":
+				env.store.beforeMarkSubmitting = func(id uint64) { env.store.setStatus(id, model.TaskCanceled) }
+			}
+			env.clock.Advance(got.NextPollAt.Sub(env.clock.Now()))
+			env.runOnce(t)
+			if got := env.store.get(1); got.Status != want {
+				t.Fatalf("got %s want %s", got.Status, want)
+			}
+			if n, _, _ := env.exec.counts(); n != 1 {
+				t.Fatalf("调用次数 %d", n)
+			}
+		})
+	}
+}
+
+func TestWorkerQueueFullRetryRequiresPendingCheck(t *testing.T) {
+	env := newWkEnv(nil)
+	env.task(1, model.TaskPending, queueDeadline(t, env.clock.Now(), time.Minute))
+	env.exec.submitFn = func(int, provider.SubmitInput) (*provider.SubmitResult, error) {
+		return nil, &provider.Error{Class: provider.ClassQueueFull}
+	}
+	env.runOnce(t)
+	env.clock.Advance(env.store.get(1).NextPollAt.Sub(env.clock.Now()))
+	env.store.markSubmittingErr = errors.New("pending check unavailable")
+	env.runOnce(t)
+	if n, _, _ := env.exec.counts(); n != 1 {
+		t.Fatalf("无法确认任务仍有效时不能重提，调用次数 %d", n)
+	}
+}

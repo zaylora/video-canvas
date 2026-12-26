@@ -409,11 +409,14 @@ func (s *GenerationTaskService) fillTask(task *model.GenerationTask, snap *provi
 	if err != nil {
 		return err
 	}
-	snapJSON, err := json.Marshal(snap)
+	// 每次提交单独冻结排队期限，不修改注册表返回的共享配置。
+	now := s.now()
+	frozen := *snap
+	frozen.QueueDeadline = now.Add(queueWait)
+	snapJSON, err := json.Marshal(frozen)
 	if err != nil {
 		return err
 	}
-	now := s.now()
 	task.Kind = snap.Model.Kind
 	task.ModelKey = snap.Model.Key
 	task.Provider = providerKeyOf(snap)
@@ -422,7 +425,7 @@ func (s *GenerationTaskService) fillTask(task *model.GenerationTask, snap *provi
 	task.ConfigSnapshot = datatypes.JSON(snapJSON)
 	task.Version = 1
 	task.NextPollAt = now
-	task.DeadlineAt = now.Add(queueWait)
+	task.DeadlineAt = frozen.QueueDeadline
 	return nil
 }
 

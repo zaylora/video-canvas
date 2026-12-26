@@ -431,3 +431,7 @@ func TestAdminUser_Ledger_SignedAmount(t *testing.T) {
 		}
 	}
 }
+
+func (s *uaCreditStore) LockTask(context.Context, uint64, uint64) (*model.GenerationTask, error) {
+	panic("unexpected LockTask")
+}

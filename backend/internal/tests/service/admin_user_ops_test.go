@@ -759,3 +759,7 @@ func TestAdminUser_Records(t *testing.T) {
 		}
 	})
 }
+
+func (s *fakeCreditStore) LockTask(context.Context, uint64, uint64) (*model.GenerationTask, error) {
+	panic("unexpected LockTask")
+}

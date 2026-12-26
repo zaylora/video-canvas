@@ -248,3 +248,12 @@ func TestToolRegistry_ApplyOpsExplainsAssetRefs(t *testing.T) {
 	}
 	t.Fatal("没有 canvas_apply_ops")
 }
+
+func TestToolRegistry_QueueFull(t *testing.T) {
+	for _, d := range AgentToolDecls("all", true, false) {
+		if d.Name == "task_get" && strings.Contains(d.Description, "pending") && strings.Contains(d.Description, "不要重复提交") {
+			return
+		}
+	}
+	t.Fatal("查询任务应说明上游队列已满后的等待和重复提交风险")
+}

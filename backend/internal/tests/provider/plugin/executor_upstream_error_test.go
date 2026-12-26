@@ -4,7 +4,11 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"video-canvas/internal/provider/plugin"
+	"video-canvas/internal/provider/pluginrunner"
 
 	"video-canvas/internal/provider"
 	"video-canvas/internal/provider/modelcfg"
@@ -61,6 +65,89 @@ module.exports = {
 			}
 			if got := provider.UpstreamOf(err); got != tc.upstream {
 				t.Fatalf("上游原文应是 %q，实际 %q（%v）", tc.upstream, got, err)
+			}
+		})
+	}
+}
+
+// 只有提交被明确拒绝才回到排队；不能靠插件自定义错误码或模糊匹配来重提。
+func TestExecutorQueueFull(t *testing.T) {
+	const plain = `module.exports={
+ buildSubmitRequest: function(ctx){return {method:"POST",path:"/run",json:{x:1}};},
+ parseSubmitResponse: function(ctx,resp){return {providerTaskId:"id"};}`
+	const full = `{"error":{"message":"视频队列已满，请稍后重试"}}`
+	const retry = `,classifyError:function(){return {class:"retryable",code:"queue_full"};}`
+	const blocked = `,classifyError:function(){return {class:"moderation",message:"blocked"};}`
+	const queueFull provider.ErrorClass = "queue_full"
+	for _, tc := range []struct {
+		name       string
+		status     int
+		body, hook string
+		want       provider.ErrorClass
+	}{
+		{"明确拒绝", 503, full, "", queueFull},
+		{"插件允许重试", 503, full, retry, queueFull},
+		{"完整视频队列提示", 429, `{"message":"video queue is full"}`, "", queueFull},
+		{"拒绝包含匹配", 429, `{"message":"video queue is full for another request"}`, "", provider.ClassRetryable},
+		{"英文满队列", 429, `{"message":"Queue is full, try later"}`, "", queueFull},
+		{"无关故障", 503, `{"message":"upstream unavailable"}`, retry, provider.ClassRetryable},
+		{"只说繁忙", 503, `{"message":"queue is busy"}`, "", provider.ClassRetryable},
+		{"引用提示词", 503, `{"message":"invalid prompt: queue full"}`, "", provider.ClassRetryable},
+		{"其他状态码", 500, full, "", provider.ClassRetryable},
+		{"插件拒绝", 503, full, blocked, provider.ClassModeration},
+		{"疑似已有任务", 503, `{"message":"queue full","task_id":"t1"}`, "", provider.ClassSubmitUnknown},
+		{"配额", 429, `{"message":"insufficient quota: queue full"}`, "", provider.ClassProviderBalance},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			code := plain + tc.hook + "};"
+			exec := testExecutor(t, code, "test-only")
+			snap := testSnapshot(server.URL, code, modelcfg.KindImage, pluginmeta.Auth{Type: pluginmeta.AuthBearer})
+			snap.Plugin.Meta.Endpoints = map[string]pluginmeta.Endpoint{modelcfg.KindImage: {Mode: pluginmeta.ModeAsync}}
+			_, err := exec.Submit(context.Background(), snap, provider.SubmitInput{Task: provider.TaskRef{ID: 1, UserID: 9}, Input: map[string]any{"prompt": "x"}})
+			if err == nil || provider.ClassOf(err) != tc.want {
+				t.Fatalf("want %s, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestSubmitIncompleteRejection(t *testing.T) {
+	const code = `module.exports={
+        buildSubmitRequest: function(){return {method:"POST",path:"/run",json:{x:1}};},
+        parseSubmitResponse: function(){return {providerTaskId:"id"};}
+    };`
+	const body = `{"message":"queue full"}`
+	for _, tc := range []struct {
+		name    string
+		short   bool
+		padding int
+		want    provider.ErrorClass
+	}{
+		{"503 响应中途断开", true, 0, provider.ClassSubmitUnknown},
+		{"有效拒绝后还有超限内容", false, 2, provider.ClassSubmitUnknown},
+		{"响应恰好达到上限", false, 1, provider.ClassQueueFull},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.short {
+					w.Header().Set("Content-Length", "80")
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(body + strings.Repeat(" ", tc.padding)))
+			}))
+			defer server.Close()
+			runner := plugin.NewInProcessRunnerClient(pluginrunner.NewServer(pluginrunner.Options{}).Handler())
+			exec := plugin.New(plugin.Options{Runner: runner, Codes: codeStore{"code": code}, Secrets: secretResolver{value: "test-only"}, IPAllowed: allowLoopback, MaxResponseBytes: int64(len(body) + 1)})
+			snap := testSnapshot(server.URL, code, modelcfg.KindImage, pluginmeta.Auth{Type: pluginmeta.AuthBearer})
+			snap.Plugin.Meta.Endpoints = map[string]pluginmeta.Endpoint{modelcfg.KindImage: {Mode: pluginmeta.ModeAsync}}
+			_, err := exec.Submit(context.Background(), snap, provider.SubmitInput{Task: provider.TaskRef{ID: 1, UserID: 9}, Input: map[string]any{"prompt": "x"}})
+			if err == nil || provider.ClassOf(err) != tc.want {
+				t.Fatalf("want %s, got %s (%v)", tc.want, provider.ClassOf(err), err)
 			}
 		})
 	}

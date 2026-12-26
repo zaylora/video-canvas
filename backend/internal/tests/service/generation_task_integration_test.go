@@ -593,3 +593,60 @@ func TestGenerationTaskService_Integration_ProviderColumns(t *testing.T) {
 		}
 	})
 }
+
+// beforeCancelTx 在取消真正开始结算前，让另一条数据库操作完成提交标记的变更。
+type beforeCancelTx struct {
+	*repository.GenerationTaskRepository
+	change func()
+}
+
+func (r beforeCancelTx) WithTx(ctx context.Context, fn func(repository.GenerationTaskTx) error) error {
+	r.change()
+	return r.GenerationTaskRepository.WithTx(ctx, fn)
+}
+
+func TestCancelUsesLockedSubmissionState(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		requeue bool
+		charge  int
+	}{
+		{"提交后退回队列时取消只解冻", true, 0},
+		{"排队后已发出请求时取消按已提交结算", false, 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			env := newGTIEnv(t, &fakeLimits{initial: 50, defMax: 10})
+			view, err := env.create("")
+			assertTaskCode(t, err, 0)
+			task, err := env.store.GetByIDAny(ctx, view.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			submit := func() {
+				if applied, err := env.svc.MarkSubmitting(ctx, task); err != nil || !applied {
+					t.Fatalf("标记提交失败: %v", err)
+				}
+			}
+			if tc.requeue {
+				submit()
+			}
+			repo := beforeCancelTx{env.store, func() {
+				if !tc.requeue {
+					submit()
+					return
+				}
+				if applied, err := env.svc.RequeueUnaccepted(ctx, task, task.DeadlineAt, time.Now()); err != nil || !applied {
+					t.Fatalf("退回排队失败: %v", err)
+				}
+			}}
+			svc := NewGenerationTaskService(GenerationTaskDeps{Repo: repo})
+			got, err := svc.Cancel(ctx, env.user, task.ID)
+			assertTaskCode(t, err, 0)
+			rec := env.assertReconciled(t)
+			if got.Status != model.TaskCanceled || rec.Balance != 50-tc.charge || rec.Frozen != 0 || rec.RefundSum != int64(10-tc.charge) || rec.SettleSum != int64(tc.charge) {
+				t.Fatalf("应实扣 %d，实际对账 %+v", tc.charge, rec)
+			}
+		})
+	}
+}

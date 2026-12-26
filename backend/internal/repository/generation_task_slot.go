@@ -54,14 +54,14 @@ SELECT COALESCE(NULLIF(rate_limit_json->>'max_running', '')::int, 0)
 FROM ai_channels WHERE key = ?`
 
 // channelAheadSQL 数渠道上排在我前面、并且“现在真能拿到名额”的等待者：
-// 同渠道、仍在 pending 且没拿到名额、没超时、(created_at, id) 更小，并且它自己的用户还有空闲名额。
+// 同渠道、仍在 pending 且没拿到名额、已到重试时间且没超时、(created_at, id) 更小，并且它自己的用户还有空闲名额。
 // 最后一个条件很关键：排在前面但自己用户名额已满的任务暂时拿不了名额，不能占着渠道名额不放、挡住别的用户。
 // 试跑任务不受用户上限约束，视为一定有空闲。
 const channelAheadSQL = `
 SELECT COUNT(*) FROM generation_tasks w
 LEFT JOIN users u ON u.id = w.user_id
 WHERE w.provider = @provider AND w.status = 'pending' AND w.slot_acquired_at IS NULL
-  AND w.deadline_at >= @now
+  AND w.next_poll_at <= @now AND w.deadline_at > @now
   AND (w.created_at, w.id) < (@created, @id)
   AND (w.is_test OR (
         SELECT COUNT(*) FROM generation_tasks o

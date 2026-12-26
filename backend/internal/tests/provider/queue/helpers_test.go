@@ -105,6 +105,7 @@ func (s *dbStore) AcquireSlot(ctx context.Context, t *model.GenerationTask) (pro
 // scriptHandler 按任务状态模拟业务处理：pending → queued → running → finalizing → succeeded，每一步都直接改表，
 // 并记录调用与并发情况，供测试断言。
 type scriptHandler struct {
+	requeue     func(model.GenerationTask) bool
 	db          *gorm.DB
 	submitDelay time.Duration                // 提交这一步耗时，用来观察并发
 	hold        func(t model.GenerationTask) // 非空时在每一步开头调用，测试用它把某个任务卡住
@@ -138,6 +139,9 @@ func (h *scriptHandler) update(id uint64, fields map[string]any) {
 }
 
 func (h *scriptHandler) Handle(_ context.Context, t model.GenerationTask) {
+	if h.requeue != nil && h.requeue(t) {
+		return
+	}
 	if h.hold != nil {
 		h.hold(t)
 	}

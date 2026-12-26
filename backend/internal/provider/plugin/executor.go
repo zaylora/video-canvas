@@ -598,15 +598,7 @@ func (o *operation) execute(ctx context.Context, b *builtRequest, phase string) 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, o.e.opts.MaxResponseBytes+1))
-		if readErr != nil {
-			return hookResponse{}, o.requestError(phase, readErr)
-		}
-		if b.responseType == responseImageJSON {
-			raw = scrubImageError(raw)
-		}
-		h := responseFromBytes(resp, raw, responseJSON)
-		return hookResponse{}, o.classifyHTTPError(ctx, h)
+		return hookResponse{}, o.httpFailure(ctx, resp, b, phase)
 	}
 	if b.responseType == responseImageJSON {
 		return o.imageJSONResponse(resp)
@@ -640,6 +632,31 @@ func (o *operation) execute(ctx context.Context, b *builtRequest, phase string) 
 		return hookResponse{}, pluginFault("上游响应体超过大小上限")
 	}
 	return responseFromBytes(resp, raw, b.responseType), nil
+}
+
+// httpFailure 只有完整的提交错误响应才能证明上游拒绝受理。截断的前缀即使能解析也不能重提。
+func (o *operation) httpFailure(ctx context.Context, resp *http.Response, b *builtRequest, phase string) error {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, o.e.opts.MaxResponseBytes+1))
+	if phase == "submit" {
+		if err != nil {
+			return o.submitUnknown(b, err)
+		}
+		if int64(len(raw)) > o.e.opts.MaxResponseBytes {
+			return o.submitUnknown(b, errors.New("上游错误响应体超过大小上限"))
+		}
+	}
+	if err != nil {
+		return o.requestError(phase, err)
+	}
+	if b.responseType == responseImageJSON {
+		raw = scrubImageError(raw)
+	}
+	h := responseFromBytes(resp, raw, responseJSON)
+	classified := o.classifyHTTPError(ctx, h)
+	if phase == "submit" && provider.ClassOf(classified) == provider.ClassRetryable {
+		return o.queueRejection(h, classified)
+	}
+	return classified
 }
 
 // submitUnknown 是提交请求已发给上游之后出错的结果：上游可能已经受理、计费，失败退积分并告警人工核对，不自动重提。
@@ -697,6 +714,71 @@ func (o *operation) classifyHTTPError(ctx context.Context, resp hookResponse) er
 	e := terminalErr(code, "上游拒绝请求", nil)
 	e.Upstream = upstream
 	return e
+}
+
+// queueRejection 只识别提交请求收到的完整拒绝语句。插件自定义错误码、模糊的忙碌提示、
+// 普通限流或网关故障都不能触发长时间重提。出现受理信号时按结果未知处理。
+func (o *operation) queueRejection(resp hookResponse, original error) error {
+	if resp.Status != http.StatusTooManyRequests && resp.Status != http.StatusServiceUnavailable {
+		return original
+	}
+	msg := o.upstreamText(resp)
+	switch strings.ToLower(strings.TrimSpace(msg)) {
+	case "队列已满", "视频队列已满", "队列已满，请稍后重试", "视频队列已满，请稍后重试",
+		"video queue is full", "queue full", "queue is full", "queue full, try later", "queue is full, try later":
+	default:
+		return original
+	}
+	if o.task.ProviderTaskID != "" || !queueErrorOnly(resp.Body) {
+		return &provider.Error{Class: provider.ClassSubmitUnknown, Code: string(provider.ClassSubmitUnknown), Message: "提交响应无法确认是否已受理"}
+	}
+	return &provider.Error{Class: provider.ClassQueueFull, Message: "上游队列已满", Upstream: msg}
+}
+
+// queueErrorOnly 限定仅有错误信息的响应，带任务号、结果或其他未知业务字段的响应不重试。
+func queueErrorOnly(body any) bool {
+	if body == nil {
+		return true
+	}
+	obj, ok := body.(map[string]any)
+	if !ok {
+		return false
+	}
+	for key, value := range obj {
+		switch key {
+		case "error":
+			if _, ok := value.(string); !ok {
+				nested, ok := value.(map[string]any)
+				if !ok || !queueErrorFields(nested) {
+					return false
+				}
+			}
+		case "message", "msg", "request_id", "code":
+			if !queueErrorValue(value) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func queueErrorFields(obj map[string]any) bool {
+	for key, value := range obj {
+		if (key != "message" && key != "code" && key != "type") || !queueErrorValue(value) {
+			return false
+		}
+	}
+	return true
+}
+
+func queueErrorValue(v any) bool {
+	switch v.(type) {
+	case string, json.Number:
+		return true
+	}
+	return false
 }
 
 // maxUpstreamRunes 是给用户看的上游错误原文的字数上限（任务表 error_message 是 varchar(512)）。
