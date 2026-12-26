@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { ForgotForm as ForgotFormType } from "@/pages/login/forgot-form";
 import type { DomEnv } from "@/tests/helpers/dom";
@@ -22,11 +22,18 @@ mock.module("@/api/auth", () => ({
 let dom: DomEnv;
 let ForgotForm: typeof ForgotFormType;
 let done = 0;
+let view: Awaited<ReturnType<DomEnv["mount"]>> | undefined;
 
 beforeAll(async () => {
   const { installDom } = await import("@/tests/helpers/dom");
   dom = await installDom();
   ForgotForm = (await import("@/pages/login/forgot-form")).ForgotForm;
+});
+
+/** 移除 DOM 不会解除表单的语言订阅。后续用例切换语言前，先卸载 React 根。 */
+afterEach(async () => {
+  await view?.unmount();
+  view = undefined;
 });
 
 afterAll(() => dom.restore());
@@ -42,7 +49,7 @@ const field = (container: HTMLElement, id: string) =>
 
 /** 填满邮箱、验证码和两次密码，返回挂载结果 */
 async function fill(password: string, confirm: string) {
-  const view = await dom.mount(
+  view = await dom.mount(
     <ForgotForm
       onDone={() => {
         done += 1;
@@ -61,8 +68,8 @@ const submit = (container: HTMLElement) =>
 
 describe("找回密码：新密码输两遍", () => {
   test("表单里有「再次输入新密码」，且是密码框", async () => {
-    const { container } = await dom.mount(<ForgotForm onDone={() => {}} />);
-    const confirm = field(container, "forgot-confirm");
+    view = await dom.mount(<ForgotForm onDone={() => {}} />);
+    const confirm = field(view.container, "forgot-confirm");
     expect(confirm).not.toBeNull();
     expect(confirm?.getAttribute("placeholder")).toBe("再次输入新密码");
     expect(confirm?.getAttribute("type")).toBe("password");

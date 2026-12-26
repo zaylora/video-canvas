@@ -1,9 +1,20 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ReactFlowProvider } from "@xyflow/react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { NodeVideoBody } from "@/components/canvas/node-video-body";
+import { installDom, type DomEnv } from "@/tests/helpers/dom";
 import type { VideoNodeView } from "@/utils/tasks/node-view";
+
+/**
+ * 媒体预览依赖可能在此前的 DOM 测试中初始化。
+ * 给本文件的图片和视频渲染提供独立的浏览器环境，结束后恢复原有全局属性。
+ */
+let dom: DomEnv;
+beforeAll(async () => {
+  dom = await installDom();
+});
+afterAll(() => dom.restore());
 
 const render = (view: VideoNodeView, props: Partial<Parameters<typeof NodeVideoBody>[0]> = {}) =>
   renderToStaticMarkup(<NodeVideoBody view={view} placeholder="占位" {...props} />);
