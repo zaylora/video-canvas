@@ -76,6 +76,8 @@ vc canvas graph <画布编号> -o /tmp/graph.json   # 只要 nodes/edges：这�
 
 活跃协作画布先用 `vc canvas status <画布编号>` 核对角色、代数和版本。用 `canvas watch --jsonl` 跟进队友修改，恢复游标时同时提供 `--since` 和 `--epoch`。用 `canvas presence` 查看在线队友，收到跟随请求时用 `canvas watch --follow <用户名或成员ID>`。协作画布用 `canvas plan` 与 `canvas apply` 写入差异。遇到未知结果先用 `canvas op status` 查询，再按需 `canvas resume`。
 
+协作画布按连线分列时，使用 `vc canvas node arrange <画布> <节点...> --mode auto --epoch N --revision N`，只传需要整理的普通节点，不传组框。
+
 协作生成须给出团队本次授权的 `--max-credits`。多个请求共用额度时同时使用 `--budget-key` 和 `--budget-credits`，恢复时保留原参数、上限和 `--idempotency-key`。高影响共享操作和撤销由用户在终端确认。命令组合和受限自动化凭据见 [CLI 参考](references/commands.md#实时协作)。
 
 ## 三、素材：唯一花钱、也唯一产出东西的一步

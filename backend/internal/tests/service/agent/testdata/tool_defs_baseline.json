@@ -381,7 +381,7 @@
   },
   {
     "name": "canvas_arrange",
-    "description": "整理布局：把一个组的成员或一组节点排成一行、一列或网格。只排列节点或组内成员，不会移动组本身；要挪组用 canvas_apply_ops 的 move。",
+    "description": "整理布局：把一个组的成员或一组节点排成一行、一列、网格，或按连线上下游自动分列（auto）。只排列节点或组内成员，不会移动组本身；要挪组用 canvas_apply_ops 的 move。",
     "parameters": {
       "type": "object",
       "required": [
@@ -412,9 +412,13 @@
             {
               "type": "string",
               "const": "grid"
+            },
+            {
+              "type": "string",
+              "const": "auto"
             }
           ],
-          "description": "row 横排 / column 竖排 / grid 网格"
+          "description": "row 横排 / column 竖排 / grid 网格 / auto 按连线上下游自动分列（源节点在左，同列从上到下）"
         }
       }
     }

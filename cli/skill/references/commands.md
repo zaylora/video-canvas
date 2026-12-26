@@ -154,7 +154,9 @@ generate <image|video|audio|text> --model <模型key>
 
 `vc asset download <素材ID> [--canvas <画布>] -o <文件>` 下载有权访问的媒体。画布素材须指定画布编号，输出路径须为新文件。
 
-`canvas node refs <画布> <节点>` 查看连线和手选参考。替换手选参考时提供 `--input`、`--epoch`、`--revision`，输入如 `{"images":[{"assetId":"123"}]}`。`canvas node duplicate` 复制文本和媒体节点的配置与入边。`canvas node arrange <画布> <节点...> --mode row|column|grid` 整理所选节点。两者都需要观察版本与代数。
+`canvas node refs <画布> <节点>` 查看连线和手选参考。替换手选参考时提供 `--input`、`--epoch`、`--revision`，输入如 `{"images":[{"assetId":"123"}]}`。`canvas node duplicate` 复制文本和媒体节点的配置与入边。`canvas node arrange <画布> <节点...> --mode row|column|grid|auto` 整理所选节点。两者都需要观察版本与代数。
+
+协作画布使用 `--mode auto` 按所选节点之间的连线从左到右分列。汇合节点排在最远的上游之后，孤立节点放在第一列，环路按原位置确定展开顺序。传入 2 至 100 个普通节点编号，组内成员仍属于原组，组框本身不参与排列。
 
 `canvas media inspect <画布> <节点>` 按画布当前版本选择已确认的素材，显式取消选择时停止。也可直接用 `canvas media inspect --asset ID [--canvas <画布>]` 跳过画布详情读取。节点模式沿用已有详情接口，旧短剧画布可能在服务端同步文稿。两种模式都需要下载授权，最多临时下载 200 MiB，本机 ffprobe 限时 30 秒，结束后删除临时文件。
 

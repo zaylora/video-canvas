@@ -1,6 +1,7 @@
 package canvasgraph_test
 
 import (
+	"reflect"
 	"testing"
 
 	"video-canvas/internal/agent/canvasgraph"
@@ -86,5 +87,85 @@ func TestArrangeErrors(t *testing.T) {
 	}
 	if _, err := canvasgraph.Arrange(g, canvasgraph.ArrangeTarget{NodeIDs: []string{"a"}}, "spiral", nil); err == nil {
 		t.Error("未知排列方式应报错")
+	}
+}
+
+func TestArrangeAutoLayersByDependencies(t *testing.T) {
+	g := mustParse(t, `{"nodes":[
+		{"id":"a","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"image","label":"A"}},
+		{"id":"b","type":"canvas","position":{"x":900,"y":0},"data":{"kind":"image","label":"B"}},
+		{"id":"c","type":"canvas","position":{"x":100,"y":900},"data":{"kind":"image","label":"C"}},
+		{"id":"d","type":"canvas","position":{"x":50,"y":100},"data":{"kind":"audio","label":"D"}}],
+		"edges":[
+		{"id":"e1","source":"a","target":"b"},
+		{"id":"e2","source":"b","target":"c"}]}`)
+	res, err := canvasgraph.Arrange(g, canvasgraph.ArrangeTarget{NodeIDs: []string{"a", "b", "c", "d"}}, "auto", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 依赖 a → b → c 分三列；d 无连线与 a 同在第 0 列，按原 y 排在 a 下面。
+	want := map[string]canvasgraph.Point{
+		"a": {X: 0, Y: 0},
+		"d": {X: 0, Y: 324 + 80},
+		"b": {X: 576 + 120, Y: 0},
+		"c": {X: 576 + 120 + 576 + 120, Y: 0},
+	}
+	for id, p := range want {
+		got := node(t, res.Graph, id).Position()
+		if got != p {
+			t.Errorf("%s 应在 (%.0f,%.0f)，实际 (%.0f,%.0f)", id, p.X, p.Y, got.X, got.Y)
+		}
+	}
+}
+
+func TestArrangeAutoGroupRefitsMembers(t *testing.T) {
+	g := mustParse(t, basePayload)
+	built := mustApply(t, g, shotOps)
+	gid := built.IDMap["g1"]
+	res, err := canvasgraph.Arrange(built.Graph, canvasgraph.ArrangeTarget{GroupID: gid}, "auto", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grp := node(t, res.Graph, gid)
+	for _, temp := range []string{"a", "b", "c"} {
+		n := node(t, res.Graph, built.IDMap[temp])
+		if n["parentId"] != gid {
+			t.Errorf("%s 排列后仍应在组里", temp)
+		}
+		p := n.Position()
+		if p.X < 0 || p.Y < 0 || p.X > grp.Width() || p.Y > grp.Height() {
+			t.Errorf("%s 在组框外: %+v 组 %.0fx%.0f", temp, p, grp.Width(), grp.Height())
+		}
+	}
+}
+
+func TestArrangeAutoCycleAndJoin(t *testing.T) {
+	g := mustParse(t, `{"nodes":[
+ {"id":"end","position":{"x":20,"y":0},"data":{"kind":"video"}},
+ {"id":"a","position":{"x":0,"y":10},"data":{"kind":"image","params":{"ratio":"9:16"}}},
+ {"id":"b","position":{"x":0,"y":20},"data":{"kind":"image","mediaAspect":2}},
+ {"id":"c","position":{"x":10,"y":25},"data":{"kind":"audio"}},
+ {"id":"out","position":{"x":10000,"y":999},"data":{"kind":"image"}}],
+ "edges":[{"source":"a","target":"b"},{"source":"b","target":"a"},
+ {"source":"a","target":"b"},{"source":"a","target":"end"},{"source":"b","target":"end"},
+ {"source":"c","target":"end"},{"source":"out","target":"a"},
+ {"source":"a","target":"a"},{"source":"gone","target":"c"}]}`)
+	target := canvasgraph.ArrangeTarget{NodeIDs: []string{"end", "b", "c", "a", "a"}}
+	for range 2 {
+		res, err := canvasgraph.Arrange(g, target, "auto", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range map[string]canvasgraph.Point{
+			"a": {}, "b": {X: 444}, "c": {Y: 656}, "end": {X: 1212}, "out": {X: 10000, Y: 999},
+		} {
+			if got := node(t, res.Graph, id).Position(); got != want {
+				t.Errorf("%s 的位置为 %+v，期望 %+v", id, got, want)
+			}
+		}
+		if !reflect.DeepEqual(res.Graph.Edges, g.Edges) {
+			t.Fatal("排列不能修改连线")
+		}
+		g = res.Graph
 	}
 }

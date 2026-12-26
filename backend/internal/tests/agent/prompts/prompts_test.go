@@ -306,3 +306,9 @@ func TestReplyLanguage(t *testing.T) {
 		t.Fatal("default canvas prompt must retain the Chinese reply instruction")
 	}
 }
+
+func TestSystem_ArrangeByDependency(t *testing.T) {
+	if !strings.Contains(prompts.System("all"), "layout=auto") {
+		t.Fatal("小镜应知道明确要求按连线整理时使用 auto")
+	}
+}
