@@ -81,9 +81,18 @@ type Refs struct {
 
 // RefSpec 是一种参考素材：是否接收、最多几个、单个最大多少 MB。
 type RefSpec struct {
-	On    bool `json:"on"`
-	Max   int  `json:"max"`
-	MaxMB int  `json:"max_mb"`
+	On     bool `json:"on"`
+	Max    int  `json:"max"`
+	MaxMB  int  `json:"max_mb"`
+	MaxI2V int  `json:"max_i2v,omitempty"` // 图片用于图生视频时的额外上限，0 表示沿用 Max
+}
+
+// MaxForOp 返回实际生成方式允许的数量。图生视频的图片上限只能收紧通用上限。
+func (s RefSpec) MaxForOp(op string) int {
+	if op == OpI2V && s.MaxI2V > 0 {
+		return min(s.Max, s.MaxI2V)
+	}
+	return s.Max
 }
 
 // Of 按素材种类（image / video / audio）取配置。

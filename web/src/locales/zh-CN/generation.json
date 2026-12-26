@@ -53,6 +53,7 @@
     },
     "refLimit": "{{label}}最多 {{max}} 个，请移除多余的",
     "needImage": "图生方式需要至少 1 张参考图片",
+    "i2vLimit": "图生视频的参考图片最多 {{max}} 个，请切换到全能参考或移除多余的图片",
     "needRef": "全能参考需要至少 1 个参考素材",
     "needSound": "使用角色音色时请开启声音生成",
     "prompt": {
@@ -259,5 +260,12 @@
     "modelUsage": "模型积分消耗",
     "unknownModel": "模型未记录",
     "emptyKind": "该类型暂无消耗"
+  },
+  "videoModel": {
+    "imageLimit": "参考图 ≤{{max}}",
+    "modeLimits": "图生 ≤{{i2v}} · 全能参考 ≤{{max}}",
+    "audio": "参考音频",
+    "noImages": "不支持参考图，片段里的 @ 资产会失效",
+    "noImageMode": "只支持文生视频，没有图生 / 参考图方式"
   }
 }

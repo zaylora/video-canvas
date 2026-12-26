@@ -53,7 +53,7 @@ func buildGenInput(caps modelcfg.Capabilities, src *canvasgraph.GenSource) (map[
 	}
 	used := modelcfg.RefKindsUsed(caps, op)
 	// 先确定实际提交的素材，再计算提示词编号，避免手动素材和角色补充图造成编号漂移。
-	refs := src.RefIDs(used, func(kind string) int { return caps.Refs.Of(kind).Max })
+	refs := src.RefIDs(used, func(kind string) int { return caps.Refs.Of(kind).MaxForOp(op) })
 	generateAudio := true
 	if field, ok := caps.Params.Get("generate_audio"); ok {
 		value := field.Default
@@ -68,8 +68,8 @@ func buildGenInput(caps modelcfg.Capabilities, src *canvasgraph.GenSource) (map[
 	input["prompt"] = canvasgraph.ComposePrompt(src, refs)
 	for _, m := range modelcfg.MediaKinds {
 		if ids := refs[m.Kind]; len(ids) > 0 {
-			if len(ids) > caps.Refs.Of(m.Kind).Max {
-				return nil, fmt.Errorf("%s最多 %d 个，请移除多余的参考素材", map[string]string{"image": "参考图片", "audio": "参考音频", "video": "参考视频"}[m.Kind], caps.Refs.Of(m.Kind).Max)
+			if limit := caps.Refs.Of(m.Kind).MaxForOp(op); len(ids) > limit {
+				return nil, fmt.Errorf("%s最多 %d 个，请移除多余的参考素材", map[string]string{"image": "参考图片", "audio": "参考音频", "video": "参考视频"}[m.Kind], limit)
 			}
 			input[m.Key] = ids
 		}

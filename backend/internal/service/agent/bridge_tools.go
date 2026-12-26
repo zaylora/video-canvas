@@ -15,6 +15,7 @@ import (
 	"video-canvas/internal/pkg/errcode"
 	"video-canvas/internal/pkg/logger"
 	"video-canvas/internal/provider"
+	"video-canvas/internal/provider/modelcfg"
 )
 
 // 工具参数的限制。
@@ -404,6 +405,9 @@ func modelSummary(m provider.ModelInfo) map[string]any {
 	out := map[string]any{"key": m.Key, "label": m.Label, "hint": m.Hint, "ops": m.Capabilities.Ops,
 		"refs":    map[string]bool{"image": m.Capabilities.Refs.Image.On, "video": m.Capabilities.Refs.Video.On, "audio": m.Capabilities.Refs.Audio.On},
 		"pricing": map[string]any{"billing": m.Pricing.Billing, "unit": m.Pricing.Unit, "per_second": m.Pricing.PerSecond}}
+	if image := m.Capabilities.Refs.Image; image.On && image.MaxI2V > 0 && slices.Contains(m.Capabilities.Ops, modelcfg.OpI2V) {
+		out["ref_limits"] = map[string]any{"image": map[string]int{"max": image.Max, "max_i2v": image.MaxForOp(modelcfg.OpI2V)}}
+	}
 	params := make([]map[string]any, 0, len(m.Capabilities.Params))
 	for _, p := range m.Capabilities.Params {
 		params = append(params, map[string]any{"name": p.Name, "type": p.Type, "options": p.Options, "default": p.Default})

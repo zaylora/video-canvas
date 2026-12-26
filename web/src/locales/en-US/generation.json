@@ -53,6 +53,7 @@
     },
     "refLimit": "You can add up to {{max}} items for {{label}}. Remove the extras.",
     "needImage": "This mode requires at least one reference image.",
+    "i2vLimit": "Image-to-video accepts up to {{max}} reference images. Switch to Multimodal reference or remove the extra images.",
     "needRef": "Multimodal reference requires at least one reference.",
     "needSound": "Enable audio generation to use the character voice.",
     "prompt": {
@@ -259,5 +260,12 @@
     "modelUsage": "Credit usage by model",
     "unknownModel": "Model unavailable",
     "emptyKind": "No credit usage for this type"
+  },
+  "videoModel": {
+    "imageLimit": "Reference images ≤{{max}}",
+    "modeLimits": "Image-to-video ≤{{i2v}} · Multimodal reference ≤{{max}}",
+    "audio": "Reference audio",
+    "noImages": "Reference images are unsupported. Assets mentioned with @ will be ignored.",
+    "noImageMode": "This model only supports text-to-video and cannot use reference images."
   }
 }

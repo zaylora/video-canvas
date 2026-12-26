@@ -335,7 +335,7 @@ export function resolveBindings(
         Number(a.fromCharacter?.part === "extra") - Number(b.fromCharacter?.part === "extra"),
     );
   if (imagePort && caps) {
-    const max = caps.refs?.image?.max ?? 0;
+    const max = refMax(caps, "image", op);
     const used = new Set([
       ...out.images.map((link) => toAssetNumber(link.assetId)).filter((id) => id !== null),
       ...manualRefs(params, "images"),
@@ -487,9 +487,18 @@ export function acceptableRefKinds(caps: Capabilities | undefined): RefKind[] {
   );
 }
 
-/** 某种参考素材最多几个；模型不收这种素材为 0 */
-export const refMax = (caps: Capabilities | undefined, kind: RefKind): number =>
-  caps?.refs?.[kind]?.on ? caps.refs[kind].max : 0;
+/** 图生视频可单独限制首尾帧数量，不影响全能参考的图片容量。 */
+function refSpecMax(spec: RefSpec | undefined, kind: RefKind, op?: GenerationOp): number {
+  if (!spec?.on) return 0;
+  const maxI2v = spec.max_i2v ?? 0;
+  if (kind === "image" && op === "i2v" && maxI2v > 0) return Math.min(spec.max, maxI2v);
+  return spec.max;
+}
+
+/** 当前方式下某种参考素材最多几个，未指定方式时返回模型通用上限。 */
+export function refMax(caps: Capabilities | undefined, kind: RefKind, op?: GenerationOp): number {
+  return refSpecMax(caps?.refs?.[kind], kind, op);
+}
 
 /**
  * 上传一个参考素材前的校验：模型收不收这种素材、这种素材是不是已经满了、单个文件会不会太大。
@@ -498,6 +507,7 @@ export const refMax = (caps: Capabilities | undefined, kind: RefKind): number =>
  * @param kind 素材种类
  * @param file 要上传的文件（只看大小）
  * @param used 这种素材已经用了几个（连线的、手动添加的、已经放进输入卡片的都算）
+ * @param op 当前生成方式，缺省时用通用上限
  * @returns 不能上传的原因；可以上传为 null
  */
 export function refUploadError(
@@ -505,11 +515,12 @@ export function refUploadError(
   kind: RefKind,
   file: { size: number },
   used: number,
+  op?: GenerationOp,
 ): string | null {
   const label =
     REF_KEYS.find((ref) => ref.kind === kind)?.label ??
     i18n.t("generation:capabilities.upload.fallbackLabel");
-  const max = spec?.on ? spec.max : 0;
+  const max = refSpecMax(spec, kind, op);
   if (max <= 0) return i18n.t("generation:capabilities.upload.unsupported", { label });
   if (used >= max) return i18n.t("generation:capabilities.upload.full", { label, max });
   const maxMb = spec?.max_mb ?? 0;
@@ -881,9 +892,14 @@ export function buildTaskInput(
       .map((item) => toAssetNumber(item.assetId))
       .filter((id): id is number => id !== null);
     const all = [...new Set(ids)];
-    const max = caps.refs[ref.kind].max;
-    if (all.length > max)
-      errors[ref.key] ??= i18n.t("generation:capabilities.refLimit", { label: ref.label, max });
+    const max = refMax(caps, ref.kind, op);
+    if (all.length > max) {
+      const canSwitch =
+        op === "i2v" && caps.ops?.includes("omni") && all.length <= refMax(caps, ref.kind, "omni");
+      errors[ref.key] ??= canSwitch
+        ? i18n.t("generation:capabilities.i2vLimit", { max })
+        : i18n.t("generation:capabilities.refLimit", { label: ref.label, max });
+    }
     if (all.length > 0) input[ref.key] = all;
     total += all.length;
   }

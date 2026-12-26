@@ -261,6 +261,45 @@ func hasTool(ss []string, s string) bool {
 	return false
 }
 
+func TestVideoI2VLimit(t *testing.T) {
+	const config = `{"ops":["i2v","omni"],"prompt":{"max_length":1000},"refs":{"image":{"on":true,"max":9,"max_i2v":2,"max_mb":30}}}`
+	var caps modelcfg.Capabilities
+	if err := json.Unmarshal([]byte(config), &caps); err != nil {
+		t.Fatal(err)
+	}
+	e := newGenEnv(t, "all")
+	e.reg.models = []provider.ModelInfo{{Key: "video", Kind: "video", Capabilities: caps}}
+	res := e.tool(t, e.tok, "model_list", map[string]any{"kind": "video"})
+	for _, term := range []string{`"max_i2v":2`, `"image":true`} {
+		if res.IsError || !strings.Contains(res.Content, term) {
+			t.Errorf("小镜模型摘要缺少 %s: %s", term, res.Content)
+		}
+	}
+
+	e.reg.snap = &provider.Snapshot{Model: provider.ModelSnapshot{Key: "video", Kind: "video", Capabilities: caps}}
+	const payload = `{"nodes":[
+	{"id":"v","type":"canvas","data":{"kind":"video","model":"video","params":{"op":"i2v","prompt":"人物转身","images":[100]}}},
+	{"id":"c","type":"canvas","data":{"kind":"character","assetId":"1","character":{"name":"阿青","extras":[{"assetId":"2"}]}}}
+	],"edges":[{"id":"e","source":"c","target":"v"}]}`
+	for _, tc := range []struct{ op, want string }{{"i2v", "[100,1]"}, {"omni", "[100,1,2]"}} {
+		e.repo.canvas.PayloadJSON = []byte(strings.Replace(payload, "i2v", tc.op, 1))
+		_, err := newGenerator(e).Execute(context.Background(), e.run, 3, []GenerateItem{{NodeID: "v", ModelKey: "video", Count: 1}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := json.Marshal(e.tasks.reqs[len(e.tasks.reqs)-1].Input["images"])
+		if string(got) != tc.want {
+			t.Errorf("%s 角色补图未遵循生成方式上限: %s", tc.op, got)
+		}
+	}
+	e.repo.canvas.PayloadJSON = []byte(strings.Replace(payload, "[100]", "[100,101,102]", 1))
+	before := len(e.tasks.reqs)
+	_, err := newGenerator(e).Execute(context.Background(), e.run, 3, []GenerateItem{{NodeID: "v", ModelKey: "video", Count: 1}})
+	if err == nil || !strings.Contains(err.Error(), "最多 2") || len(e.tasks.reqs) != before {
+		t.Errorf("超出上限的手动图片应阻止提交：%v", err)
+	}
+}
+
 func TestAgentGenerator_CharacterVoice(t *testing.T) {
 	const payload = `{"nodes":[
 	 {"id":"v","type":"canvas","data":{"kind":"video","label":"对话","model":"video","params":{"op":"omni","prompt":"@[青年](c1)和@[老年](c2)对话","images":[100],"audios":[99,9]}}},

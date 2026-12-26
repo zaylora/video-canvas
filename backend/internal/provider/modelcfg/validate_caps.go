@@ -133,6 +133,11 @@ func validateRefSpec(kind, refKind string, spec RefSpec, audioOperation string, 
 	// 视频全部接收；图片、音频模型只接收图片参考（图片模型：图生图；音频模型：文本 + 图片生成音频）
 	supported := kind == KindVideo || ((kind == KindImage || kind == KindAudio) && refKind == "image") ||
 		(kind == KindAudio && refKind == "audio" && audioOperation == AudioOperationVocalSeparation)
+	if spec.MaxI2V < 0 || spec.MaxI2V > maxRefCount {
+		add(path+".max_i2v", fmt.Sprintf("允许范围 0 – %d，0 表示沿用通用上限", maxRefCount))
+	} else if spec.MaxI2V > 0 && (kind != KindVideo || refKind != KindImage) {
+		add(path+".max_i2v", "仅视频模型的图片参考可配置图生数量上限")
+	}
 	if !supported {
 		if spec.On {
 			add(path+".on", "这个种类的模型不接收这种参考素材")

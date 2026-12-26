@@ -254,6 +254,16 @@ describe("resolveBindings：角色卡展开成参考图 + 参考音频", () => {
     expect(built.input.audios).toEqual([9]);
   });
 
+  test("角色补充图按当前生成方式占用剩余名额，切到全能参考后可带上全部图片", () => {
+    const caps = video({ image: { on: true, max: 30, max_i2v: 2, max_mb: 10 } });
+    const links = [charLink()];
+    const bound = resolveBindings(caps, "i2v", links);
+    expect(ids(bound.images)).toEqual(["1", "2"]);
+    expect(ids(bound.dropped)).toEqual(["3"]);
+    expect(bound.notices).toContain("参考图最多 2 张，多余补充图未带入");
+    expect(ids(resolveBindings(caps, "omni", links).images)).toEqual(["1", "2", "3"]);
+  });
+
   test("普通图片先占了名额，角色卡的图从剩下的名额里取", () => {
     const bound = resolveBindings(video(), "omni", [imageLink("a", "100"), charLink()]);
     expect(ids(bound.images)).toEqual(["100", "1"]);

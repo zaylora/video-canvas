@@ -60,6 +60,8 @@
 | `model show` | `<模型key>`                        | 单个模型；人类可读输出逐条列参数（名、可选值或范围、默认）                  |
 | `credits`    | ——                                 | `{balance, frozen, available}`                                              |
 
+图生视频（`i2v`）提交图片时，若 `refs.image.max_i2v` 为正数，取它与 `refs.image.max` 的较小值。全能参考仍按通用上限。
+
 `model show` 读的是 `capabilities`：`ops` 是生成方式（如 t2i / i2v / omni），`params` 是「名字 → 字段」的对象
 （`type` 为 `enum` / `number` / `boolean`），`refs` 是各类参考素材的开关与上限，`prompt.max` 是提示词字数上限。
 

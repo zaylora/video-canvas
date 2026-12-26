@@ -13,6 +13,7 @@ import { motion } from "motion/react";
 import { ArrowUp, AtSign, ChevronDown, Loader2, Sparkle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { currentOp } from "@/utils/tasks/capabilities";
 import type { SubmitTarget } from "@/api/conversation/type";
 import { ComposerRefs } from "@/components/home/composer-refs";
 import { ModelMenu } from "@/components/home/composer-model";
@@ -177,6 +178,11 @@ export function Composer({
       <ComposerRefs
         refs={refs}
         caps={model?.capabilities}
+        op={currentOp(
+          model?.capabilities,
+          params,
+          refs.some((ref) => ref.kind === "image"),
+        )}
         modelReady={!!model}
         onFiles={refTools.addFiles}
         onRetry={refTools.retry}

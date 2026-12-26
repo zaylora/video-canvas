@@ -37,6 +37,12 @@ func TestAdmin_KnowsCanvasWorkHappensOnCanvas(t *testing.T) {
 	}
 }
 
+func TestAdminI2VLimit(t *testing.T) {
+	if !strings.Contains(prompts.Admin([]byte(`{}`)), "max_i2v") {
+		t.Fatal("后台助手需说明图生视频的图片上限")
+	}
+}
+
 func TestAdmin_PrepareRequestLimitMatchesHost(t *testing.T) {
 	got := prompts.Admin([]byte(`{}`))
 	want := fmt.Sprintf("buildPrepareRequests 一次最多返回 %d 个请求描述", pluginproto.MaxPrepareRequests)

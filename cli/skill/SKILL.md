@@ -85,7 +85,7 @@ vc canvas graph <画布编号> -o /tmp/graph.json   # 只要 nodes/edges：这�
 
 ```bash
 vc model list --kind image|video|audio|text   # key 才是要填的东西
-vc model show <模型key>                        # 生成方式、参数名/可选值/范围、参考素材上限、计价
+vc model show <模型key>                        # 生成方式、参数名/可选值/范围、参考素材上限（含图生视频单独上限）、计价
 vc credits                                     # 余额 / 冻结 / 可用
 ```
 
