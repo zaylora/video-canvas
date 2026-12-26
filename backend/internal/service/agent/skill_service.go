@@ -51,10 +51,11 @@ type SkillService struct {
 	audit  SkillAuditWriter
 	opt    SkillOptions
 
-	cacheMu   sync.Mutex
-	catalog   []SkillBrief
-	catalogAt time.Time
-	pkgs      *pkgCache
+	cacheMu           sync.Mutex
+	catalogGeneration uint64 // 目录失效时递增，拒绝回填更早发起的查询。
+	catalog           []SkillBrief
+	catalogAt         time.Time
+	pkgs              *pkgCache
 }
 
 // NewSkillService 创建技能服务；audit 为 nil 时不写审计。
