@@ -292,6 +292,7 @@
   "errors.canvas.ownerLibraryPermission": "The canvas owner must grant permission to add media to the asset library.",
   "errors.canvas.mediaMissingRefresh": "This media is no longer on the canvas. Refresh and try again.",
   "errors.canvas.revisionRequired": "Provide revision. Node edits only apply to the revision you reviewed.",
+  "errors.canvas.invalidNodeEdit": "Check the node ID, editable fields, input edges and media references. Do not set and delete the same field in one request.",
   "errors.canvas.noNodeEdits": "Provide ops, deleteNodeIds, or both.",
   "errors.canvas.dramaNodesReadOnly": "Drama projects manage their canvas nodes. Edit them in the web app.",
   "errors.canvas.assetIdUnsupported": "Creating a node by assetId is unsupported because this endpoint cannot verify media ownership. Connect to an existing node instead.",

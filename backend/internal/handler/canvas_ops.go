@@ -24,9 +24,11 @@ func NewCanvasOpsHandler(svc *service.CanvasProjectService) *CanvasOpsHandler {
 
 type canvasOpsReq struct {
 	// Revision 必填：只在这个版本仍然成立时写入，避免把人确认过的差异写到别人改过的画布上。
-	Revision      uint64          `json:"revision" binding:"required" label:"基础版本号"`
-	Ops           json.RawMessage `json:"ops"`
-	DeleteNodeIDs []string        `json:"deleteNodeIds"`
+	Revision      uint64                       `json:"revision" binding:"required" label:"基础版本号"`
+	Ops           json.RawMessage              `json:"ops"`
+	DeleteNodeIDs []string                     `json:"deleteNodeIds"`
+	NodeAppend    *service.CanvasNodeAppend    `json:"nodeAppend"`
+	DataPatch     *service.CanvasNodeDataPatch `json:"dataPatch"`
 }
 
 // Apply POST /canvas/:id/ops
@@ -43,6 +45,8 @@ func (h *CanvasOpsHandler) Apply(c *gin.Context) {
 		Revision:      req.Revision,
 		Ops:           req.Ops,
 		DeleteNodeIDs: req.DeleteNodeIDs,
+		NodeAppend:    req.NodeAppend,
+		DataPatch:     req.DataPatch,
 	})
 	if err != nil {
 		response.Fail(c, err)

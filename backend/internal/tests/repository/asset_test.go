@@ -199,3 +199,23 @@ func TestAssetRepository_SetSha256IfEmpty(t *testing.T) {
 		}
 	})
 }
+
+func TestListOwnedNodeAssets(t *testing.T) {
+	db := assetRepoTestDB(t)
+	ctx := context.Background()
+	r := NewAssetRepository(db)
+	owner := uint64(time.Now().UnixNano())
+	a := model.Asset{UserID: owner, Kind: "image", StorageKey: fmt.Sprintf("refs/%d", owner), MimeType: "image/png"}
+	t.Cleanup(func() { db.Where("user_id = ?", owner).Delete(&model.Asset{}) })
+	if err := r.Create(ctx, &a); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := r.ListOwnedNodeAssets(ctx, owner, []uint64{a.ID, a.ID})
+	if err != nil || len(rows) != 1 || rows[0].ID != a.ID || rows[0].Kind != "image" {
+		t.Fatalf("批量读取失败 %v %v", rows, err)
+	}
+	rows, err = r.ListOwnedNodeAssets(ctx, owner+1, []uint64{a.ID})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("不应读到其他账户的素材 %v %v", rows, err)
+	}
+}

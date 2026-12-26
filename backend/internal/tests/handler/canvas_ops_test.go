@@ -3,6 +3,7 @@ package handler_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -118,5 +119,47 @@ func TestCanvasOps_RejectsAssetAndEmpty(t *testing.T) {
 				t.Fatal("拒绝的请求不能改动画布")
 			}
 		})
+	}
+}
+
+func TestCanvasOps_NodeAppendAndDataPatchHTTP(t *testing.T) {
+	r, repo := newCanvasOpsRouter()
+	const big = `9007199254740993`
+	opsCanvas(t, repo, `{"nodes":[{"id":"target","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"video","seed":`+big+`,"params":{"duration":5,"seed":`+big+`,"images":["1"]}}}],"edges":[]}`)
+	target := "/api/v1/canvas/" + idcodec.Encode(1) + "/ops"
+	status, resp := canvasCall(t, r, http.MethodPost, target,
+		`{"revision":3,"dataPatch":{"id":"target","paramFields":{"duration":8},"delete":["manualReferences"]}}`)
+	if status != http.StatusOK || resp["data"].(map[string]any)["revision"] != float64(4) {
+		t.Fatalf("dataPatch 失败：%d %v", status, resp)
+	}
+	stored := string(repo.items[1].PayloadJSON)
+	if !strings.Contains(stored, `"seed":`+big) || strings.Contains(stored, `"seed":"`+big+`"`) || !strings.Contains(stored, `"duration":8`) {
+		t.Fatalf("dataPatch 应保留原始数字并写入参数：%s", stored)
+	}
+	status, resp = canvasCall(t, r, http.MethodPost, target,
+		`{"revision":4,"nodeAppend":{"node":{"id":"copy","type":"canvas","position":{"x":576,"y":0},"data":{"kind":"video","label":"副本"}},"edges":[{"id":"e-copy","source":"target","target":"copy"}]}}`)
+	if status != http.StatusOK || resp["data"].(map[string]any)["revision"] != float64(5) {
+		t.Fatalf("nodeAppend 失败：%d %v", status, resp)
+	}
+	stored = string(repo.items[1].PayloadJSON)
+	if !strings.Contains(stored, `"id":"copy"`) || !strings.Contains(stored, `"id":"e-copy"`) || !strings.Contains(stored, `"seed":`+big) {
+		t.Fatalf("nodeAppend 应追加节点与连线并保留原数字：%s", stored)
+	}
+}
+
+func TestCanvasOps_RejectRetiredNodeWrites(t *testing.T) {
+	for _, body := range []string{
+		`{"revision":3,"nodeAppend":{"node":{"id":"new","type":"canvas","data":{"kind":"compose"}}}}`,
+		`{"revision":3,"dataPatch":{"id":"v","fields":{"kind":"compose"}}}`,
+		`{"revision":3,"dataPatch":{"id":"v","delete":["kind"]}}`,
+		`{"revision":3,"dataPatch":{"id":"retired","fields":{"composeOrder":["v"]}}}`,
+	} {
+		r, repo := newCanvasOpsRouter()
+		const payload = `{"nodes":[{"id":"v","type":"canvas","data":{"kind":"video"}},{"id":"retired","type":"canvas","data":{"kind":"compose"}}],"edges":[]}`
+		opsCanvas(t, repo, payload)
+		status, _ := canvasCall(t, r, http.MethodPost, "/api/v1/canvas/"+idcodec.Encode(1)+"/ops", body)
+		if status != http.StatusBadRequest || repo.items[1].Revision != 3 || string(repo.items[1].PayloadJSON) != payload {
+			t.Errorf("不得恢复已下线节点或改变节点类型。请求 %s，响应 %d，版本 %d", body, status, repo.items[1].Revision)
+		}
 	}
 }
