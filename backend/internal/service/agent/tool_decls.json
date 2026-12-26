@@ -71,7 +71,7 @@
               },
               "id": {
                 "type": "string",
-                "description": "目标节点或组的 id（update_node / set_group / move），也可以是前面操作的 tempId"
+                "description": "create_group 可指定唯一的新组 id，省略时自动生成。update_node / set_group / move 可引用已有 id 或前面操作的 tempId"
               },
               "kind": {
                 "anyOf": [
@@ -104,7 +104,7 @@
               },
               "label": {
                 "type": "string",
-                "description": "标题，最多 40 字"
+                "description": "标题（create_group / set_group 是组名），最多 40 字"
               },
               "prompt": {
                 "type": "string",
@@ -162,6 +162,14 @@
               "labelColor": {
                 "type": "string",
                 "description": "组名颜色，取值同 color"
+              },
+              "width": {
+                "type": "number",
+                "description": "create_group / set_group 可选的组框宽度，范围 0 到 1000000。同批增减成员时保留指定值"
+              },
+              "height": {
+                "type": "number",
+                "description": "create_group / set_group 可选的组框高度，范围 0 到 1000000。同批增减成员时保留指定值"
               },
               "memberIds": {
                 "type": "array",

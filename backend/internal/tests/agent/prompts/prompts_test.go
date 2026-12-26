@@ -8,6 +8,14 @@ import (
 	"video-canvas/internal/agent/prompts"
 )
 
+func TestSystem_GroupGeometry(t *testing.T) {
+	for _, field := range []string{"create_group", "set_group", "tempId", "width", "height"} {
+		if !strings.Contains(prompts.System("all"), field) {
+			t.Errorf("缺少分组参数说明 %s", field)
+		}
+	}
+}
+
 func TestSystem_VersionHeaderMatchesConst(t *testing.T) {
 	first := strings.SplitN(prompts.System("all"), "\n", 2)[0]
 	if want := fmt.Sprintf("版本 %d", prompts.Version); !strings.Contains(first, want) {

@@ -51,6 +51,9 @@ type applier struct {
 	opt   Options
 	idMap map[string]string
 	refit map[string]bool // 成员有变动、结束时要贴合的组
+	// groupWidths / groupHeights 记录本批对组显式指定的尺寸：批尾贴合后重新覆盖，避免被 fitGroup 冲掉。
+	groupWidths  map[string]float64
+	groupHeights map[string]float64
 	// pending 是还没有位置的新节点和新组，按创建顺序排；所有 ops 执行完、组框定型后才统一放置（延后放置）
 	pending []string
 	// explicit 是 ops 里显式指定了位置的节点：位置原样保留，但放完后要检查是否压住了别的节点
@@ -64,7 +67,8 @@ type applier struct {
 // Apply 在 g 的拷贝上依次执行 ops。有任何一项不合法就整体不生效，返回 *ValidationError，
 // 其中列出全部问题，让模型一次改对。成功时返回新图、tempId 映射和改动差异，g 本身不变。
 func Apply(g *Graph, ops []Op, opt Options) (*Result, error) {
-	a := &applier{g: g.Clone(), opt: opt, idMap: map[string]string{}, refit: map[string]bool{}, explicit: map[string]bool{}}
+	a := &applier{g: g.Clone(), opt: opt, idMap: map[string]string{}, refit: map[string]bool{}, explicit: map[string]bool{},
+		groupWidths: map[string]float64{}, groupHeights: map[string]float64{}}
 	for i, op := range ops {
 		a.current = i
 		if err := a.run(op); err != nil {
@@ -74,13 +78,33 @@ func Apply(g *Graph, ops []Op, opt Options) (*Result, error) {
 	if len(a.issues) > 0 {
 		return nil, &ValidationError{Issues: a.issues}
 	}
-	// 先贴合本批组框、放置新对象，再消解分批扩组压住已有邻居的碰撞；在 finish 前完成，推动也进入撤销和 patch。
+	// 先贴合本批组框、恢复显式尺寸，再放置新对象，最后消解分批扩组压住已有邻居的碰撞；在 finish 前完成，推动也进入撤销和 patch。
 	a.g.refitGroups(a.refit)
+	a.applyExplicitGroupSizes()
 	a.g.placeDeferred(a.pending)
 	moved := a.g.pushGroupOverlaps(a.g.grownGroups(g, a.refit), a.explicit)
 	res := finish(g, a.g, a.idMap)
 	res.Warnings = append(a.warnings, a.g.overlapWarnings(a.explicit, a.refit, moved)...)
 	return res, nil
+}
+
+// applyExplicitGroupSize 把本批显式指定的宽高重新写到组上（只覆盖给出了的那一维）。
+func (a *applier) applyExplicitGroupSize(n Node) {
+	if !n.IsGroup() {
+		return
+	}
+	if width, ok := a.groupWidths[n.ID()]; ok {
+		n["width"] = width
+	}
+	if height, ok := a.groupHeights[n.ID()]; ok {
+		n["height"] = height
+	}
+}
+
+func (a *applier) applyExplicitGroupSizes() {
+	for _, n := range a.g.Nodes {
+		a.applyExplicitGroupSize(n)
+	}
 }
 
 // unpend 把节点从待放置列表里去掉（它已经有了位置）。
@@ -105,6 +129,7 @@ func (a *applier) settle(grp Node) {
 	}
 	if len(a.g.members(grp.ID())) > 0 {
 		a.g.fitGroup(grp.ID())
+		a.applyExplicitGroupSize(grp)
 		skip := make(map[string]bool, len(a.pending))
 		for _, p := range a.pending {
 			skip[p] = true
@@ -157,13 +182,23 @@ func (a *applier) resolveGroup(ref string) (Node, error) {
 	return n, nil
 }
 
-// register 记录 tempId 到真实 id 的映射，重复的 tempId 会让后面的引用有歧义，直接拒绝。
+// register 记录 tempId 到真实 id 的映射，重复的 tempId 或与已有记录 id / 同批真实 id 冲突都会让引用有歧义，直接拒绝。
 func (a *applier) register(temp, id string) error {
 	if temp == "" {
 		return nil
 	}
 	if _, dup := a.idMap[temp]; dup {
 		return fmt.Errorf("tempId %q 重复", temp)
+	}
+	if temp != id && a.g.Node(temp) != nil {
+		return fmt.Errorf("tempId %q 与画布记录 id 冲突", temp)
+	}
+	if temp != id {
+		for _, mapped := range a.idMap {
+			if mapped == temp {
+				return fmt.Errorf("tempId %q 与同批记录 id 冲突", temp)
+			}
+		}
 	}
 	a.idMap[temp] = id
 	return nil
