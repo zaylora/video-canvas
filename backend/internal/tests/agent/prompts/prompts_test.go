@@ -123,6 +123,12 @@ func TestUser_MarksInjectedBlocksAsData(t *testing.T) {
 	}
 }
 
+func TestSystem_SkillCapabilityFallback(t *testing.T) {
+	if !strings.Contains(prompts.System("all"), "运行时能力提示") {
+		t.Fatal("小镜应知道如何处理工具能力不足")
+	}
+}
+
 func TestSystemWithSkills_Catalog(t *testing.T) {
 	items := []prompts.SkillItem{{Name: "script-breakdown", Description: "剧本拆镜"}, {Name: "demo", Description: "导入的技能"}}
 	got := prompts.SystemWithSkills("all", items)

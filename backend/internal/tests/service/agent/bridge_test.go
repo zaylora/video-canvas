@@ -87,6 +87,8 @@ type bridgeEnv struct {
 	br        *AgentBridge
 	rcs       map[string]RunContext // token() 发的句柄 → 运行上下文
 	now       *time.Time
+	frames    *fakeFrames
+	store     *fakeFrameStore
 }
 
 func newBridgeEnv(t *testing.T) *bridgeEnv { return newBridgeEnvWith(t, nil, &fakeWeb{}) }
@@ -99,6 +101,12 @@ func newBridgeEnvWithSkills(t *testing.T, lib SkillLibrary) *bridgeEnv {
 
 // newBridgeEnvWith 同 newBridgeEnv，可以指定技能库和联网能力（web 传 nil 表示没有联网能力）。
 func newBridgeEnvWith(t *testing.T, lib SkillLibrary, web provider.WebAccess) *bridgeEnv {
+	t.Helper()
+	return newBridgeEnvWithTune(t, lib, web, nil)
+}
+
+// newBridgeEnvWithTune 同 newBridgeEnvWith，并允许在创建桥前调整依赖（如移除抽帧器或帧存储）。
+func newBridgeEnvWithTune(t *testing.T, lib SkillLibrary, web provider.WebAccess, tune func(*BridgeDeps)) *bridgeEnv {
 	t.Helper()
 	e := newAgentEnv(t)
 	bill := &fakeBillingRepo{available: 100}
@@ -113,12 +121,19 @@ func newBridgeEnvWith(t *testing.T, lib SkillLibrary, web provider.WebAccess) *b
 	}}
 	str := &fakeStreamer{script: okStream("好的", llmgateway.Usage{InputTokens: 1_000_000, OutputTokens: 100_000})}
 	now := e.now
-	br := NewAgentBridge(BridgeDeps{
+	frames := &fakeFrames{dur: 10}
+	store := &fakeFrameStore{}
+	deps := BridgeDeps{
 		Repo: e.repo, Canvas: NewAgentCanvasService(e.repo, e.bc), Agent: e.svc, Billing: NewAgentBilling(bill),
 		Registry: reg, Secrets: fakeSecrets{"channel:ch1": "sk-test"}, Streamer: str, Skills: lib, Web: web,
 		Now: func() time.Time { return now }, RunUsage: &fakeRunUsage{bill: bill},
-	})
-	return &bridgeEnv{agentEnv: e, bill: bill, reg: reg, str: str, br: br, now: &now, webAccess: web}
+		Frames: frames, FrameStore: store,
+	}
+	if tune != nil {
+		tune(&deps)
+	}
+	br := NewAgentBridge(deps)
+	return &bridgeEnv{agentEnv: e, bill: bill, reg: reg, str: str, br: br, now: &now, webAccess: web, frames: frames, store: store}
 }
 
 // web 取注入的假联网能力。
