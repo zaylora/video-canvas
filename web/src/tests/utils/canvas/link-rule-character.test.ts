@@ -80,3 +80,37 @@ describe("角色卡的连线规则（设计 §8.2 第 5 条）", () => {
     expect(canLinkNodes(character, { kind: "video" })).toBe(true);
   });
 });
+
+test("角色卡只检查会参与生成的素材，声音不阻止连到图片", () => {
+  const large = "9007199254740993";
+  const voice = {
+    mode: "audio" as const,
+    origin: "upload" as const,
+    src: "/voice.wav",
+    assetId: large,
+  };
+  const role = { name: "小云", look: "日常", description: "", extras: [], voice };
+  const card = { ...character, character: role, assetId: "2" };
+  const movie = { kind: "video" as const, model: "v1", params: { op: "t2v" } };
+  const picture = { kind: "image" as const, model: "i1" };
+  setModels(omniVideo(), imageModel());
+  expect(canLinkNodes(card, picture)).toBe(true);
+  expect(canLinkNodes({ ...card, assetId: large }, picture)).toBe(false);
+  expect(canLinkNodes(card, movie)).toBe(false);
+  setModels(imageOnlyVideo());
+  expect(canLinkNodes(card, movie)).toBe(true);
+});
+
+test("仅参与本次参考的角色补充图会拦截连线，已用满额度时不误拦", () => {
+  const extras = [{ src: "/extra.png", assetId: "9007199254740993" }];
+  const card = {
+    ...character,
+    assetId: "7",
+    character: { name: "小云", look: "日常", description: "", voice: null, extras },
+  };
+  const picture = { kind: "image" as const, model: "i1" };
+  const model = imageModel();
+  setModels(omniVideo(), model);
+  expect(canLinkNodes(card, picture)).toBe(false);
+  expect(canLinkNodes(card, { ...picture, params: { images: [1, 2, 3] } })).toBe(true);
+});

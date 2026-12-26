@@ -149,6 +149,19 @@ describe("视频、音频参考（与画布同一套规则：生成方式由用�
     expect(state.input).toMatchObject({ op: "omni", images: [1], videos: [2], audios: [3] });
   });
 
+  test("参考视频编号过大时禁止发送，并提示更换素材", () => {
+    const state = evaluateSend({
+      ...base,
+      model: video,
+      params: omni,
+      refs: [done("9007199254740993", "video")],
+    });
+    expect(state.canSend).toBe(false);
+    expect(state.hint).toContain("参考视频编号");
+    expect(state.hint).toContain("更换素材");
+    expect(state.input).toEqual({});
+  });
+
   test("按种类分别限制数量：视频最多 1 个", () => {
     const state = evaluateSend({
       ...base,
