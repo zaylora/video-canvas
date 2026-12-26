@@ -5,6 +5,11 @@
 # 用法: ./scripts/start.sh        Ctrl+C 同时停止前后端
 set -euo pipefail
 
+# 在调用构建、前端和 Agent 之前取出主密钥，仅在启动后端的子进程里导出。
+unset backend_secret
+backend_secret="${APP_AI_SECRET_KEY:-}"
+unset APP_AI_SECRET_KEY
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_DIR="$ROOT/backend"
 WEB_DIR="$ROOT/web"
@@ -14,6 +19,15 @@ if [ -f "$BACKEND_DIR/configs/config.local.yaml" ]; then
   CONFIG="configs/config.local.yaml"
 else
   CONFIG="configs/config.yaml"
+fi
+
+if [[ ! "$backend_secret" =~ [^[:space:]] ]] && [ -f "$BACKEND_DIR/.ai-secret-key.local" ]; then
+  backend_secret="$(<"$BACKEND_DIR/.ai-secret-key.local")"
+  backend_secret="${backend_secret%$'\r'}"
+fi
+if [[ ! "$backend_secret" =~ [^[:space:]] ]]; then
+  backend_secret=""
+  echo "[提示] 未配置 APP_AI_SECRET_KEY，渠道凭证无法正常保存或读取。请设置环境变量或提供 backend/.ai-secret-key.local 后重启。" >&2
 fi
 
 command -v go >/dev/null 2>&1 || { echo "[错误] 未找到 go，请先安装 Go" >&2; exit 1; }
@@ -82,8 +96,9 @@ else
 fi
 
 echo "==> 启动后端 (配置: $CONFIG)"
-(cd "$BACKEND_DIR" && exec env ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$BIN" -c "$CONFIG") &
+(cd "$BACKEND_DIR" && export APP_AI_SECRET_KEY="$backend_secret" && exec env ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$BIN" -c "$CONFIG") &
 BACKEND_PID=$!
+unset backend_secret
 
 echo "==> 启动前端 ($PM run dev)"
 (cd "$WEB_DIR" && exec "$PM" run dev) &

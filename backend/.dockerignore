@@ -2,6 +2,7 @@
 bin
 data
 configs/*.local.yaml
+.ai-secret-key.local
 **/*_test.go
 Dockerfile.dev
 .air.toml

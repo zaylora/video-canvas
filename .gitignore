@@ -8,6 +8,7 @@
 /backend/data/
 /backend/logs/
 /backend/configs/*.local.yaml
+/backend/.ai-secret-key.local
 
 # Agent 运行时（Node）依赖和构建产物
 /agent/node_modules/
