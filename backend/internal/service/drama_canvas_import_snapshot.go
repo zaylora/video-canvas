@@ -23,7 +23,7 @@ type dramaImportSource struct {
 }
 
 // readDramaImport gathers the saved project and its authoritative clip data inside the preview transaction.
-func readDramaImport(ctx context.Context, repo *repository.DramaCanvasImportRepository, tx repository.DramaTx, user, dramaID uint64, scope model.DramaCanvasImportScope) (*dramaImportSource, error) {
+func readDramaImport(ctx context.Context, repo repository.DramaCanvasImportSnapshot, tx repository.DramaTx, user, dramaID uint64, scope model.DramaCanvasImportScope) (*dramaImportSource, error) {
 	project, err := tx.Project(ctx, user, dramaID, false)
 	if err != nil {
 		return nil, err
