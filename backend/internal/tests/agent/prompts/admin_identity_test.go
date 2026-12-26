@@ -56,3 +56,12 @@ func TestAdmin_ManagementScope(t *testing.T) {
 		t.Fatal("残留旧能力限制")
 	}
 }
+
+func TestReferenceDurationAdmin(t *testing.T) {
+	text := prompts.Admin([]byte(`{}`))
+	for _, term := range []string{"max_total_seconds", "分别累计", "未知时长"} {
+		if !strings.Contains(text, term) {
+			t.Errorf("后台助手需说明参考时长规则 %s", term)
+		}
+	}
+}

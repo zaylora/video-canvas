@@ -1,4 +1,10 @@
 {
+  "errors.task.assetInput": "Invalid generation parameters: {{details}}",
+  "errors.task.videoDuration": "Total video reference duration cannot exceed {{max}} seconds",
+  "errors.task.audioDuration": "Total audio reference duration cannot exceed {{max}} seconds",
+  "errors.task.refMissing": "Asset not found",
+  "errors.task.refKind": "Asset type does not match",
+  "errors.task.refSize": "Each asset must be no larger than {{max}} MB",
   "test.greeting": "Hello, {{name}}",
   "errors.10000": "Internal server error",
   "errors.10001": "Invalid parameters",

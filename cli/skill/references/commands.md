@@ -63,6 +63,8 @@
 `model show` 读的是 `capabilities`：`ops` 是生成方式（如 t2i / i2v / omni），`params` 是「名字 → 字段」的对象
 （`type` 为 `enum` / `number` / `boolean`），`refs` 是各类参考素材的开关与上限，`prompt.max` 是提示词字数上限。
 
+`refs.video.max_total_seconds` 和 `refs.audio.max_total_seconds` 分别限制参考视频和音频的总秒数。省略或 0 表示不限制。素材时长未知时仍需上游校验。
+
 本地素材上传：
 
 | 命令           | 参数         | 返回                                                     |

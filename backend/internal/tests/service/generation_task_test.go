@@ -437,11 +437,15 @@ func (e *fakeTaskExecutor) Download(ctx context.Context, snap *provider.Snapshot
 }
 
 type fakeTaskAssets struct {
+	onGet func(uint64)
 	items map[uint64]*model.Asset
 	err   error
 }
 
 func (a *fakeTaskAssets) Get(ctx context.Context, userID, id uint64) (*model.Asset, error) {
+	if a.onGet != nil {
+		a.onGet(id)
+	}
 	if a.err != nil {
 		return nil, a.err
 	}
@@ -993,6 +997,72 @@ func TestGenerationTaskService_Create_ErrorMessageContainsFieldErrors(t *testing
 	}
 	if e.HTTPStatus() != 400 {
 		t.Fatalf("应为 400：%d", e.HTTPStatus())
+	}
+}
+
+// 对每种媒体分别按毫秒累计，沿用归属校验读取的素材信息，失败不能留下任务或冻结积分。
+func TestGenerationTaskService_Create_ReferenceDuration(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		limit        int64
+		video, audio []int64
+		want         string
+	}{
+		{"两类各自恰好 30 秒", 30, []int64{14001, 15999}, []int64{9000, 21000}, ""},
+		{"视频多一毫秒", 30, []int64{15001, 15000}, []int64{30000}, "视频"},
+		{"音频多一毫秒", 30, []int64{30000}, []int64{20000, 10001}, "音频"},
+		{"未知时长交上游", 30, []int64{0, 30000}, []int64{-1}, ""},
+		{"未知时长不能掩盖已知超限", 30, []int64{-1, 30001}, nil, "视频"},
+		{"未配置沿用原逻辑", 0, []int64{50000}, []int64{40000}, ""},
+		{"每类只报告一次", 30, []int64{30001, 40000}, nil, "视频"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newTaskSvcEnv(defaultTaskLimits())
+			env.repo.addCredit(1, 50, 0)
+			caps := &env.registry.snap.Model.Capabilities
+			caps.Ops = []string{modelcfg.OpOmni}
+			if err := json.Unmarshal(fmt.Appendf(nil, `{"on":true,"max":3,"max_mb":50,"max_total_seconds":%d}`, tc.limit), &caps.Refs.Video); err != nil {
+				t.Fatal(err)
+			}
+			caps.Refs.Audio = caps.Refs.Video
+			req := validCreateReq()
+			for _, media := range []struct {
+				key, kind string
+				durations []int64
+			}{{"videos", "video", tc.video}, {"audios", "audio", tc.audio}} {
+				var ids []uint64
+				for _, ms := range media.durations {
+					id := uint64(len(env.assets.items) + 1)
+					env.assets.items[id] = &model.Asset{ID: id, UserID: 1, Kind: media.kind, DurationMs: ms}
+					ids = append(ids, id)
+				}
+				req.Input[media.key] = ids
+			}
+			var reads int
+			env.assets.onGet = func(uint64) { reads++ }
+			_, err := createSingle(context.Background(), env.svc, 1, "", req)
+			if reads != len(env.assets.items) {
+				t.Fatalf("已校验 %d 个素材，实际读取 %d 次", len(env.assets.items), reads)
+			}
+			if tc.want == "" {
+				assertTaskCode(t, err, 0)
+				return
+			}
+			assertTaskCode(t, err, errcode.ErrTaskInput.Code)
+			ctx := i18n.WithLocale(context.Background(), i18n.EnUS)
+			_, enErr := createSingle(ctx, env.svc, 1, "", req)
+			assertTaskCode(t, enErr, errcode.ErrTaskInput.Code)
+			media := map[string]string{"视频": "video", "音频": "audio"}[tc.want]
+			if !strings.Contains(enErr.Error(), "Invalid generation parameters") || strings.Count(enErr.Error(), "Total "+media+" reference duration cannot exceed 30 seconds") != 1 {
+				t.Fatalf("英文应说明超限种类和上限：%v", enErr)
+			}
+			if strings.Count(err.Error(), tc.want+"参考素材总时长不能超过 30 秒") != 1 {
+				t.Fatalf("应说明超限种类与上限：%v", err)
+			}
+			if len(env.repo.tasks) != 0 || len(env.repo.ledger) != 0 || env.repo.credits[1].Frozen != 0 {
+				t.Fatal("超限时不应创建任务或冻结积分")
+			}
+		})
 	}
 }
 

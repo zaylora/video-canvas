@@ -375,3 +375,16 @@ func TestAgentBridge_PlatformTaskStates(t *testing.T) {
 		t.Errorf("查不到的任务标 missing：%+v", g)
 	}
 }
+
+func TestReferenceDurationModelList(t *testing.T) {
+	var caps modelcfg.Capabilities
+	if err := json.Unmarshal([]byte(`{"ops":["omni"],"refs":{"video":{"on":true,"max_total_seconds":30},"audio":{"on":false,"max_total_seconds":15}}}`), &caps); err != nil {
+		t.Fatal(err)
+	}
+	e := newGenEnv(t, "all")
+	e.reg.models = []provider.ModelInfo{{Key: "video", Kind: "video", Capabilities: caps}}
+	res := e.tool(t, e.tok, "model_list", map[string]any{"kind": "video"})
+	if res.IsError || !strings.Contains(res.Content, `"ref_limits"`) || !strings.Contains(res.Content, `"max_total_seconds":30`) || strings.Contains(res.Content, `"max_total_seconds":15`) || !strings.Contains(res.Content, `"video":true`) {
+		t.Fatalf("应只展示开启的参考限制，保留原有开关：%s", res.Content)
+	}
+}

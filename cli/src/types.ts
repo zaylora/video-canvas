@@ -197,6 +197,7 @@ export interface ModelRefSpec {
   on?: boolean;
   max?: number;
   max_mb?: number;
+  max_total_seconds?: number;
   [key: string]: unknown;
 }
 

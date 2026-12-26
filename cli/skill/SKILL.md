@@ -132,6 +132,8 @@ vc generate video --model MODEL --ref-image 123 --require-filed-image 123 --prom
 
 `--require-filed-image` 可重复填写，素材 ID 必须出现在这次实际使用的图片中。所选渠道备案可用后才能严格生成。未指定生成方式时，严格生成默认使用全能参考 `omni`，锁帧请求使用 `i2v`。
 
+模型声明 `max_total_seconds` 时，分别核对参考视频和音频的总时长。未知时长不能当作已经验证通过。
+
 **首帧 / 尾帧用专用参数**：只给 `--ref-image` 时走的是「参考生成」——图片影响风格与内容，但不锁首帧。
 要锁帧用 `--first-frame` / `--last-frame`（内部就是 keyframe 模式，第一张为首帧、第二张为尾帧）：
 
