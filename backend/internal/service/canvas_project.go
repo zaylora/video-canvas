@@ -97,13 +97,19 @@ func (s *CanvasProjectService) Create(ctx context.Context, userID uint64, req *m
 	return p, nil
 }
 
-// Get 查询画布详情，只能查到当前用户自己的画布。
-func (s *CanvasProjectService) Get(ctx context.Context, userID, id uint64) (*model.CanvasProject, error) {
+// StoredSnapshot 读取所有者已保存的画布，跳过打开短剧时的文稿与片段同步。
+func (s *CanvasProjectService) StoredSnapshot(ctx context.Context, userID, id uint64) (*model.CanvasProject, error) {
 	// 按 id + user_id 查询，别人的画布和不存在的画布统一返回「画布不存在」，避免暴露画布是否存在
 	p, err := s.repo.GetByID(ctx, userID, id)
 	if errors.Is(err, repository.ErrNotFound) {
 		return nil, errcode.ErrCanvasNotFound
 	}
+	return p, err
+}
+
+// Get 查询画布详情，打开旧短剧前按需同步文稿和片段。
+func (s *CanvasProjectService) Get(ctx context.Context, userID, id uint64) (*model.CanvasProject, error) {
+	p, err := s.StoredSnapshot(ctx, userID, id)
 	if err != nil || p.DramaID == nil {
 		return p, err
 	}

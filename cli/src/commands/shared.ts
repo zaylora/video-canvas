@@ -1,4 +1,5 @@
 // 各命令共用的小工具：输出、读写 JSON 文件、令牌与 API 地址、终端确认。
+import { cliText } from "../locale.ts";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
@@ -33,17 +34,31 @@ export function emit(ctx: Ctx, data: unknown, human: string): void {
 /** 读 JSON 文件；路径写错或内容不是 JSON 都属于用法错误（退出码 2）。 */
 export function readJSONFile(file: unknown): JSONValue {
   if (file === true || typeof file !== "string")
-    throw new APIError(-1, "需要一个 JSON 文件路径", 2);
+    throw new APIError(-1, cliText("需要一个 JSON 文件路径", "Provide a path to a JSON file."), 2);
   let text: string;
   try {
     text = fs.readFileSync(file, "utf8");
   } catch (err) {
-    throw new APIError(-1, `读取 ${file} 失败：${errorMessage(err)}`, 2);
+    throw new APIError(
+      -1,
+      cliText(
+        `读取 ${file} 失败：${errorMessage(err)}`,
+        `Cannot read ${file}: ${errorMessage(err)}`,
+      ),
+      2,
+    );
   }
   try {
     return JSON.parse(text);
   } catch (err) {
-    throw new APIError(-1, `${file} 不是合法 JSON：${errorMessage(err)}`, 2);
+    throw new APIError(
+      -1,
+      cliText(
+        `${file} 不是合法 JSON：${errorMessage(err)}`,
+        `Invalid JSON in ${file}: ${errorMessage(err)}`,
+      ),
+      2,
+    );
   }
 }
 
@@ -169,7 +184,17 @@ export async function askYes(
       // 输入流在给出答案之前就结束（Ctrl-D、管道关闭）：question 的 Promise 永远不会落定，
       // 进程会静默地以 0 退出——必须自己接住 close，明确按「取消」处理。
       rl.once("close", () =>
-        reject(new APIError(-1, "输入已结束（Ctrl-D 或管道关闭），没有收到确认，已取消", 0, 4)),
+        reject(
+          new APIError(
+            -1,
+            cliText(
+              "输入已结束（Ctrl-D 或管道关闭），没有收到确认，已取消",
+              "Input ended without confirmation. Cancelled.",
+            ),
+            0,
+            4,
+          ),
+        ),
       );
       rl.question(question).then(resolve, reject);
     });
@@ -184,13 +209,24 @@ export async function askYes(
  * what 是动作名，hint 说明脚本里该怎么办。
  */
 export function requireInteractive(ctx: Ctx, what: string, hint: string): void {
-  if (ctx.json) throw new APIError(-1, `${what}必须先由人确认，不能与 --json 一起用；${hint}`, 2);
+  if (ctx.json)
+    throw new APIError(
+      -1,
+      cliText(
+        `${what}必须先由人确认，不能与 --json 一起用；${hint}`,
+        `${what} requires interactive confirmation and cannot be used with --json. ${hint}`,
+      ),
+      2,
+    );
   if (!process.stdin.isTTY || !process.stderr.isTTY)
     throw new APIError(
       -1,
       [
-        `${what}需要交互确认：当前终端不是交互式的，已拒绝执行。`,
-        `请在终端里手动执行；${hint}`,
+        cliText(
+          `${what}需要交互确认：当前终端不是交互式的，已拒绝执行。`,
+          `${what} requires interactive confirmation. No terminal is available.`,
+        ),
+        cliText(`请在终端里手动执行；${hint}`, `Run the command in a terminal. ${hint}`),
       ].join("\n"),
       2,
     );

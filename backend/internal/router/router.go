@@ -209,6 +209,7 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		canvas.POST("", h.CanvasProject.Create)
 		canvas.GET("", h.CanvasProject.List)
 		canvas.GET("/:id", h.CanvasProject.Get)
+		canvas.GET("/:id/snapshot", h.CanvasProject.StoredSnapshot)
 		if imports := h.DramaCanvasImport; imports != nil {
 			canvas.GET("/:id/drama-import", imports.Origin)
 		}

@@ -114,6 +114,12 @@ export interface Canvas {
   collaboration_active?: boolean;
   collaboration_epoch?: WireVersion;
   collaboration_role?: "owner" | "editor" | "viewer";
+  collaboration_capabilities?: {
+    protocolVersion: number;
+    maxRecordsPerBatch: number;
+    maxBatchBytes: number;
+    actions: string[];
+  };
   [key: string]: unknown;
 }
 
@@ -138,6 +144,8 @@ export interface OpsResult {
   revision: number;
   changes?: OpsChange[];
   warnings?: string[];
+  /** 新建节点的临时 id（或 key）→ 服务端生成的节点 id。 */
+  id_map?: Record<string, string>;
 }
 
 // ---------------------------------------------------------------------------

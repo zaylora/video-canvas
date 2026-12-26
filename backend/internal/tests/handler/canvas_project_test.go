@@ -97,6 +97,7 @@ func newCanvasRouter() (*gin.Engine, *fakeCanvasRepo) {
 	g.POST("", h.Create)
 	g.GET("", h.List)
 	g.GET("/:id", h.Get)
+	g.GET("/:id/snapshot", h.StoredSnapshot)
 	g.POST("/:id/drama-layout", h.DramaLayout)
 	g.PUT("/:id", h.Update)
 	g.DELETE("/:id", h.Delete)
@@ -301,5 +302,24 @@ func TestCanvasDramaLayoutPreview(t *testing.T) {
 		if status == 400 && resp["code"] != float64(errcode.ErrInvalidParams.Code) {
 			t.Fatal(resp)
 		}
+	}
+}
+
+func TestCanvasStoredSnapshot(t *testing.T) {
+	r, repo := newCanvasRouter()
+	repo.items[1] = &model.CanvasProject{BaseModel: model.BaseModel{ID: 1}, UserID: 1, Title: "镜头", Revision: 7, PayloadJSON: datatypes.JSON(`{"nodes":[{"id":"n"}]}`)}
+	path := "/api/v1/canvas/" + idcodec.Encode(1) + "/snapshot"
+	status, resp := canvasCall(t, r, http.MethodGet, path, "")
+	if status != http.StatusOK {
+		t.Fatal(status, resp)
+	}
+	data := resp["data"].(map[string]any)
+	if data["revision"] != float64(7) || len(data["payload_json"].(map[string]any)["nodes"].([]any)) != 1 {
+		t.Fatal(data)
+	}
+	repo.items[1].UserID = 2
+	status, _ = canvasCall(t, r, http.MethodGet, path, "")
+	if status != http.StatusNotFound {
+		t.Fatalf("非所有者读取快照得到 %d", status)
 	}
 }

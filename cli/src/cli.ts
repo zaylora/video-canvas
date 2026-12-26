@@ -88,6 +88,7 @@ import { credentialsPath, loadCredentials } from "./config.ts";
 import { diagnostics, diagnosticBase } from "./commands/status.ts";
 import { CLI_CHANNEL, cliInfo, cliVersion } from "./meta.ts";
 import { cliText } from "./locale.ts";
+import { canvasWorkflowBuild } from "./commands/workflow.ts";
 import { ENGLISH_USAGE } from "./usage-en.ts";
 import type { Args, Ctx, Flags } from "./types.ts";
 import { fetchLatestVersion, isNewer, upgradeHint } from "./update.ts";
@@ -170,6 +171,7 @@ const USAGE = cliText(
                                         新图会让现有节点消失时，需要在终端里确认
 
 画布节点级编辑（每次都要在终端确认；这是约定性的软闸门，不是安全边界）
+  canvas workflow build <code> --input <文件|-> [--dry-run]
   canvas node add <code> --kind <script|image|video|audio> [--label 标题] [--text 正文] [--prompt 提示词]
                         [--model 模型] [--at x,y]（协作画布省略坐标时放在已有内容右侧）
   canvas node set <code> <节点id> [--label 标题] [--text 正文] [--prompt 提示词] [--model 模型]
@@ -329,6 +331,14 @@ async function runCanvas(ctx: Ctx, positional: string[], flags: Flags): Promise<
       return canvasGraph(ctx, args);
     case "save":
       return canvasSave(ctx, args);
+    case "workflow":
+      if (rest[0] !== "build")
+        throw new APIError(
+          -1,
+          "用法：canvas workflow build <画布> --input <文件|-> [--dry-run]",
+          2,
+        );
+      return canvasWorkflowBuild(ctx, { positional: rest.slice(1), flags });
     case "node":
       return runCanvasNode(ctx, rest, flags);
     case "edge":
@@ -620,7 +630,7 @@ main(process.argv.slice(2)).catch((err: unknown) => {
         `${JSON.stringify({ ok: false, error: { code: err.code, message: err.message, ...(err instanceof CollaborationError && { reason: err.reason, details: err.details }) }, data: err.data })}\n`,
       );
     } else {
-      process.stderr.write(`错误：${err.message}\n`);
+      process.stderr.write(`${cliText("错误：", "Error: ")}${err.message}\n`);
     }
     // exitCode 优先：task wait 超时用 3，与「任务失败」的 1 区分开
     process.exitCode = err.exitCode ?? (err.status === 2 ? 2 : 1);
@@ -630,7 +640,9 @@ main(process.argv.slice(2)).catch((err: unknown) => {
   if (wantsJson) {
     process.stdout.write(`${JSON.stringify({ ok: false, error: { code: -1, message } })}\n`);
   } else {
-    process.stderr.write(`错误：${err instanceof Error ? err.stack : message}\n`);
+    process.stderr.write(
+      `${cliText("错误：", "Error: ")}${err instanceof Error ? err.stack : message}\n`,
+    );
   }
   process.exitCode = 1;
 });
