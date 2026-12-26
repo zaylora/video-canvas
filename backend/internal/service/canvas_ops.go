@@ -157,6 +157,9 @@ func (s *CanvasProjectService) ApplyOps(ctx context.Context, userID, id uint64, 
 	if err != nil {
 		return nil, err
 	}
+	if err := checkStageChange(cv.PayloadJSON, payload); err != nil {
+		return nil, err
+	}
 	saved, err := s.repo.Update(ctx, userID, id, req.Revision, map[string]any{
 		"payload_json": datatypes.JSON(payload),
 	})

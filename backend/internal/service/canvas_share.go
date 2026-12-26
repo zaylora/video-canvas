@@ -105,6 +105,8 @@ func canvasShareError(err error) error {
 		return errcode.ErrCanvasDeliveryBusy
 	case errors.Is(err, provider.ErrAssetNotFound), errors.Is(err, ErrAssetUnreadable), errors.Is(err, ErrAssetNotFoundByHash):
 		return errcode.ErrAssetNotFound.WithText("errors.canvas.missingMedia", "画布引用的素材缺失或不可读取", nil)
+	case errors.Is(err, canvasdoc.ErrStage3DTransfer):
+		return stageTransferError()
 	case errors.Is(err, canvasdoc.ErrInvalid):
 		return errcode.ErrCanvasPayload.WithText("errors.canvas.undeliverableMedia", "画布中有无法独立交付的内容，请检查素材引用", nil)
 	default:

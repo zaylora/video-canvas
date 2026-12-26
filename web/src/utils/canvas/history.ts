@@ -34,7 +34,12 @@ const TASK_FIELDS = [
 /**
  * 导演台场景：编辑器有自己的撤销栈，画布撤销（比如撤销挪节点）不能把场景倒回快照时的样子。
  */
-const LIVE_FIELDS = [...TASK_FIELDS, "scene"] as const satisfies readonly (keyof CanvasNodeData)[];
+const LIVE_FIELDS = [
+  ...TASK_FIELDS,
+  "scene",
+  "stage3d",
+  "stage3dBackup",
+] as const satisfies readonly (keyof CanvasNodeData)[];
 
 /**
  * 声音任务回填写的是 character.voice（不在任务字段里，用户上传 / 绑定也写它，撤销要能倒回），

@@ -7,6 +7,7 @@ import { useOutpaintStore } from "@/store/outpaint";
 import { useTrimStore } from "@/store/trim";
 import type { CanvasNodeData } from "@/types";
 import { createDefaultScene } from "@/utils/director/scene";
+import { storedStageNotice } from "@/utils/director/stored-stage";
 import { supportsWebGL2 } from "@/utils/director/webgl";
 
 /**
@@ -19,6 +20,11 @@ export function openDirector(
   data: CanvasNodeData,
   options?: { exportOnOpen?: boolean },
 ) {
+  const notice = storedStageNotice(data.stage3d);
+  if (notice) {
+    toast.info(i18n.t(notice, { ns: "director" }));
+    return;
+  }
   if (!supportsWebGL2()) {
     toast(i18n.t("director:open.noWebgl"));
     return;

@@ -14,10 +14,16 @@ import (
 	. "video-canvas/internal/service"
 )
 
-// fakeCanvasUpdateRepo 只实现更新路径，嵌入接口让意外的重查直接使测试失败。
+// fakeCanvasUpdateRepo 只允许整图写入前读取一次，并校验禁止写后重查。
 type fakeCanvasUpdateRepo struct {
 	CanvasProjectRepo
+	reads  int
 	update func(context.Context, uint64, uint64, uint64, map[string]any) (*model.CanvasProject, error)
+}
+
+func (r *fakeCanvasUpdateRepo) GetByID(context.Context, uint64, uint64) (*model.CanvasProject, error) {
+	r.reads++
+	return &model.CanvasProject{Revision: 10, PayloadJSON: datatypes.JSON(`{"nodes":[]}`)}, nil
 }
 
 func (r *fakeCanvasUpdateRepo) Update(ctx context.Context, userID, id, revision uint64, fields map[string]any) (*model.CanvasProject, error) {
@@ -65,6 +71,9 @@ func TestCanvasProjectService_Update(t *testing.T) {
 				return saved, nil
 			}}
 			got, err := NewCanvasProjectService(repo).Update(ctx, 3, 7, &tt.req)
+			if repo.reads > 1 || (len(tt.req.PayloadJSON) == 0 && repo.reads != 0) {
+				t.Fatalf("读取次数错误 %d", repo.reads)
+			}
 			if called != tt.called {
 				t.Fatalf("仓储调用=%v，期望=%v", called, tt.called)
 			}

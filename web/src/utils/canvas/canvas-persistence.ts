@@ -93,6 +93,8 @@ export function serializeGraph(
       }
       const { status, ...rest } = node.data;
       const interrupted = isOutpaintInFlight(node.data);
+      const hasStage = rest.kind === "director" && rest.stage3d !== undefined;
+      const scene = hasStage ? rest.stage3dBackup : rest.scene;
       const data = {
         kind: rest.kind,
         label: rest.label,
@@ -135,7 +137,8 @@ export function serializeGraph(
         ...(rest.activeOutputId !== undefined ? { activeOutputId: rest.activeOutputId } : {}),
         ...(rest.outpaintFrom !== undefined ? { outpaintFrom: rest.outpaintFrom } : {}),
         ...(rest.timeline !== undefined ? { timeline: rest.timeline } : {}),
-        ...(rest.scene !== undefined ? { scene: rest.scene } : {}),
+        ...(scene !== undefined ? { scene } : {}),
+        ...(hasStage ? { stage3d: rest.stage3d } : {}),
         ...(rest.character !== undefined ? { character: rest.character } : {}),
         ...(rest.storyboard !== undefined ? { storyboard: rest.storyboard } : {}),
         ...(rest.voiceTaskId !== undefined ? { voiceTaskId: rest.voiceTaskId } : {}),
@@ -174,12 +177,16 @@ export function serializeGraph(
 }
 
 /**
- * 导演台节点读档时校验场景：结构不对或缺失就换成默认场景，节点照常能打开；
- * 别的种类的节点原样返回。
+ * 只有旧版导演台需要规整或补齐场景。新版舞台的旧场景可能是唯一的恢复副本，
+ * 要和编辑器使用的场景隔离，避免移动其他节点也改变存档。
  */
 function withDirectorScene<T extends { data: unknown }>(node: T): T {
-  const data = node.data as { kind?: string; scene?: unknown };
+  const data = node.data as { kind?: string; scene?: unknown; stage3d?: unknown };
   if (data.kind !== "director") return node;
+  if (data.stage3d !== undefined) {
+    const { scene, ...rest } = data;
+    return { ...node, data: { ...rest, stage3dBackup: scene } };
+  }
   return { ...node, data: { ...data, scene: normalizeScene(data.scene) ?? createDefaultScene() } };
 }
 

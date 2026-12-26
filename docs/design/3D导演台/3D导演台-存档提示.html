@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D 导演台 · 存档提示</title>
+<style>
+:root{--bg:oklch(1 0 0);--fg:oklch(.145 0 0);--card:oklch(1 0 0);--muted:oklch(.97 0 0);--secondary:oklch(.556 0 0);--border:oklch(.922 0 0)}
+@media(prefers-color-scheme:dark){:root{--bg:oklch(.145 0 0);--fg:oklch(.985 0 0);--card:oklch(.205 0 0);--muted:oklch(.269 0 0);--secondary:oklch(.708 0 0);--border:oklch(1 0 0 / 10%)}}
+body{background:var(--bg);color:var(--fg);font:14px/1.55 system-ui;margin:0 auto;max-width:1050px;padding:6vw 4vw}
+h1{font-size:22px;font-weight:600}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,296px),1fr));gap:22px;margin-top:36px}
+h2{font-size:13px;color:var(--secondary);font-weight:500}
+article{background:var(--card);border:1px solid var(--border);padding:10px;border-radius:16px}
+header{font-weight:500;margin:0 2px 9px}
+section{box-sizing:border-box;min-height:166px;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;border-radius:10px;background:var(--muted);padding:14px;gap:8px}
+p{text-wrap:balance;font-size:12px;color:var(--secondary);margin:0;max-width:20em}
+svg{width:27px;height:27px;color:var(--secondary);stroke:currentColor;stroke-width:1.6;fill:none}
+b{font-size:14px;font-weight:550}span{padding:6px 12px;border-radius:9px;color:var(--bg);background:var(--fg);font-size:13px}
+</style>
+<h1>3D 导演台 · 打开已有画布</h1>
+<svg style="display:none"><symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol></svg>
+<main>
+<div><h2>可编辑的旧场景</h2><article><header>导演台 1</header><section><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg><p>在 3D 空间中设计角色、机位与镜头</p><span>进入导演台</span></section></article></div>
+<div><h2>版本不兼容</h2><article><header>导演台 1</header><section><svg><use href="#lock"/></svg><b>舞台只读</b><p>当前编辑器不支持该存档版本。请用兼容版本打开，原场景已保留。</p></section></article></div>
+<div><h2>存档异常</h2><article><header>导演台 1</header><section><svg><use href="#lock"/></svg><b>舞台只读</b><p>无法读取场景。原存档已保留，请从备份恢复。</p></section></article></div>
+</main>
+</html>

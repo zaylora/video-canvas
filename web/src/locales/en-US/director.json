@@ -132,6 +132,9 @@
   },
   "title": "Director Studio",
   "nodeBody": {
+    "readOnly": "Read-only stage",
+    "unsupported": "This editor cannot open this version. Your scene is intact. Open it in a compatible editor.",
+    "unreadable": "The scene could not be read. The original data was kept. Restore from a backup.",
     "intro": "Design characters, camera positions, and shots in 3D",
     "enter": "Open Director Studio"
   },
