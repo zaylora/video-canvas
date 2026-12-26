@@ -213,6 +213,54 @@ test("状态公布协议能力，计划遵守站点批次上限和支持的版�
   assert.ok(!site.requests.some(({ method }) => method === "POST"));
 });
 
+test("个人画布 status 只查元数据，get 仍读取完整画布", async (context) => {
+  const views: (string | null)[] = [];
+  const site = await startSite(({ path, query }) => {
+    if (path.endsWith("/collaboration"))
+      return { status: 404, body: { code: 30001, msg: "画布不存在" } };
+    if (path.endsWith("/canvas/c1")) {
+      const view = query.get("view");
+      views.push(view);
+      return ok(view === "metadata" ? { ...canvas, payload_json: null } : canvas);
+    }
+  });
+  context.after(() => site.close());
+  const env = { XDG_CONFIG_HOME: tempConfig({ base: site.base, token: "t" }) };
+  const status = await runCli(["canvas", "status", "c1", "--json"], env);
+  assert.equal(status.code, 0, status.stderr);
+  assert.deepEqual(views, ["metadata"]);
+  assert.deepEqual(JSON.parse(status.stdout).data, {
+    canvasId: "c1",
+    title: canvas.title,
+    mode: "personal",
+    revision: "7",
+    role: "owner",
+  });
+  const detail = await runCli(["canvas", "get", "c1", "--json"], env);
+  assert.equal(detail.code, 0, detail.stderr);
+  assert.deepEqual(views, ["metadata", null]);
+  assert.deepEqual(JSON.parse(detail.stdout).data.payload_json, graph);
+});
+
+test("status 探测期间开启协作时提示重试，不按个人画布继续读取", async (context) => {
+  const site = await startSite(({ path, query }) => {
+    if (path.endsWith("/collaboration"))
+      return { status: 409, body: { code: 30018, msg: "协作会话已变更" } };
+    if (path.endsWith("/canvas/c1") && query.get("view") === "metadata")
+      return ok({
+        ...canvas,
+        payload_json: null,
+        collaboration_active: true,
+        collaboration_epoch: 4,
+      });
+  });
+  context.after(() => site.close());
+  const env = { XDG_CONFIG_HOME: tempConfig({ base: site.base, token: "t" }) };
+  const status = await runCli(["canvas", "status", "c1", "--json"], env);
+  assert.notEqual(status.code, 0);
+  assert.match(JSON.parse(status.stdout).error.message, /协作会话已变更/);
+});
+
 test("普通共享查看者通过只读入口获取画布", async (context) => {
   const site = await startSite((request) => {
     if (request.path.endsWith("/reader")) return ok(canvas);
@@ -226,6 +274,10 @@ test("普通共享查看者通过只读入口获取画布", async (context) => {
   const result = await runCli(["canvas", "get", "c1", "--json"], env);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).data.collaboration_role, "viewer");
+  const status = await runCli(["canvas", "status", "c1", "--json"], env);
+  assert.equal(status.code, 0, status.stderr);
+  assert.equal(JSON.parse(status.stdout).data.mode, "shared");
+  assert.equal(JSON.parse(status.stdout).data.role, "viewer");
 });
 
 test("watch 按连续版本输出增量，保留被裁剪的空版本", async (context) => {

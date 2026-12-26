@@ -33,6 +33,16 @@ func (r *CanvasProjectRepository) GetByID(ctx context.Context, userID, id uint64
 	})
 }
 
+// GetMetadataByID 只读所有者的画布状态，不加载正文，也不组装协作节点。
+func (r *CanvasProjectRepository) GetMetadataByID(ctx context.Context, userID, id uint64) (*model.CanvasProject, error) {
+	var p model.CanvasProject
+	err := r.db.WithContext(ctx).Omit("PayloadJSON").Where("id = ? AND user_id = ?", id, userID).Take(&p).Error
+	if err != nil {
+		return nil, translate(err)
+	}
+	return &p, nil
+}
+
 // CanvasesByIDs 按用户和画布 ID 返回当前图；协作画布在同一只读快照内组装活动节点，不包含已软删画布。
 func (r *CanvasProjectRepository) CanvasesByIDs(ctx context.Context, userID uint64, ids []uint64) ([]model.CanvasPayloadRow, error) {
 	if len(ids) == 0 {

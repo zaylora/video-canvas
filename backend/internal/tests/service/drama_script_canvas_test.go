@@ -2,11 +2,13 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"video-canvas/internal/agent/canvasgraph"
 	"video-canvas/internal/model"
+	"video-canvas/internal/pkg/errcode"
 	"video-canvas/internal/pkg/idcodec"
 	"video-canvas/internal/repository"
 	"video-canvas/internal/service"
@@ -36,6 +38,7 @@ func TestScriptCanvasRoundTrip(t *testing.T) {
 	mirror := service.NewDramaScriptCanvas(repo, repository.NewDramaCanvasRepository(db), nil)
 	canvases := service.NewCanvasProjectService(canvasRepo, service.WithScriptDocuments(mirror))
 	svc := service.NewDramaService(service.DramaDeps{Repo: repo, ScriptCanvas: mirror})
+	assertScriptCanvasMetadata(t, canvases, canvasRepo, &cv)
 	detail, err := canvases.Get(ctx, 7, 9)
 	if err != nil {
 		t.Fatal(err)
@@ -67,5 +70,28 @@ func TestScriptCanvasRoundTrip(t *testing.T) {
 	binding := g.Node(id).Data()["drama"].(map[string]any)["scriptDocument"].(map[string]any)
 	if len(binding["sections"].([]any)) != 1 {
 		t.Fatal("结构化场次未同步")
+	}
+}
+
+func assertScriptCanvasMetadata(t *testing.T, canvases *service.CanvasProjectService, canvasRepo *repository.CanvasProjectRepository, cv *model.CanvasProject) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := canvases.GetMetadata(ctx, cv.UserID+1, cv.ID); !errors.Is(err, errcode.ErrCanvasNotFound) {
+		t.Fatalf("其他用户不应读到画布状态：%v", err)
+	}
+	// 查询状态不能像打开详情那样补齐旧剧的文稿节点。
+	meta, err := canvases.GetMetadata(ctx, cv.UserID, cv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeOpen, err := canvasRepo.GetByID(ctx, cv.UserID, cv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeOpen.Revision != cv.Revision || string(beforeOpen.PayloadJSON) != "{}" {
+		t.Fatalf("仅查询状态就改写了旧画布，版本 %d → %d", cv.Revision, beforeOpen.Revision)
+	}
+	if meta.Revision != cv.Revision || len(meta.PayloadJSON) != 0 {
+		t.Fatalf("状态应只返回原版本的元数据，得到版本 %d，正文长度 %d", meta.Revision, len(meta.PayloadJSON))
 	}
 }

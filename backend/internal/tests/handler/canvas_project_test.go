@@ -47,6 +47,16 @@ func (r *fakeCanvasRepo) GetByID(_ context.Context, userID, id uint64) (*model.C
 	return &cp, nil
 }
 
+func (r *fakeCanvasRepo) GetMetadataByID(ctx context.Context, userID, id uint64) (*model.CanvasProject, error) {
+	p, err := r.GetByID(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+	cp := *p
+	cp.PayloadJSON = nil
+	return &cp, nil
+}
+
 func (r *fakeCanvasRepo) List(_ context.Context, userID uint64, _ string, _, _ int) ([]model.CanvasProjectItem, int64, error) {
 	var out []model.CanvasProjectItem
 	for _, p := range r.items {
@@ -301,5 +311,33 @@ func TestCanvasDramaLayoutPreview(t *testing.T) {
 		if status == 400 && resp["code"] != float64(errcode.ErrInvalidParams.Code) {
 			t.Fatal(resp)
 		}
+	}
+}
+
+// 状态探测期间可能刚好开启协作，调用方需要看到标志，但不应拿到画布内容。
+func TestCanvasProjectHandler_Metadata(t *testing.T) {
+	r, repo := newCanvasRouter()
+	repo.items[1] = &model.CanvasProject{
+		BaseModel: model.BaseModel{ID: 1}, UserID: 1, Title: "短剧", Revision: 7,
+		PayloadJSON: datatypes.JSON(`{"nodes":[]}`), CollaborationActive: true, CollaborationEpoch: 3,
+	}
+	path := "/api/v1/canvas/" + idcodec.Encode(1)
+	status, resp := canvasCall(t, r, http.MethodGet, path+"?view=metadata", "")
+	if status != http.StatusOK {
+		t.Fatalf("读取状态失败：%d %v", status, resp)
+	}
+	data := resp["data"].(map[string]any)
+	if data["id"] != idcodec.Encode(1) || data["title"] != "短剧" || data["revision"] != float64(7) ||
+		data["collaboration_active"] != true || data["collaboration_epoch"] != float64(3) || data["payload_json"] != nil {
+		t.Fatalf("元数据不符：%v", data)
+	}
+	status, resp = canvasCall(t, r, http.MethodGet, path, "")
+	if status != http.StatusOK || resp["data"].(map[string]any)["payload_json"] == nil {
+		t.Fatalf("默认详情丢失正文：%d %v", status, resp)
+	}
+	repo.items[1].UserID = 2
+	status, resp = canvasCall(t, r, http.MethodGet, path+"?view=metadata", "")
+	if status != http.StatusNotFound || resp["code"] != float64(errcode.ErrCanvasNotFound.Code) {
+		t.Fatalf("他人的画布应返回不存在：%d %v", status, resp)
 	}
 }

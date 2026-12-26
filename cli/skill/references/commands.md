@@ -130,7 +130,7 @@ generate <image|video|audio|text> --model <模型key>
 
 ### 实时协作
 
-`vc canvas list --scope shared` 查找受邀画布。`vc canvas status <画布>` 查看权限和确认版本。活跃协作画布的终端改动通过 `vc canvas node` 或 `vc canvas plan/apply` 提交。`plan --input` 接收 `{"changes":[...]}`，计划文件由 `-o` 写出。不要对活跃协作画布调用 `canvas save`。
+`vc canvas list --scope shared` 查找受邀画布。`vc canvas status <画布>` 查看权限和确认版本。服务端支持 `view=metadata` 时，查询个人画布状态不会触发短剧文稿和片段同步。旧服务端可能忽略该参数，仍按打开详情处理。活跃协作画布的终端改动通过 `vc canvas node` 或 `vc canvas plan/apply` 提交。`plan --input` 接收 `{"changes":[...]}`，计划文件由 `-o` 写出。不要对活跃协作画布调用 `canvas save`。
 
 `vc canvas watch <画布> --jsonl` 输出快照、权限、已确认变更及在线名单变化。通过 `--epoch E --since N` 恢复游标，只用 `snapshot` 或 `change` 事件推进游标。`vc canvas presence <画布> --json` 采样其他在线成员。`watch --follow <用户名或成员ID>` 才会输出该队友明确共享的视角及选区。`vc canvas op status <画布> <操作>` 查询本人收据，`vc canvas resume <画布> --run <操作>` 核对后按需重试原操作。
 
