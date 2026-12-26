@@ -1,5 +1,6 @@
 // 命令行参数解析：flag 的种类（开关 / 文本 / 多值）规则都在这里，命令本身不碰 argv。
 
+import { cliText } from "../locale.ts";
 import { APIError } from "../client.ts";
 import type { Args, FlagValue, Flags } from "../types.ts";
 
@@ -90,7 +91,14 @@ export function stringFlag(flags: Flags, name: string, usage: string): string {
   const value = flags[name];
   if (value === undefined) throw new APIError(-1, usage, 2);
   if (value === true || typeof value !== "string")
-    throw new APIError(-1, `--${name} 需要字符串值；用法：${usage}`, 2);
+    throw new APIError(
+      -1,
+      cliText(
+        `--${name} 需要字符串值；用法：${usage}`,
+        `--${name} requires a string value. Usage: ${usage}`,
+      ),
+      2,
+    );
   return value;
 }
 

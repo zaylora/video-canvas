@@ -1,4 +1,5 @@
 // 随包技能：告诉用户技能目录在哪，或直接装进终端助手的技能目录。
+import { cliText } from "../locale.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,14 +7,17 @@ import { fileURLToPath } from "node:url";
 
 import { APIError } from "../client.ts";
 import { listFlag } from "./args.ts";
+import { skillCheck } from "./skill-check.ts";
 import { emit } from "./shared.ts";
 import type { Args, Ctx } from "../types.ts";
 
 /** 装进各助手技能目录时用的子目录名：重装只替换它，不碰同级的其它技能。 */
 const SKILL_DIR_NAME = "video-canvas-cli";
 
-const USAGE =
-  "用法：skill path（打印随包技能目录）| skill install [--to <技能目录>]（装进终端助手）";
+const USAGE = cliText(
+  "用法：skill path（打印随包技能目录）| skill install [--to <技能目录>]（装进终端助手）| skill check [画布编号] [--model KEY]",
+  "Usage: skill path | skill install [--to DIR] | skill check [CANVAS] [--model KEY]",
+);
 
 /** 随包技能目录：源码在 src/commands/、产物在 dist/commands/，往上两级都是包根（skill/ 就在那里）。 */
 function bundledSkillDir(): string {
@@ -118,6 +122,7 @@ function skillInstall(ctx: Ctx, args: Args): void {
  */
 export async function skill(ctx: Ctx, args: Args): Promise<void> {
   const [sub] = args.positional;
+  if (sub === "check") return skillCheck(ctx, args, bundledSkillDir());
   if (sub === "path") return skillPath(ctx);
   if (sub === "install") return skillInstall(ctx, args);
   throw new APIError(-1, USAGE, 2);

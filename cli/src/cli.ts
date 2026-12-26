@@ -108,6 +108,7 @@ const USAGE = cliText(
   doctor                                          逐项自检站点健康、登录态及本机 ffmpeg/ffprobe
   version                                         打印 CLI 版本（与站点版本独立）
   skill path                                      打印随包技能目录
+  skill check [画布编号] [--model KEY]             预检随包技能、本机工具、登录、画布授权和模型参考类型
   skill install [--to <技能目录>]                 把技能装进终端助手（默认 Claude Code，已装 Codex 的也一并装）
 
 画布（读写）
@@ -520,7 +521,12 @@ async function main(argv: string[]): Promise<void> {
   if (ctx.automation && command !== "canvas" && command !== "generate" && command !== "task")
     throw new APIError(-1, "自动化凭据只能访问授权的协作画布", 403);
   // 明文 http 的远程站点：令牌与内容都会裸奔，每次都提醒（本机调试地址不提醒）
-  if (ctx.base && command !== "trace" && command !== "skill" && isInsecureRemoteBase(ctx.base)) {
+  if (
+    ctx.base &&
+    command !== "trace" &&
+    (command !== "skill" || positional[0] === "check") &&
+    isInsecureRemoteBase(ctx.base)
+  ) {
     ctx.stderr(insecureBaseWarning(ctx.base));
   }
 
@@ -620,7 +626,7 @@ main(process.argv.slice(2)).catch((err: unknown) => {
         `${JSON.stringify({ ok: false, error: { code: err.code, message: err.message, ...(err instanceof CollaborationError && { reason: err.reason, details: err.details }) }, data: err.data })}\n`,
       );
     } else {
-      process.stderr.write(`错误：${err.message}\n`);
+      process.stderr.write(`${cliText("错误：", "Error: ")}${err.message}\n`);
     }
     // exitCode 优先：task wait 超时用 3，与「任务失败」的 1 区分开
     process.exitCode = err.exitCode ?? (err.status === 2 ? 2 : 1);
@@ -630,7 +636,9 @@ main(process.argv.slice(2)).catch((err: unknown) => {
   if (wantsJson) {
     process.stdout.write(`${JSON.stringify({ ok: false, error: { code: -1, message } })}\n`);
   } else {
-    process.stderr.write(`错误：${err instanceof Error ? err.stack : message}\n`);
+    process.stderr.write(
+      `${cliText("错误：", "Error: ")}${err instanceof Error ? err.stack : message}\n`,
+    );
   }
   process.exitCode = 1;
 });

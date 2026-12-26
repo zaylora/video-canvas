@@ -1,3 +1,4 @@
+import { cliText } from "./locale.ts";
 import { normalizeBase } from "./client.ts";
 
 /** 本机地址：明文 http 只在这里是可以接受的（调试用）。 */
@@ -16,7 +17,10 @@ export function isInsecureRemoteBase(base: string): boolean {
 
 /** 给 stderr 的警告句子。 */
 export function insecureBaseWarning(base: string): string {
-  return `警告：${base} 不是 https，令牌与请求内容会明文经过网络；只有本机（localhost / 127.0.0.1）调试才建议这样用。`;
+  return cliText(
+    `警告：${base} 不是 https，令牌与请求内容会明文经过网络；只有本机（localhost / 127.0.0.1）调试才建议这样用。`,
+    `Warning: ${base} does not use HTTPS. Tokens and requests will travel in plain text. Use HTTP only for local testing.`,
+  );
 }
 
 /** 两个 API 地址是不是同一个站点：先各自规范化（补 /api/v1、去尾斜杠），再忽略大小写比较。 */

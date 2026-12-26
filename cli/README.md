@@ -41,6 +41,12 @@ vc skill install --to <技能目录>  # 只装到指定目录（可重复给）
 vc skill path                     # 第一行是随包技能目录；--json 给脚本
 ```
 
+使用技能前，可运行 `vc skill check [画布编号] [--model KEY] [--json]`。它会检查随包技能、媒体工具和登录状态，按需核对画布权限及模型各生成方式的有效参考类型。未指定的项目会标为跳过。检查不会安装技能、修改画布或提交生成。
+
+要在终端查看英文提示，可设置 `VC_LOCALE=en-US`。例如在 macOS 或 Linux 上运行 `VC_LOCALE=en-US vc skill check --json`。检查完成后，脚本应读取 `data.items` 中各项的 `status`。`warn` 或 `fail` 会使 `data.ok` 为 `false`，`skipped` 表示该项未检查。请单独核对画布的写入权限，退出码为 0 只表示检查运行完毕。
+
+For English diagnostics, set `VC_LOCALE=en-US`. A successful exit means the check completed. Inspect `data.items` for each result. A `warn` or `fail` makes `data.ok` false. A `skipped` result leaves that capability unverified.
+
 升级 CLI 之后重新执行 `vc skill install`，它会整个替换旧版本。`skill/` 是随包发布的正文，改它等于改用户拿到的东西；
 `cli-docs.md` 是站点文档，两者分工不同。
 
