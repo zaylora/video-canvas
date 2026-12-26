@@ -358,7 +358,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 	// 插件与渠道管理：aiChannelRepo 同时负责审计日志；变更后经 aiCfgSvc 刷新 Registry
 	// 内置插件按 key + version 登记（在 runner 就绪之后）；失败只记日志，不阻止启动
 	regCtx, regCancel := context.WithTimeout(context.Background(), time.Minute)
-	registerBuiltinPlugins(regCtx, aiPluginSvc)
+	registerBuiltinPlugins(regCtx, aiPluginSvc, cfg.Server.PluginTakeover)
 	regCancel()
 
 	// 生成任务队列（River）：任务调度、并发、重试之外的实例心跳与救回都交给它；业务处理仍是 worker。

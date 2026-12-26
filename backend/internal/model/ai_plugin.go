@@ -32,3 +32,14 @@ type AIPluginVersion struct {
 }
 
 func (AIPluginVersion) TableName() string { return "ai_plugin_versions" }
+
+// AIPluginUploadArchive 保留接管前的上传版本原文，含代码，仅供运维恢复，不参与插件查找和执行。
+type AIPluginUploadArchive struct {
+	ID          uint64    `gorm:"primaryKey;autoIncrement:false" json:"id"` // 原插件版本 ID
+	PluginKey   string    `gorm:"size:30;not null" json:"plugin_key"`
+	VersionJSON JSONText  `gorm:"type:json;not null" json:"-"` // 原始版本行，包含上传人、代码与元数据
+	ArchivedAt  time.Time `gorm:"not null" json:"archived_at"`
+}
+
+// TableName 返回独立于生效插件版本的归档表名。
+func (AIPluginUploadArchive) TableName() string { return "ai_plugin_upload_archives" }

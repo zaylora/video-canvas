@@ -412,3 +412,14 @@ func TestAIPluginService_RegisterBuiltin(t *testing.T) {
 		}
 	})
 }
+
+func TestBuiltinApprovalIsScoped(t *testing.T) {
+	for _, approval := range []string{"", "*", "other@1", "newapi@0", "newapi@bad", "newapi@1@2"} {
+		e := newAplEnv()
+		adminSeedVersion(t, e.repo, adminMetaJSON("newapi", "0.1.0"), model.PluginSourceUploaded, true)
+		_, err := e.svc.RegisterBuiltinWithTakeover(context.Background(), [][]byte{e.code("b", adminPass(adminMetaJSON("newapi", "1.0.0")))}, approval)
+		if err == nil || !strings.Contains(err.Error(), "APP_SERVER_PLUGIN_TAKEOVER") || e.repo.Plugins["newapi"].Source != model.PluginSourceUploaded {
+			t.Fatalf("无效确认不应切换来源 %q %v", approval, err)
+		}
+	}
+}

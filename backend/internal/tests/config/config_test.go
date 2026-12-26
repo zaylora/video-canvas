@@ -326,3 +326,13 @@ func writeTemp(t *testing.T, body string) string {
 	}
 	return path
 }
+
+func TestPluginTakeoverExplicitApproval(t *testing.T) {
+	for _, approval := range []string{"", "sample@29"} {
+		t.Setenv("APP_SERVER_PLUGIN_TAKEOVER", approval)
+		cfg, err := Load("../../../configs/config.yaml")
+		if err != nil || cfg.Server.PluginTakeover != approval {
+			t.Fatalf("接管确认读取失败 %v", err)
+		}
+	}
+}

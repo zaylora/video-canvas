@@ -56,3 +56,12 @@ func TestAdmin_ManagementScope(t *testing.T) {
 		t.Fatal("残留旧能力限制")
 	}
 }
+
+func TestAdmin_PluginTakeoverIsOperatorOnly(t *testing.T) {
+	got := prompts.Admin([]byte(`{}`))
+	for _, v := range []string{"同名上传插件", "运维确认", "归档", "未结束任务"} {
+		if !strings.Contains(got, v) {
+			t.Fatalf("后台应说明接管边界 %q", v)
+		}
+	}
+}
