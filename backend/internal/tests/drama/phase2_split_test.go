@@ -17,6 +17,7 @@ func TestPhase2CreativeBodiesHoldNoFormat(t *testing.T) {
 		{"scripts", []string{"script_md", "JSON", "输出 JSON Schema"}},
 		{"breakdown", []string{"enum", "maxLength", "voice_prompt", "\"type\"", "输出 JSON Schema"}},
 		{"asset_prompts", []string{"node_id", "16:9", "3:4", "prompts", "输出 JSON Schema"}},
+		{"scene_views", []string{"node_id", "16:9", "3:4", "prompts", "输出 JSON Schema"}},
 	} {
 		t.Run(tc.step, func(t *testing.T) {
 			body := drama.PromptBody(tc.step)
@@ -110,7 +111,7 @@ func TestFormatPromptsHoldNoWritingRules(t *testing.T) {
 
 // 创作段输出纯文本：剧本、资产设定和画面描述都不解析 JSON，只拒绝空白与超长。
 func TestPhase2DraftOutputIsText(t *testing.T) {
-	for _, step := range []string{"scripts", "breakdown", "asset_prompts"} {
+	for _, step := range []string{"scripts", "breakdown", "asset_prompts", "scene_views"} {
 		t.Run(step, func(t *testing.T) {
 			got, err := drama.DecodeOutput(step, []byte("角色甲：走。"))
 			if err != nil {
@@ -128,7 +129,7 @@ func TestPhase2DraftOutputIsText(t *testing.T) {
 
 // 用户正文只替换创作段的正文，格式段的输出约定与 Schema 不变。
 func TestPhase2CustomBodyKeepsProtocol(t *testing.T) {
-	for _, step := range []string{"scripts", "breakdown", "asset_prompts"} {
+	for _, step := range []string{"scripts", "breakdown", "asset_prompts", "scene_views"} {
 		t.Run(step, func(t *testing.T) {
 			prompt, err := drama.PromptWithBody(step, map[string]any{}, "用户自己的写法：冷峻简短。")
 			if err != nil {

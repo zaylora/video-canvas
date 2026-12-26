@@ -50,6 +50,8 @@ var promptTemplates = map[string]string{
 	"breakdown_format":     loadPrompt("breakdown_format"),
 	"asset_prompts":        loadPrompt("asset_prompts_draft"),
 	"asset_prompts_format": loadPrompt("asset_prompts_format"),
+	// 场景模板：场景节点单独走这一环节写空间基准多视图，角色/道具仍走 asset_prompts
+	"scene_views": loadPrompt("scene_views_draft"),
 	// 分镜两段：storyboard 是创作段（内置正文是即梦 / Seedance 分栏写法），storyboard_format 切段并输出 segments JSON
 	"storyboard":        loadPrompt("storyboard_draft"),
 	"storyboard_format": loadPrompt("storyboard_format"),

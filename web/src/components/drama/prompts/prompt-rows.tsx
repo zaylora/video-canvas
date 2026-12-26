@@ -7,12 +7,15 @@ import { cn } from "@/lib/utils";
 import {
   defaultPromptChoice,
   pickPreset,
+  projectDefaultPresetId,
   PROMPT_STEPS,
   promptRowState,
   sameChoice,
 } from "@/utils/drama/prompts";
 
 import type { PromptLibrary } from "./use-prompt-library";
+
+const FOLLOW_ASSETS = "跟随资产图提示词 · 默认";
 
 /** 下拉里的分组小标题 */
 const GroupLabel = ({ children }: { children: React.ReactNode }) => (
@@ -54,8 +57,7 @@ function Pick({
 }
 
 /**
- * 五行提示词设置（分集规划 / 分集剧本 / 资产拆解 / 资产图提示词 / 视频提示词）：每行一个胶囊下拉，
- * 内容是「内置（推荐）」「我的提示词（含新建 / 编辑 / 删除）」「技能」。
+ * 每个提示词环节一行。场景模板可以随时切回跟随资产图提示词，其他环节按目录选默认。
  * 开拍设置弹窗与工作台「提示词设置」共用；新建 / 编辑交给调用方（弹窗内侧滑到编辑器）。
  * 剧本型输入的「分集规划」「分集剧本」置灰。
  */
@@ -64,6 +66,7 @@ export function PromptRows({
   value,
   library,
   saved,
+  refreshScene,
   onChange,
   onEdit,
 }: {
@@ -78,6 +81,8 @@ export function PromptRows({
    * 选了别的就按提示词库现算
    */
   saved?: PromptSettings;
+  /** 本次刚编辑过项目选用的个人场景模板，显示新名称并在完成时刷新快照。 */
+  refreshScene?: boolean;
   /** 选了别的提示词 */
   onChange: (step: PromptStep, choice: PromptChoice) => void;
   /** 新建（item 为 null）或编辑某条我的提示词 */
@@ -98,9 +103,11 @@ export function PromptRows({
         const skills = library.skills[key];
         const picked = value[key];
         const group = library.presets[key];
+        const scene = key === "scene_views";
+        const defaultId = projectDefaultPresetId(group);
         const candidate = group?.items.find((item) => item.id === picked.id);
         const computed = promptRowState(key, kind, picked, mine, skills);
-        const previous = saved?.[key];
+        const previous = scene && refreshScene ? undefined : saved?.[key];
         const savedChoice = previous && {
           source: previous.source,
           id: previous.id,
@@ -110,11 +117,11 @@ export function PromptRows({
         const keep = savedChoice && sameChoice(picked, savedChoice) ? previous : null;
         const preset = picked.source === "preset";
         const ready = library.presetStatus === "ready";
-        const catalogEnabled = ready && !!group?.default_id;
+        const catalogEnabled = ready && (!!group?.default_id || (scene && !!group?.items.length));
         const missing = preset && (catalogEnabled ? !candidate : !!keep?.missing);
         const update =
           preset && catalogEnabled && candidate && candidate.revision !== picked.revision;
-        const isDefault = preset && catalogEnabled && !update && picked.id === group?.default_id;
+        const isDefault = preset && catalogEnabled && !update && picked.id === defaultId;
         const presetLabel = keep?.label ?? candidate?.name ?? "内置提示词";
         const suffix = missing
           ? keep
@@ -123,15 +130,18 @@ export function PromptRows({
           : isDefault
             ? " · 默认"
             : "";
-        const label = computed.disabledReason
-          ? computed.label
-          : preset
-            ? presetLabel + suffix
-            : !saved && !ready && picked.source === "builtin"
-              ? library.presetStatus === "error"
-                ? "加载失败"
-                : "加载中…"
-              : (keep?.label ?? computed.label);
+        const label =
+          scene && picked.source === "builtin"
+            ? FOLLOW_ASSETS
+            : computed.disabledReason
+              ? computed.label
+              : preset
+                ? presetLabel + suffix
+                : !saved && !ready && picked.source === "builtin"
+                  ? library.presetStatus === "error"
+                    ? "加载失败"
+                    : "加载中…"
+                  : (keep?.label ?? computed.label);
         const flagged = preset ? missing || !!update : keep ? !!keep.missing : computed.missing;
         return (
           <div key={key} className="flex min-h-12 items-center gap-3 px-3">
@@ -155,7 +165,7 @@ export function PromptRows({
             >
               {(close) => (
                 <div className="grid max-h-[min(55svh,400px)] gap-0.5 overflow-y-auto">
-                  {savedChoice && !keep && (
+                  {savedChoice && !keep && !(scene && savedChoice.source === "builtin") && (
                     <Pick
                       onClick={() => {
                         onChange(key, savedChoice);
@@ -165,7 +175,27 @@ export function PromptRows({
                       保留已保存的提示词
                     </Pick>
                   )}
-                  {ready && group?.items.length ? (
+                  {(scene || (ready && !group?.items.length)) && (
+                    <Pick
+                      active={picked.source === "builtin"}
+                      onClick={() => {
+                        onChange(key, { source: "builtin" });
+                        close();
+                      }}
+                    >
+                      {scene ? (
+                        FOLLOW_ASSETS
+                      ) : (
+                        <>
+                          内置
+                          <span className="bg-muted text-muted-foreground rounded-full px-1.5 text-[10px] leading-4">
+                            推荐
+                          </span>
+                        </>
+                      )}
+                    </Pick>
+                  )}
+                  {ready && !!group?.items.length && (
                     <>
                       <GroupLabel>内置提示词</GroupLabel>
                       {group.items.map((item) => (
@@ -180,11 +210,13 @@ export function PromptRows({
                           <span className="min-w-0">
                             <span className="block truncate">
                               {item.name}
-                              {item.id === group.default_id ? " · 默认" : ""}
+                              {item.id === defaultId ? " · 默认" : ""}
                             </span>
                             {item.description && (
                               <span className="text-muted-foreground block truncate text-xs font-normal">
-                                {item.description}
+                                {scene
+                                  ? item.description.replace(/^默认[：:]\s*/, "")
+                                  : item.description}
                               </span>
                             )}
                             {update && item.id === picked.id && (
@@ -196,20 +228,8 @@ export function PromptRows({
                         </Pick>
                       ))}
                     </>
-                  ) : ready ? (
-                    <Pick
-                      active={value[key].source === "builtin"}
-                      onClick={() => {
-                        onChange(key, { source: "builtin" });
-                        close();
-                      }}
-                    >
-                      内置
-                      <span className="bg-muted text-muted-foreground rounded-full px-1.5 text-[10px] leading-4">
-                        推荐
-                      </span>
-                    </Pick>
-                  ) : (
+                  )}
+                  {!ready && (
                     <Pick
                       disabled={library.presetStatus === "loading"}
                       onClick={library.refreshPresets}
@@ -275,7 +295,7 @@ export function PromptRows({
                         : "默认正文加载失败 · 重试"}
                     </Pick>
                   )}
-                  {key !== "board" && (
+                  {key !== "board" && !scene && (
                     <>
                       <GroupLabel>技能</GroupLabel>
                       {skills.length === 0 ? (

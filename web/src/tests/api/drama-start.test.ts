@@ -150,6 +150,7 @@ describe("api/drama 开拍设置：建剧", () => {
         scripts: { source: "builtin" },
         assets: { source: "skill", skill: "cross" },
         asset_prompts: { source: "mine", id: "1f" },
+        scene_views: { source: "builtin" },
       },
     });
     expect(body).toEqual({
@@ -165,6 +166,7 @@ describe("api/drama 开拍设置：建剧", () => {
         scripts: { source: "builtin" },
         assets: { source: "skill", skill: "cross" },
         asset_prompts: { source: "mine", id: "1f" },
+        scene_views: { source: "builtin" },
       },
     });
     expect("target_episodes" in body).toBe(false);
@@ -432,6 +434,7 @@ describe("api/drama 开拍设置：视图新字段映射", () => {
       scripts: { source: "builtin", label: "内置" },
       assets: { source: "skill", skill: "x", label: "技能 · X", missing: true },
       asset_prompts: { source: "builtin", label: "内置" },
+      scene_views: { source: "builtin", label: "内置" },
       video: { source: "builtin", label: "内置" },
       board: { source: "builtin", label: "内置" },
     },

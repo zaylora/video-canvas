@@ -63,8 +63,24 @@ const library: PromptLibrary = {
   templateStatus: "ready",
   refreshPresets: () => {},
   templates: [],
-  mine: { plan: [], scripts: [], assets: [], asset_prompts: [], video: [], board: [] },
-  skills: { plan: [], scripts: [], assets: [], asset_prompts: [], video: [], board: [] },
+  mine: {
+    plan: [],
+    scripts: [],
+    assets: [],
+    asset_prompts: [],
+    scene_views: [],
+    video: [],
+    board: [],
+  },
+  skills: {
+    plan: [],
+    scripts: [],
+    assets: [],
+    asset_prompts: [],
+    scene_views: [],
+    video: [],
+    board: [],
+  },
   save: async () => {
     throw new Error("not used");
   },
@@ -374,7 +390,75 @@ describe("开拍设置：侧滑到提示词编辑器", () => {
 });
 
 describe("开拍设置：点「开始」建剧", () => {
-  test("小说：请求体带 token、类型、范围（全部 = 0）、画幅、画风、时长、四环节提示词", async () => {
+  test.each([
+    ["", { source: "builtin" }],
+    ["单张全景基准", { source: "preset", id: "single", revision: 2 }],
+    ["五格全景基准", { source: "preset", id: "five", revision: 3 }],
+    ["水墨庭院", { source: "mine", id: "mine" }],
+  ] as const)(
+    "旧偏好只选过资产图技能，场景模板按本次选择提交「%s」",
+    async (selection, expected) => {
+      const calls: CreateDramaInput[] = [];
+      const assets = { source: "skill", skill: "paint" };
+      dom.win.localStorage.setItem(
+        "drama-start-prefs",
+        JSON.stringify({ prompts: { asset_prompts: assets } }),
+      );
+      const m = await dom.mount(
+        <StartBody
+          pre={pre()}
+          onCancel={() => {}}
+          onSubmit={async (input) => {
+            calls.push(input);
+          }}
+          library={{
+            ...library,
+            presets: {
+              scene_views: {
+                step: "scene_views",
+                default_id: "five",
+                items: [
+                  { id: "five", name: "五格全景基准", revision: 3, description: "" },
+                  { id: "single", name: "单张全景基准", revision: 2, description: "" },
+                ],
+              },
+            },
+            mine: {
+              ...library.mine,
+              scene_views: [
+                {
+                  id: "mine",
+                  step: "scene_views",
+                  name: "水墨庭院",
+                  revision: 1,
+                  updatedAt: "t",
+                  bodies: { scene_views: "中景庭院" },
+                },
+              ],
+            },
+            skills: {
+              ...library.skills,
+              asset_prompts: [{ name: "paint", title: "工笔画", description: "" }],
+            },
+          }}
+        />,
+      );
+      try {
+        const scene = byText(m.container, "跟随资产图提示词 · 默认");
+        expect(scene).toBeDefined();
+        if (selection) {
+          await dom.click(scene);
+          await dom.click(byText(dom.win.document.body, selection));
+        }
+        await dom.click(startButton(m.container));
+        expect(calls[0]?.prompts?.scene_views).toEqual(expected);
+        expect(calls[0]?.prompts?.asset_prompts).toEqual(assets);
+      } finally {
+        await m.unmount();
+      }
+    },
+  );
+  test("小说：请求体带 token、类型、范围（全部 = 0）、画幅、画风、时长、各环节提示词", async () => {
     const calls: CreateDramaInput[] = [];
     const m = await mountBody(pre(), async (input) => {
       calls.push(input);
@@ -396,6 +480,7 @@ describe("开拍设置：点「开始」建剧", () => {
         scripts: { source: "builtin" },
         assets: { source: "builtin" },
         asset_prompts: { source: "builtin" },
+        scene_views: { source: "builtin" },
         video: { source: "builtin" },
         board: { source: "builtin" },
       },

@@ -29,12 +29,13 @@ const video: PromptTemplate = {
 };
 
 describe("提示词环节", () => {
-  test("六个环节：分集规划 / 分集剧本 / 资产拆解 / 资产图提示词 / 视频提示词 / 故事板提示词", () => {
+  test("七个环节：分集规划 / 分集剧本 / 资产拆解 / 资产图提示词 / 场景模板 / 视频提示词 / 故事板提示词", () => {
     expect(PROMPT_STEPS.map((s) => [s.key, s.name])).toEqual([
       ["plan", "分集规划"],
       ["scripts", "分集剧本"],
       ["assets", "资产拆解"],
       ["asset_prompts", "资产图提示词"],
+      ["scene_views", "场景模板"],
       ["video", "视频提示词"],
       ["board", "故事板提示词"],
     ]);

@@ -161,6 +161,7 @@ describe("上传 → 预检 → 开拍设置 → 建剧", () => {
         scripts: { source: "builtin" },
         assets: { source: "builtin" },
         asset_prompts: { source: "builtin" },
+        scene_views: { source: "builtin" },
         video: { source: "builtin" },
       },
     });
