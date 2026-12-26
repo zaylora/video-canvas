@@ -123,7 +123,7 @@ More than 20 built-in model protocol plugins:
 | ---- | ---------------- |
 | Text | OpenAI, Anthropic |
 | Image | OpenAI, OpenAI-compatible (chat-based image generation), Doubao (Volcengine Ark), Alibaba Bailian |
-| Video | Sora, Google Veo (Gemini API / Vertex AI), Doubao (Volcengine Ark), Jimeng, Kling, Vidu, MiniMax Hailuo, Alibaba Bailian, xAI, New API gateway |
+| Video | Sora, Google Veo (Gemini API / Vertex AI), Doubao (Volcengine Ark), Jimeng, Kling, Vidu, MiniMax Hailuo, Alibaba Bailian, xAI, New API gateway, loopling |
 | Audio and music | Doubao (Volcengine speech), SunoAPI (music, lyrics), Incho |
 
 When you self-host, which models you can actually use depends on what you configure and enable in the admin console channels. Missing a provider? Write a JS file following the [plugin contract](backend/docs/plugin-contract.md) and upload it.
