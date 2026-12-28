@@ -33,6 +33,7 @@ const (
 	LayoutRow    Layout = "row"    // 横排
 	LayoutColumn Layout = "column" // 竖排
 	LayoutGrid   Layout = "grid"   // 近似方形的网格
+	LayoutAuto   Layout = "auto"   // 按选区内连线从左到右分列
 )
 
 // Gap 是排列时节点之间的间距；不传用默认值。
@@ -219,11 +220,11 @@ func (g *Graph) placeDeferred(ids []string) {
 	}
 }
 
-// Arrange 整理布局：以所选节点的左上角为起点排成一行、一列或网格，保留原来的大致先后。
+// Arrange 整理布局：以所选节点的左上角为起点排成一行、一列、网格或依赖列，保留原来的大致先后。
 // 目标是组时，只排成员，排完后组框贴合成员；扩组会推开后序邻居，所有位置变化进入差异。
 func Arrange(g *Graph, t ArrangeTarget, layout Layout, gap *Gap) (*Result, error) {
-	if layout != LayoutRow && layout != LayoutColumn && layout != LayoutGrid {
-		return nil, fmt.Errorf("%w: 排列方式 %q 不认识，可选 row / column / grid", ErrInvalid, layout)
+	if layout != LayoutRow && layout != LayoutColumn && layout != LayoutGrid && layout != LayoutAuto {
+		return nil, fmt.Errorf("%w: 排列方式 %q 不认识，可选 row / column / grid / auto", ErrInvalid, layout)
 	}
 	work := g.Clone()
 	nodes, err := arrangeTargets(work, t)
@@ -308,6 +309,9 @@ func layoutPositions(g *Graph, nodes []Node, layout Layout, gp Gap) map[string]P
 	})
 	if layout == LayoutGrid {
 		return gridPositions(items, origin, gp)
+	}
+	if layout == LayoutAuto {
+		return autoPositions(g, items, origin, gp)
 	}
 	return linePositions(items, origin, gp, layout == LayoutRow)
 }

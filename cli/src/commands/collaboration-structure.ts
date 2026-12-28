@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { APIError } from "../client.ts";
 import type { Args, CanvasNode, Ctx, Graph } from "../types.ts";
+import { autoArrange, nodeFrameSize } from "./arrange-auto.ts";
 import { intFlag, stringFlag } from "./args.ts";
 import { versionFlag } from "./collaboration-version.ts";
 import { fetchCanvas } from "./canvas.ts";
@@ -199,7 +200,7 @@ function nodeSize(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-function arrangeNodes(graph: Graph, ids: string[], mode: "row" | "column" | "grid") {
+function arrangeNodes(graph: Graph, ids: string[], mode: "row" | "column" | "grid" | "auto") {
   const entries = ids.map((id) => {
     const node = namedNode(graph, id);
     if (node.type === "group") throw new APIError(-1, "请指定组内要整理的普通节点", 2);
@@ -210,10 +211,12 @@ function arrangeNodes(graph: Graph, ids: string[], mode: "row" | "column" | "gri
       parent,
       x: local.x + parent.x,
       y: local.y + parent.y,
-      width: nodeSize(node.width, 576),
-      height: nodeSize(node.height, 324),
+      ...(mode === "auto"
+        ? nodeFrameSize(node)
+        : { width: nodeSize(node.width, 576), height: nodeSize(node.height, 324) }),
     };
   });
+  if (mode === "auto") return autoArrange(entries, graph);
   const left = Math.min(...entries.map(({ x }) => x));
   const top = Math.min(...entries.map(({ y }) => y));
   entries.sort((a, b) => (mode === "row" ? a.x - b.x || a.y - b.y : a.y - b.y || a.x - b.x));
@@ -247,10 +250,11 @@ export async function canvasNodeArrange(ctx: Ctx, args: Args): Promise<void> {
   const [code, ...selection] = args.positional;
   const ids = [...new Set(selection)];
   const usage =
-    "用法：canvas node arrange <画布> <节点...> --mode row|column|grid --epoch N --revision N";
+    "用法：canvas node arrange <画布> <节点...> --mode row|column|grid|auto --epoch N --revision N";
   if (!code || ids.length < 2 || ids.length > 100) throw new APIError(-1, usage, 2);
   const mode = stringFlag(args.flags, "mode", usage);
-  if (mode !== "row" && mode !== "column" && mode !== "grid") throw new APIError(-1, usage, 2);
+  if (mode !== "row" && mode !== "column" && mode !== "grid" && mode !== "auto")
+    throw new APIError(-1, usage, 2);
   const snapshot = await loadEdit(ctx, code, args);
   return commitStructure(
     ctx,

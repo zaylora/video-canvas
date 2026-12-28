@@ -107,7 +107,7 @@ func TestToolRegistry_ArrangeExplainsGroupMovement(t *testing.T) {
 		if d.Name != "canvas_arrange" {
 			continue
 		}
-		for _, want := range []string{"不会移动组本身", "canvas_apply_ops", "move"} {
+		for _, want := range []string{"不会移动组本身", "canvas_apply_ops", "move", "auto", "按连线"} {
 			if !strings.Contains(d.Description, want) {
 				t.Errorf("排列说明缺少 %q：%s", want, d.Description)
 			}

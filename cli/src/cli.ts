@@ -127,7 +127,7 @@ const USAGE = cliText(
   canvas op status <code> <操作编号> [--epoch N]        查询本人操作收据
   canvas node list|get <code> [节点]                  查找节点与观察版本
   canvas node move <code> <节点> --at x,y --epoch N --revision N
-  canvas node arrange <code> <节点...> --mode row|column|grid --epoch N --revision N
+  canvas node arrange <code> <节点...> --mode row|column|grid|auto --epoch N --revision N
   canvas node duplicate <code> <节点> --epoch N --revision N [--at x,y]
   canvas node refs <code> <节点> [--input 文件 --epoch N --revision N]
   canvas edge add|rm <code> <连线> [来源节点 目标节点] --epoch N --revision N
