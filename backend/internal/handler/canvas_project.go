@@ -60,6 +60,20 @@ func (h *CanvasProjectHandler) Get(c *gin.Context) {
 	response.OK(c, p.View())
 }
 
+// StoredSnapshot 独立的只读入口，旧服务不支持时返回 404，避免忽略查询参数后触发同步。
+func (h *CanvasProjectHandler) StoredSnapshot(c *gin.Context) {
+	id, ok := CanvasPathID(c)
+	if !ok {
+		return
+	}
+	p, err := h.svc.StoredSnapshot(c.Request.Context(), currentUserID(c), id)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, p.View())
+}
+
 // 更新画布，需带上当前 revision，版本不一致返回 409
 func (h *CanvasProjectHandler) Update(c *gin.Context) {
 	id, ok := CanvasPathID(c)

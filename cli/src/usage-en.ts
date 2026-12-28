@@ -75,6 +75,7 @@ Canvas
     Use the graph and base revision returned by canvas graph. Confirm removal of existing nodes.
 
 Canvas node editing (requires terminal confirmation)
+  canvas workflow build <code> --input <FILE|-> [--dry-run]
   canvas node add <code> --kind script|image|video|audio [--label TITLE] [--text TEXT] [--prompt PROMPT] [--model MODEL] [--at x,y]
     On a shared canvas, omit --at to place the node to the right of existing content.
   canvas node set <code> NODE [--label TITLE] [--text TEXT] [--prompt PROMPT] [--model MODEL]

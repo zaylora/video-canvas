@@ -1,12 +1,13 @@
 // 节点级编辑：只提交差异，且必须由人在终端确认。
 
+import { cliText } from "../locale.ts";
 import { randomUUID } from "node:crypto";
 
 import { APIError, request } from "../client.ts";
 import { stringFlag } from "./args.ts";
 import { fetchCanvas } from "./canvas.ts";
 import { newCollaborationPlan, runCollaborationPlan } from "./collaboration-plan.ts";
-import { CollaborationError, type CollaborationChange } from "./collaboration.ts";
+import { canvasWriteChannel, type CollaborationChange } from "./collaboration.ts";
 import { nextFreePosition } from "./node-placement.ts";
 import { askYes, baseOf, emit, requireInteractive, requireToken } from "./shared.ts";
 import type { Args, CanvasNode, Ctx, FlagValue, Graph, OpsResult } from "../types.ts";
@@ -37,6 +38,52 @@ function parsePoint(raw: FlagValue): { x: number; y: number } {
   return { x, y };
 }
 
+const NODE_SHORT_SIDE = 324;
+const GROUP_MIN_W = 200;
+const GROUP_MIN_H = 140;
+const DEFAULT_ASPECT = 16 / 9;
+
+function parseAspectRatio(value: unknown): number {
+  if (typeof value !== "string") return 0;
+  const match = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(value);
+  if (!match) return 0;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+    ? width / height
+    : 0;
+}
+
+/** 普通节点的画幅比例，规则与 canvasgraph/layout.go 的 nodeAspect 一致。 */
+function nodeAspectOf(node: CanvasNode): number {
+  const data = node.data ?? {};
+  if (data.kind === "audio") return 1;
+  const media = data.mediaAspect;
+  if (typeof media === "number" && Number.isFinite(media) && media > 0) return media;
+  const params = data.params;
+  if (params && typeof params === "object") {
+    for (const key of ["aspect_ratio", "ratio"]) {
+      const ratio = parseAspectRatio((params as Record<string, unknown>)[key]);
+      if (ratio > 0) return ratio;
+    }
+  }
+  return DEFAULT_ASPECT;
+}
+
+/** 节点预测尺寸：组取实际宽高（不小于最小尺寸），普通节点按短边 324 + 画幅计算，与 Go 布局一致。 */
+export function nodeSizeOf(node: CanvasNode): { width: number; height: number } {
+  if (node.type === "group") {
+    const width = typeof node.width === "number" && Number.isFinite(node.width) ? node.width : 0;
+    const height =
+      typeof node.height === "number" && Number.isFinite(node.height) ? node.height : 0;
+    return { width: Math.max(GROUP_MIN_W, width), height: Math.max(GROUP_MIN_H, height) };
+  }
+  const ratio = nodeAspectOf(node);
+  return ratio >= 1
+    ? { width: Math.round(NODE_SHORT_SIDE * ratio), height: NODE_SHORT_SIDE }
+    : { width: NODE_SHORT_SIDE, height: Math.round(NODE_SHORT_SIDE / ratio) };
+}
+
 /** 按 id 找节点；找不到直接报错，别把无效 id 提交给服务端。 */
 function nodeById(graph: Graph, id: string): CanvasNode {
   const node = (graph.nodes || []).find((n) => n && n.id === id);
@@ -46,15 +93,20 @@ function nodeById(graph: Graph, id: string): CanvasNode {
 
 /** 把服务端返回的差异排成人能读的几行。 */
 function formatChanges(res: OpsResult): string {
-  const lines = [`已保存，版本 ${res.revision}`];
+  const lines = [cliText(`已保存，版本 ${res.revision}`, `Saved at revision ${res.revision}`)];
   for (const c of res.changes || []) {
     const mark = c.op === "create" ? "+" : c.op === "update" ? "~" : "-";
-    const what = c.kind === "edge" ? "连线" : "节点";
+    const what = c.kind === "edge" ? cliText("连线", "Edge") : cliText("节点", "Node");
     const fields = c.op === "update" && c.after ? `（${Object.keys(c.after).join("、")}）` : "";
     lines.push(`${mark} ${what} ${c.id}${fields}`);
   }
-  if (lines.length === 1) lines.push("（没有实际改动）");
-  for (const w of res.warnings || []) lines.push(`提醒：${w}`);
+  if (lines.length === 1) lines.push(cliText("（没有实际改动）", "(No changes)"));
+  const mappings = Object.entries(res.id_map || {});
+  if (mappings.length) {
+    lines.push(cliText("节点 key → 节点 id：", "Node key → node ID:"));
+    for (const [key, id] of mappings) lines.push(`  ${key} → ${id}`);
+  }
+  for (const w of res.warnings || []) lines.push(cliText(`提醒：${w}`, `Warning: ${w}`));
   return lines.join("\n");
 }
 
@@ -64,46 +116,78 @@ interface NodeOps {
   deleteNodeIds?: string[];
   changes: CollaborationChange[];
   lines: string[];
+  /** 基于旧图几何或重新挂组时要求基线版本一致，避免并发移动父组后被旧坐标覆盖。 */
+  requireBaseRevision?: boolean;
+  /** 协作通道本地分配的 key → 新建记录 id 映射，提交成功后回显并随计划保存。 */
+  idMap?: Record<string, string>;
 }
 
-async function commitNodeOps(
+export async function commitNodeOps(
   ctx: Ctx,
   code: string,
-  build: (graph: Graph) => NodeOps,
+  build: (graph: Graph, channel: ReturnType<typeof canvasWriteChannel>) => NodeOps,
 ): Promise<void> {
   requireInteractive(
     ctx,
-    "节点级修改",
-    "协作批量编辑请用 canvas plan + canvas apply。个人画布请用 canvas graph + canvas save --revision。",
+    cliText("节点级修改", "Editing nodes"),
+    cliText(
+      "协作批量编辑请用 canvas plan + canvas apply。个人画布请用 canvas graph + canvas save --revision。",
+      "For collaborative edits, use canvas plan and canvas apply. For personal canvases, use canvas graph and canvas save --revision.",
+    ),
   );
 
   const canvas = await fetchCanvas(ctx, code);
-  const { collaboration_role: role, collaboration_epoch: epoch } = canvas;
-  if (role === "viewer") {
-    throw new CollaborationError(-1, "仅查看成员不能修改画布", 403, "permission_denied");
-  }
+  const channel = canvasWriteChannel(canvas);
   const graph: Graph = canvas.payload_json || { nodes: [], edges: [] };
-  const { ops, deleteNodeIds, changes, lines } = build(graph);
-  if (canvas.collaboration_active && (!role || !epoch)) {
-    throw new CollaborationError(30018, "请重新读取当前协作会话", 409, "epoch_expired");
-  }
+  const { ops, deleteNodeIds, changes, lines, requireBaseRevision, idMap } = build(graph, channel);
   const plan =
-    canvas.collaboration_active && role && epoch
+    channel === "collaboration"
       ? await newCollaborationPlan(
           ctx,
-          { role, epoch, canvas },
+          {
+            role: canvas.collaboration_role!,
+            epoch: canvas.collaboration_epoch!,
+            canvas,
+            ...(canvas.collaboration_capabilities
+              ? { capabilities: canvas.collaboration_capabilities }
+              : {}),
+          },
           changes,
-          Boolean(deleteNodeIds?.length),
+          Boolean(deleteNodeIds?.length) || Boolean(requireBaseRevision),
         )
       : null;
+  if (plan && idMap) plan.idMap = idMap;
 
-  ctx.stderr(`画布：${canvas.title}（${code}）当前版本 ${canvas.revision}`);
-  ctx.stderr("将提交以下改动：");
+  ctx.stderr(
+    cliText(
+      `画布：${canvas.title}（${code}）当前版本 ${canvas.revision}`,
+      `Canvas: ${canvas.title} (${code}), revision ${canvas.revision}`,
+    ),
+  );
+  ctx.stderr(cliText("将提交以下改动：", "Review these changes:"));
   for (const line of lines) ctx.stderr(`  ${line}`);
-  await askYes(ctx, "确认执行？输入 yes 回车，其它任意输入取消：", "已取消，画布未修改");
+  await askYes(
+    ctx,
+    cliText(
+      "确认执行？输入 yes 回车，其它任意输入取消：",
+      "Type yes to confirm, or anything else to cancel: ",
+    ),
+    cliText("已取消，画布未修改", "Cancelled. No changes were made to the canvas."),
+  );
   if (plan) {
     const commit = await runCollaborationPlan(ctx, plan);
-    emit(ctx, commit, `已确认操作 ${plan.opId}，版本 ${commit.revision}`);
+    const result = idMap ? { ...commit, id_map: idMap } : commit;
+    const human = [
+      cliText(
+        `已确认操作 ${plan.opId}，版本 ${commit.revision}`,
+        `Confirmed operation ${plan.opId} at revision ${commit.revision}`,
+      ),
+    ];
+    if (idMap) {
+      human.push(cliText("节点 key → 节点 id：", "Node key → node ID:"));
+      for (const [key, id] of Object.entries(idMap)) human.push(`  ${key} → ${id}`);
+    }
+    emit(ctx, result, human.join("\n"));
     return;
   }
 

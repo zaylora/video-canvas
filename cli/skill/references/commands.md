@@ -118,6 +118,34 @@ generate <image|video|audio|text> --model <模型key>
 
 ## 四、画布：节点级修改与整图写回
 
+### 批量搭建画布
+
+把节点、连线与分组写进同一个 JSON 文件，例如 `workflow.json`。
+
+```json
+{
+  "nodes": [
+    { "key": "s", "kind": "script", "text": "雨后，电车驶入站台。" },
+    { "key": "i", "kind": "image", "prompt": "湿润的站台，远处的电车" }
+  ],
+  "edges": [{ "source": "s", "target": "i" }],
+  "groups": [{ "key": "g", "label": "开场", "members": ["s", "i"] }]
+}
+```
+
+```bash
+vc canvas workflow build <画布编号> --input workflow.json --dry-run --json
+vc canvas workflow build <画布编号> --input workflow.json
+```
+
+先预览布局、引用关系和批次限制。预览支持 `--input -` 从标准输入读取。个人画布预览只读取已保存的快照，不同步短剧文稿和片段。旧服务缺少快照接口时请升级服务端。正式提交会重读画布，请在终端核对变更后输入 `yes`。命令只搭建画布，不提交生成任务。
+
+- 至少提供一个新节点。节点、连线和组总计最多 30 项。个人画布自动计算组框尺寸，请省略组的 `width` 和 `height`。协作画布还会校验展开后的变更数与字节数。
+- 节点与组的 `key` 在本次输入中唯一。连线和组成员可引用节点 key 或画布已有节点 ID。省略 `position` 时按依赖排布。成功后可按 key 查找实际 ID。
+- 支持 `script`、`image`、`video`、`audio`、`character` 与空白 `storyboard`。角色卡须提供 `character.name`，可选 `look`、`description` 和 `voicePrompt`。
+
+### 单节点与整图操作
+
 | 命令              | 参数                                                                                                       | 说明                                                                                                                           |
 | ----------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `canvas node add` | `<画布编号>`、`--kind script\|image\|video\|audio`、`--label`、`--text`、`--prompt`、`--model`、`--at x,y` | **需终端确认**，协作画布省略坐标时放在已有内容右侧，空画布从原点开始 |

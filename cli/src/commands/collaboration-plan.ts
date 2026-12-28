@@ -1,3 +1,4 @@
+import { cliText } from "../locale.ts";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -34,6 +35,8 @@ interface Plan extends Batch {
   canvasId: string;
   actor: string;
   createdAt: number;
+  /** 工作流等批量命令的 key → 新建记录 id 映射，随本地计划持久化便于确认与重试核对。 */
+  idMap?: Record<string, string>;
 }
 
 interface PlanBatch {
@@ -127,10 +130,21 @@ function validateChanges(changes: unknown): CollaborationChange[] {
     changes.length > 100 ||
     !changes.every(validChange)
   ) {
-    throw new APIError(-1, "计划需要 1–100 条合法的节点、组或连线变更", 2);
+    throw new APIError(
+      -1,
+      cliText(
+        "计划需要 1–100 条合法的节点、组或连线变更",
+        "A plan must contain 1–100 valid node, group or edge changes.",
+      ),
+      2,
+    );
   }
   if (new Set(changes.map(({ kind, id }) => `${kind}:${id}`)).size !== changes.length) {
-    throw new APIError(-1, "同一批次中每条记录只能出现一次", 2);
+    throw new APIError(
+      -1,
+      cliText("同一批次中每条记录只能出现一次", "Each record can appear only once in a batch."),
+      2,
+    );
   }
   return changes;
 }
@@ -139,22 +153,93 @@ function batchOf({ opId, epoch, baseRevision, requireBaseRevision, changes }: Ba
   return { opId, epoch, baseRevision, requireBaseRevision, changes };
 }
 
-function checkSize(plan: Batch, capabilities?: CollaborationCapabilities): void {
+export interface CollaborationBatchSize {
+  records: number;
+  bytes: number;
+  maxRecords: number;
+  maxBytes: number;
+}
+
+function batchLimits(capabilities?: CollaborationCapabilities): {
+  maxRecords: number;
+  maxBytes: number;
+} {
   if (
     capabilities &&
     (!isPositiveVersion(capabilities.maxRecordsPerBatch) ||
       !isPositiveVersion(capabilities.maxBatchBytes))
   ) {
-    throw new APIError(-1, "站点返回了无效的批次限制", 502);
+    throw new APIError(
+      -1,
+      cliText("站点返回了无效的批次限制", "The server returned invalid batch limits."),
+      502,
+    );
   }
-  const maxRecords = Math.min(capabilities?.maxRecordsPerBatch ?? 100, 100);
-  const maxBytes = Math.min(capabilities?.maxBatchBytes ?? 256 * 1024, 256 * 1024);
-  if (
-    plan.changes.length > maxRecords ||
-    Buffer.byteLength(JSON.stringify(batchOf(plan))) > maxBytes
-  ) {
-    throw new APIError(-1, `每批次最多 ${maxRecords} 条变更、${maxBytes} 字节。请拆分独立变更`, 2);
+  return {
+    maxRecords: Math.min(capabilities?.maxRecordsPerBatch ?? 100, 100),
+    maxBytes: Math.min(capabilities?.maxBatchBytes ?? 256 * 1024, 256 * 1024),
+  };
+}
+
+function batchSize(
+  plan: Batch,
+  capabilities?: CollaborationCapabilities,
+): Omit<CollaborationBatchSize, "records"> {
+  const { maxRecords, maxBytes } = batchLimits(capabilities);
+  const bytes = Buffer.byteLength(JSON.stringify(batchOf(plan)));
+  if (plan.changes.length > maxRecords || bytes > maxBytes) {
+    throw new APIError(
+      -1,
+      cliText(
+        `每批次最多 ${maxRecords} 条变更、${maxBytes} 字节。请拆分独立变更`,
+        `Split the changes into batches of up to ${maxRecords} records and ${maxBytes} bytes.`,
+      ),
+      2,
+    );
   }
+  return { bytes, maxRecords, maxBytes };
+}
+
+function checkSize(plan: Batch, capabilities?: CollaborationCapabilities): void {
+  batchSize(plan, capabilities);
+}
+
+/** 预演或提交前按站点能力检查协作变更展开后的条数与字节数，返回实际统计。 */
+export function checkCollaborationBatch(
+  changes: CollaborationChange[],
+  observed: Pick<Batch, "epoch" | "baseRevision" | "requireBaseRevision">,
+  capabilities?: CollaborationCapabilities,
+): CollaborationBatchSize {
+  const limits = batchLimits(capabilities);
+  if (Array.isArray(changes) && changes.length > limits.maxRecords) {
+    throw new APIError(
+      -1,
+      cliText(
+        `每批次最多 ${limits.maxRecords} 条变更、${limits.maxBytes} 字节。请拆分独立变更`,
+        `Split the changes into batches of up to ${limits.maxRecords} records and ${limits.maxBytes} bytes.`,
+      ),
+      2,
+    );
+  }
+  const checked = validateChanges(changes);
+  const placeholder: Batch = {
+    opId: "00000000-0000-4000-8000-000000000000",
+    ...observed,
+    changes: checked,
+  };
+  return { records: checked.length, ...batchSize(placeholder, capabilities) };
+}
+
+function validIdMap(value: unknown): value is Record<string, string> {
+  if (!isRecord(value)) return false;
+  return Object.entries(value).every(
+    ([key, id]) =>
+      key.length > 0 &&
+      key.length <= 128 &&
+      typeof id === "string" &&
+      id.length > 0 &&
+      id.length <= 128,
+  );
 }
 
 export async function getCollaborationActor(ctx: Ctx): Promise<string> {
@@ -170,10 +255,23 @@ export function requireEditor(
   snapshot: Pick<CollaborationSnapshot, "role" | "capabilities">,
 ): void {
   if (snapshot.role === "viewer") {
-    throw new CollaborationError(-1, "仅查看成员不能提交画布变更", 403, "permission_denied");
+    throw new CollaborationError(
+      -1,
+      cliText("仅查看成员不能提交画布变更", "Viewers cannot submit canvas changes."),
+      403,
+      "permission_denied",
+    );
   }
   if (snapshot.capabilities && snapshot.capabilities.protocolVersion !== 1) {
-    throw new CollaborationError(-1, "当前 CLI 不支持站点使用的协作协议版本", 409, "unsupported");
+    throw new CollaborationError(
+      -1,
+      cliText(
+        "当前 CLI 不支持站点使用的协作协议版本",
+        "This CLI does not support the server’s collaboration protocol version.",
+      ),
+      409,
+      "unsupported",
+    );
   }
 }
 
@@ -189,6 +287,7 @@ function validatePlan(value: unknown): Plan {
     !isWireVersion(value.epoch) ||
     !isWireVersion(value.baseRevision) ||
     (value.requireBaseRevision !== undefined && value.requireBaseRevision !== true) ||
+    (value.idMap !== undefined && !validIdMap(value.idMap)) ||
     !isPositiveVersion(value.createdAt) ||
     value.createdAt > Date.now()
   ) {
@@ -205,6 +304,7 @@ function validatePlan(value: unknown): Plan {
     requireBaseRevision: value.requireBaseRevision,
     createdAt: value.createdAt,
     changes: validateChanges(value.changes),
+    ...(value.idMap ? { idMap: value.idMap } : {}),
   };
   if (Date.now() - plan.createdAt > MAX_AGE) {
     throw new CollaborationError(
@@ -653,11 +753,23 @@ export async function canvasApply(ctx: Ctx, args: Args, resume = false): Promise
       );
     }
     if (receipt.result === "applied") {
-      emit(ctx, receiptData(receipt), `已确认操作 ${receipt.opId}，版本 ${receipt.revision}`);
+      const payload = { ...receiptData(receipt), ...(plan.idMap ? { id_map: plan.idMap } : {}) };
+      const human = [`已确认操作 ${receipt.opId}，版本 ${receipt.revision}`];
+      if (plan.idMap) {
+        human.push("节点 key → 节点 id：");
+        for (const [key, id] of Object.entries(plan.idMap)) human.push(`  ${key} → ${id}`);
+      }
+      emit(ctx, payload, human.join("\n"));
       return;
     }
   }
   await approveDelete(ctx, plan);
   const commit = await runCollaborationPlan(ctx, plan);
-  emit(ctx, commit, `已确认操作 ${plan.opId}，版本 ${commit.revision}`);
+  const payload = plan.idMap ? { ...commit, id_map: plan.idMap } : commit;
+  const human = [`已确认操作 ${plan.opId}，版本 ${commit.revision}`];
+  if (plan.idMap) {
+    human.push("节点 key → 节点 id：");
+    for (const [key, id] of Object.entries(plan.idMap)) human.push(`  ${key} → ${id}`);
+  }
+  emit(ctx, payload, human.join("\n"));
 }

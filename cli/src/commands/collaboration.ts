@@ -1,3 +1,4 @@
+import { cliText } from "../locale.ts";
 import { APIError, request, type RequestOptions } from "../client.ts";
 import type { Args, Canvas, Ctx, WireVersion } from "../types.ts";
 import { encodeCollaborationVersions, isWireVersion } from "./collaboration-version.ts";
@@ -152,7 +153,32 @@ export function snapshotCanvas(snapshot: CollaborationSnapshot): Canvas {
     collaboration_active: true,
     collaboration_epoch: snapshot.epoch,
     collaboration_role: snapshot.role,
+    ...(snapshot.capabilities ? { collaboration_capabilities: snapshot.capabilities } : {}),
   };
+}
+
+/** 画布写入通道：仅查看成员拒绝，协作会话缺少角色或 epoch 时要求重新读取。 */
+export function canvasWriteChannel(canvas: Canvas): "personal" | "collaboration" {
+  if (canvas.collaboration_role === "viewer") {
+    throw new CollaborationError(
+      -1,
+      cliText("仅查看成员不能修改画布", "Viewers cannot edit the canvas."),
+      403,
+      "permission_denied",
+    );
+  }
+  if (canvas.collaboration_active) {
+    if (!canvas.collaboration_role || !canvas.collaboration_epoch) {
+      throw new CollaborationError(
+        30018,
+        cliText("请重新读取当前协作会话", "Reload the current collaboration session."),
+        409,
+        "epoch_expired",
+      );
+    }
+    return "collaboration";
+  }
+  return "personal";
 }
 
 export async function canvasStatus(ctx: Ctx, args: Args): Promise<void> {
@@ -185,9 +211,15 @@ export async function canvasStatus(ctx: Ctx, args: Args): Promise<void> {
   );
 }
 
-export async function readOwnedCanvas(ctx: Ctx, code: string): Promise<Canvas | null> {
+export async function readOwnedCanvas(
+  ctx: Ctx,
+  code: string,
+  view?: "snapshot",
+): Promise<Canvas | null> {
   try {
-    return await collaborationRequest<Canvas>(ctx, canvasPath(code));
+    // 旧服务会忽略未知查询参数，预览必须使用独立路径，不能回退到打开画布。
+    const path = canvasPath(code);
+    return await collaborationRequest<Canvas>(ctx, view === "snapshot" ? `${path}/snapshot` : path);
   } catch (err) {
     if (err instanceof APIError && err.status === 404) return null;
     throw err;
