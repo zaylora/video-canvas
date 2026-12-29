@@ -71,6 +71,8 @@ type Op struct {
 	Mode          *string        `json:"mode,omitempty"`          // 生成方式（视频 t2v / i2v / omni，图片 t2i / i2i），要先有模型；写入 params.op
 	ParentGroup   string         `json:"parentGroup,omitempty"`   // create_node：所属组
 	Position      *Point         `json:"position,omitempty"`      // 位置，成员是相对组的
+	Width         *float64       `json:"width,omitempty"`         // create_group / set_group：组框宽
+	Height        *float64       `json:"height,omitempty"`        // create_group / set_group：组框高
 	Color         *string        `json:"color,omitempty"`         // 组背景色，空串清除
 	LabelColor    *string        `json:"labelColor,omitempty"`    // 组名颜色，空串清除
 	MemberIDs     []string       `json:"memberIds,omitempty"`     // create_group：初始成员

@@ -268,3 +268,82 @@ func TestDeleteRemovesIncidentEdgesAndUngroups(t *testing.T) {
 		t.Error("什么都不删应报错")
 	}
 }
+func TestApplyRejectsTempIDCollisions(t *testing.T) {
+	g := mustParse(t, `{"nodes":[]}`)
+	bad := []string{
+		`[{"op":"create_node","tempId":"x","kind":"image"},{"op":"create_group","id":"x","label":"组"}]`,
+		`[{"op":"create_group","id":"x","label":"组"},{"op":"create_node","tempId":"x","kind":"image"}]`,
+		`[{"op":"create_node","tempId":"x","kind":"image"},{"op":"create_group","tempId":"x","label":"组"}]`,
+	}
+	for _, raw := range bad {
+		if _, err := canvasgraph.Apply(g, mustOps(t, raw), opts()); err == nil {
+			t.Errorf("tempId 与显式 id 跨命名空间冲突应拒绝: %s", raw)
+		}
+	}
+	if len(g.Nodes) != 0 {
+		t.Errorf("拒绝的操作不应改动入参: %d", len(g.Nodes))
+	}
+}
+
+func TestApplyKeepsExplicitGroupSizeAfterRefit(t *testing.T) {
+	g := mustParse(t, `{"nodes":[
+	  {"id":"a","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"image","label":"A"}},
+	  {"id":"b","type":"canvas","position":{"x":700,"y":0},"data":{"kind":"image","label":"B"}},
+	  {"id":"c","type":"canvas","position":{"x":1400,"y":0},"data":{"kind":"image","label":"C"}}]}`)
+	cases := []string{
+		`[{"op":"create_group","tempId":"g","label":"组","memberIds":["a","b"]},{"op":"set_group","id":"g","addMembers":["c"],"width":2000,"height":1200}]`,
+		`[{"op":"create_group","tempId":"g","label":"组","memberIds":["a","b"]},{"op":"set_group","id":"g","addMembers":["c"]},{"op":"set_group","id":"g","width":2000,"height":1200}]`,
+		`[{"op":"create_group","tempId":"g","label":"组","memberIds":["a","b"],"width":2000,"height":1200},{"op":"set_group","id":"g","addMembers":["c"]}]`,
+		`[{"op":"create_group","id":"g","label":"组","position":{"x":0,"y":300},"width":2000,"height":1200},{"op":"set_group","id":"g","addMembers":["a"]}]`,
+	}
+	for _, raw := range cases {
+		res, err := canvasgraph.Apply(g, mustOps(t, raw), opts())
+		if err != nil {
+			t.Fatalf("执行失败 %s: %v", raw, err)
+		}
+		gid := "g"
+		if mapped, ok := res.IDMap["g"]; ok {
+			gid = mapped
+		}
+		grp := node(t, res.Graph, gid)
+		if grp.Width() != 2000 || grp.Height() != 1200 {
+			t.Errorf("显式组尺寸应保留 2000x1200，实际 %.0fx%.0f: %s", grp.Width(), grp.Height(), raw)
+		}
+	}
+}
+
+func TestCreateGroupExplicitIDAndSize(t *testing.T) {
+	g := mustParse(t, `{}`)
+	res := mustApply(t, g, `[{"op":"create_group","id":"g_cli","label":"组","position":{"x":20,"y":30},"width":500,"height":260}]`)
+	grp := node(t, res.Graph, "g_cli")
+	if grp.Width() != 500 || grp.Height() != 260 || grp.Position() != (canvasgraph.Point{X: 20, Y: 30}) {
+		t.Errorf("显式组 id 与尺寸未生效: %+v %.0fx%.0f", grp.Position(), grp.Width(), grp.Height())
+	}
+	if _, err := canvasgraph.Apply(res.Graph, mustOps(t, `[{"op":"create_group","id":"g_cli","label":"重复"}]`), opts()); err == nil {
+		t.Error("组 id 重复应报错")
+	}
+	if _, err := canvasgraph.Apply(g, mustOps(t, `[{"op":"create_group","id":"bad","width":-1}]`), opts()); err == nil {
+		t.Error("负数组宽应报错")
+	}
+}
+
+func TestSetGroupResize(t *testing.T) {
+	g := mustParse(t, `{"nodes":[{"id":"g","type":"group","position":{"x":0,"y":0},"width":200,"height":140,"data":{"label":"组"}}]}`)
+	res := mustApply(t, g, `[{"op":"set_group","id":"g","width":480,"height":300}]`)
+	grp := node(t, res.Graph, "g")
+	if grp.Width() != 480 || grp.Height() != 300 {
+		t.Errorf("改组尺寸未生效: %.0fx%.0f", grp.Width(), grp.Height())
+	}
+	if _, err := canvasgraph.Apply(g, mustOps(t, `[{"op":"set_group","id":"g","height":1e7}]`), opts()); err == nil {
+		t.Error("超出上限的组高应报错")
+	}
+}
+
+func TestGroupSizeCanChangeOneDimension(t *testing.T) {
+	g := mustParse(t, `{"nodes":[{"id":"g","type":"group","position":{"x":0,"y":0},"width":200,"height":140,"data":{"label":"组"}}]}`)
+	res := mustApply(t, g, `[{"op":"set_group","id":"g","width":480}]`)
+	grp := node(t, res.Graph, "g")
+	if grp.Width() != 480 || grp.Height() != 140 {
+		t.Fatalf("仅调整宽度时应保留组高，实际 %.0fx%.0f", grp.Width(), grp.Height())
+	}
+}

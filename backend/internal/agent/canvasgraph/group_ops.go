@@ -3,6 +3,9 @@ package canvasgraph
 import (
 	"errors"
 	"fmt"
+	"math"
+	"strings"
+	"unicode/utf8"
 )
 
 // checkHue 校验颜色名；空串表示清除。
@@ -23,6 +26,43 @@ func setHue(d map[string]any, key string, c *string) {
 		return
 	}
 	d[key] = *c
+}
+
+// checkGroupSize 校验新增或显式指定的组框尺寸；不传不改。
+func checkGroupSize(width, height *float64) error {
+	for name, size := range map[string]*float64{"width": width, "height": height} {
+		if size != nil && (math.IsNaN(*size) || math.IsInf(*size, 0) || *size < 0 || *size > 1e6) {
+			return fmt.Errorf("组 %s 需要在 0–1000000 之间", name)
+		}
+	}
+	return nil
+}
+
+// applyGroupSize 写入显式指定的组框尺寸。
+func applyGroupSize(grp Node, width, height *float64) {
+	if width != nil {
+		grp["width"] = *width
+	}
+	if height != nil {
+		grp["height"] = *height
+	}
+}
+
+// explicitGroupID 返回调用方指定的新组 id；不合法、与已有节点或同批 tempId 冲突时报错。
+func (a *applier) explicitGroupID(id string) (string, error) {
+	if id == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(id) > 128 || strings.ContainsRune(id, 0) {
+		return "", fmt.Errorf("组 id %q 不合法：最多 128 个字符且不能含空字符", id)
+	}
+	if a.g.Node(id) != nil {
+		return "", fmt.Errorf("组 id %q 已存在", id)
+	}
+	if _, isTemp := a.idMap[id]; isTemp {
+		return "", fmt.Errorf("组 id %q 与同批 tempId 冲突", id)
+	}
+	return id, nil
 }
 
 // memberNodes 解析成员引用，要求都是普通节点。
@@ -50,11 +90,20 @@ func (a *applier) createGroup(op Op) error {
 	if err := checkHue(op.LabelColor); err != nil {
 		return err
 	}
+	if err := checkGroupSize(op.Width, op.Height); err != nil {
+		return err
+	}
 	members, err := a.memberNodes(op.MemberIDs)
 	if err != nil {
 		return err
 	}
-	id := a.opt.newID("g_")
+	id, err := a.explicitGroupID(op.ID)
+	if err != nil {
+		return err
+	}
+	if id == "" {
+		id = a.opt.newID("g_")
+	}
 	if err := a.register(op.TempID, id); err != nil {
 		return err
 	}
@@ -80,6 +129,13 @@ func (a *applier) createGroup(op Op) error {
 	}
 	grp.SetPosition(pos)
 	grp["width"], grp["height"] = w, h
+	applyGroupSize(grp, op.Width, op.Height)
+	if op.Width != nil {
+		a.groupWidths[id] = *op.Width
+	}
+	if op.Height != nil {
+		a.groupHeights[id] = *op.Height
+	}
 	a.g.Nodes = append(a.g.Nodes, grp)
 	for _, m := range members {
 		a.g.reparent(m, grp)
@@ -99,7 +155,10 @@ func (a *applier) setGroup(op Op) error {
 	if err := checkHue(op.LabelColor); err != nil {
 		return err
 	}
-	if op.Label == nil && op.Color == nil && op.LabelColor == nil && len(op.AddMembers) == 0 && len(op.RemoveMembers) == 0 {
+	if err := checkGroupSize(op.Width, op.Height); err != nil {
+		return err
+	}
+	if op.Label == nil && op.Color == nil && op.LabelColor == nil && op.Width == nil && op.Height == nil && len(op.AddMembers) == 0 && len(op.RemoveMembers) == 0 {
 		return errors.New("没有要修改的内容")
 	}
 	add, err := a.memberNodes(op.AddMembers)
@@ -120,6 +179,13 @@ func (a *applier) setGroup(op Op) error {
 	}
 	setHue(grp.Data(), "color", op.Color)
 	setHue(grp.Data(), "labelColor", op.LabelColor)
+	applyGroupSize(grp, op.Width, op.Height)
+	if op.Width != nil {
+		a.groupWidths[grp.ID()] = *op.Width
+	}
+	if op.Height != nil {
+		a.groupHeights[grp.ID()] = *op.Height
+	}
 	if len(add)+len(remove) > 0 {
 		a.settle(grp) // 组还没放置的话先定下来，成员入组、出组才有稳定的绝对坐标可以保持
 	}
