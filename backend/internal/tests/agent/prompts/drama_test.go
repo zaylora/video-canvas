@@ -85,3 +85,15 @@ func TestSystem_TeachesIndependentDramaImports(t *testing.T) {
 		t.Error("提示词应说明导入画布的默认和自定义命名规则")
 	}
 }
+
+func TestSystem_DramaSceneTemplateIsOptional(t *testing.T) {
+	prompt := prompts.System("drama")
+	for _, want := range []string{"跟随资产图提示词", "单张全景基准", "五格全景基准", "空间格局图"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("缺少可选场景模板说明 %s", want)
+		}
+	}
+	if strings.Contains(prompt, "默认由「场景模板」") || strings.Contains(prompt, "主图默认用「场景模板」") {
+		t.Fatal("不得把多视图作为默认要求")
+	}
+}

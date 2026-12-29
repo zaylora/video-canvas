@@ -383,10 +383,14 @@ func (s *DramaService) continueDrama(ctx context.Context, tx repository.DramaTx,
 			return nil, e
 		}
 		selected = selectedEpisodes(eps, current.Episodes)
+		// 自动补写仍属于同一次拆解，沿用父任务冻结的资产图和可选场景正文。手动重试才读取最新项目设置。
+		frozen, err := json.Marshal(jobConfig(current).Extra)
+		if err != nil {
+			return nil, err
+		}
+		project := *p
+		project.PromptSettings = frozen
+		p = &project
 	}
-	following, e := s.enqueue(ctx, tx, p, req, snap, selected, 0, nil)
-	if e != nil {
-		return nil, e
-	}
-	return following, nil
+	return s.enqueue(ctx, tx, p, req, snap, selected, 0, nil)
 }

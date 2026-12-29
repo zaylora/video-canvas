@@ -51,6 +51,7 @@ const emptyByStep = <T>(): Record<PromptStep, T[]> => ({
   scripts: [],
   assets: [],
   asset_prompts: [],
+  scene_views: [],
   video: [],
   board: [],
 });

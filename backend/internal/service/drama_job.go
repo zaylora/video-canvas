@@ -445,6 +445,14 @@ func checkDramaEpisodeStep(ep model.DramaEpisode, step string) error {
 	return nil
 }
 
+// assetPromptRequests 每组预估一次创作和一次格式整理，只有单独启用场景模板才预留第二组。
+func assetPromptRequests(p *model.DramaProject) int {
+	if separateScenePrompt(promptSettings(p)) {
+		return 4
+	}
+	return 2
+}
+
 // dramaQuote 复用现有定价，脚本逐集计费、研读按上下文分块计费。
 func dramaQuote(p *model.DramaProject, step string, eps []model.DramaEpisode, snap *provider.Snapshot) int {
 	requests := 1
@@ -454,7 +462,7 @@ func dramaQuote(p *model.DramaProject, step string, eps []model.DramaEpisode, sn
 		// 每集两次：创作段与格式段
 		requests = 2 * max(1, len(eps))
 	case "asset_prompts":
-		requests = 2
+		requests = assetPromptRequests(p)
 	case "analyze":
 		chars = min(40000, min(max(p.SourceChars, utf8.RuneCountInString(p.SourceText)), dramaContextLimit(snap))) + 2048
 	case "plan":
@@ -466,14 +474,15 @@ func dramaQuote(p *model.DramaProject, step string, eps []model.DramaEpisode, sn
 		for _, ep := range eps {
 			units = append(units, drama.Unit{Chars: utf8.RuneCountInString(ep.ScriptMD)})
 		}
+		// 每批两次拆解，再按项目设置为新资产写提示词。
+		requests = 2 + assetPromptRequests(p)
 		total := 0
 		for _, batch := range drama.ScriptBatches(units, dramaBatchBudget(snap)) {
 			size := chars
 			for _, u := range batch {
 				size += u.Chars
 			}
-			// 每批两次拆解（创作段与格式段），再为这批新资产写两次提示词
-			total += 4 * modelcfg.Quote(snap.Model.Pricing, snap.Model.Capabilities, modelcfg.Spec{PromptChars: size, Params: map[string]any{}})
+			total += requests * modelcfg.Quote(snap.Model.Pricing, snap.Model.Capabilities, modelcfg.Spec{PromptChars: size, Params: map[string]any{}})
 		}
 		return total
 	case "storyboard":

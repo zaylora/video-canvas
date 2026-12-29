@@ -10,18 +10,21 @@ import type {
 
 import { checkBoardTemplate } from "./placeholders";
 
-/** 提示词的六个环节，按界面显示顺序 */
+/** 提示词的七个环节，按界面显示顺序 */
 export const PROMPT_STEPS: { key: PromptStep; name: string }[] = [
   { key: "plan", name: "分集规划" },
   { key: "scripts", name: "分集剧本" },
   { key: "assets", name: "资产拆解" },
   { key: "asset_prompts", name: "资产图提示词" },
+  { key: "scene_views", name: "场景模板" },
   { key: "video", name: "视频提示词" },
   { key: "board", name: "故事板提示词" },
 ];
 
-/** 能选「技能」的环节：故事板是前端拼图片提示词的模板，不走文本模型，没有技能来源 */
-export const SKILL_STEPS = PROMPT_STEPS.filter((item) => item.key !== "board");
+/** 能选「技能」的环节：故事板是前端拼图片提示词的模板，不走文本模型，没有技能来源；场景模板也不挂技能 */
+export const SKILL_STEPS = PROMPT_STEPS.filter(
+  (item) => item.key !== "board" && item.key !== "scene_views",
+);
 
 /** 我的提示词名称上限（字） */
 export const PROMPT_NAME_MAX = 40;
@@ -53,8 +56,13 @@ export const pickPreset = ({ id, revision }: PromptPreset): PromptChoice => ({
   revision,
 });
 
+/** 场景组默认项只用于起草个人模板，不自动选入项目。 */
+export const projectDefaultPresetId = (group?: PromptPresetGroup) =>
+  group?.step === "scene_views" ? undefined : group?.default_id;
+
 export function defaultPromptChoice(group?: PromptPresetGroup): PromptChoice {
-  const item = group?.items.find(({ id }) => id === group.default_id);
+  const defaultId = projectDefaultPresetId(group);
+  const item = group?.items.find(({ id }) => id === defaultId);
   return item ? pickPreset(item) : { source: "builtin" };
 }
 

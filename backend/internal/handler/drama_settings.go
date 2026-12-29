@@ -77,7 +77,7 @@ func (h *DramaHandler) PromptTemplates(c *gin.Context) {
 // ListPrompts 返回本人提示词，包括可编辑正文。
 func (h *DramaHandler) ListPrompts(c *gin.Context) {
 	var req struct {
-		Step string `form:"step" binding:"omitempty,oneof=plan scripts assets asset_prompts video board"`
+		Step string `form:"step" binding:"omitempty,oneof=plan scripts assets asset_prompts scene_views video board"`
 	}
 	if !BindQuery(c, &req) {
 		return

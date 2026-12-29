@@ -37,7 +37,7 @@ type DramaPromptPageView struct {
 	Body  string `json:"body"`
 }
 
-// PromptPresetCatalog 返回六类默认项和目录；只有管理端读取启停状态和正文。
+// PromptPresetCatalog 返回各组起稿默认项和目录；只有管理端读取启停状态和正文。
 func (s *DramaService) PromptPresetCatalog(ctx context.Context, admin bool) ([]model.DramaPromptPresetGroupView, error) {
 	rows, err := s.presetRows(ctx, admin, false)
 	if err != nil {
@@ -110,7 +110,7 @@ func (s *DramaService) PromptTemplates(ctx context.Context) ([]DramaPromptTempla
 
 // DramaPromptStepLabel 返回用户可见的分类名称。
 func DramaPromptStepLabel(step string) string {
-	return map[string]string{"plan": "分集规划", "scripts": "分集剧本", "assets": "资产拆解", "asset_prompts": "资产图提示词", "video": "视频提示词", "board": "故事板提示词"}[step]
+	return map[string]string{"plan": "分集规划", "scripts": "分集剧本", "assets": "资产拆解", "asset_prompts": "资产图提示词", "scene_views": "场景模板", "video": "视频提示词", "board": "故事板提示词"}[step]
 }
 
 // presetRows 未注入目录时维持旧服务行为。
@@ -121,7 +121,7 @@ func (s *DramaService) presetRows(ctx context.Context, admin, bodies bool) ([]mo
 	return s.presets.PresetRows(ctx, admin, bodies)
 }
 
-// presetDefaults 用同一次读取锁定六类默认项，并拒绝损坏的目录。
+// presetDefaults 用同一次读取锁定各组默认项，并拒绝损坏的目录。
 func (s *DramaService) presetDefaults(ctx context.Context) (map[string]model.DramaPromptPreset, error) {
 	rows, err := s.presetRows(ctx, false, true)
 	if err != nil || s.presets == nil {

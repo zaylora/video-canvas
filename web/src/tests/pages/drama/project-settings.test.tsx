@@ -83,6 +83,7 @@ const settings = (patch: Partial<PromptSettings> = {}): PromptSettings => ({
   scripts: { source: "builtin", label: "内置" },
   assets: { source: "skill", skill: "cross", label: "技能 · 跨集连续性", missing: true },
   asset_prompts: { source: "mine", id: "1f", label: "我的 · 古风资产" },
+  scene_views: { source: "builtin", label: "内置" },
   video: { source: "builtin", label: "内置" },
   board: { source: "builtin", label: "内置" },
   ...patch,
@@ -90,7 +91,13 @@ const settings = (patch: Partial<PromptSettings> = {}): PromptSettings => ({
 
 const library: PromptLibrary = {
   ready: true,
-  presets: {},
+  presets: {
+    scene_views: {
+      step: "scene_views",
+      default_id: "five",
+      items: [{ id: "five", revision: 2, name: "五格全景基准", description: "" }],
+    },
+  },
   presetStatus: "ready",
   templateStatus: "ready",
   refreshPresets: () => {},
@@ -109,6 +116,7 @@ const library: PromptLibrary = {
         updatedAt: "t",
       },
     ],
+    scene_views: [],
     video: [],
     board: [
       {
@@ -126,6 +134,7 @@ const library: PromptLibrary = {
     scripts: [],
     assets: [{ name: "cross", title: "跨集连续性", description: "d" }],
     asset_prompts: [],
+    scene_views: [],
     video: [{ name: "tone", title: "镜头语气", description: "d" }],
     board: [],
   },
@@ -150,6 +159,7 @@ const mountBody = (
   drama: Drama,
   patches: Omit<UpdateDramaInput, "revision">[],
   onClose: () => void = () => {},
+  promptLibrary: PromptLibrary = library,
 ) =>
   dom.mount(
     <DramaWorkspaceContext.Provider
@@ -165,7 +175,7 @@ const mountBody = (
       }
     >
       <Dialog open>
-        <ProjectSettingsBody library={library} onClose={onClose} />
+        <ProjectSettingsBody library={promptLibrary} onClose={onClose} />
       </Dialog>
     </DramaWorkspaceContext.Provider>,
   );
@@ -198,6 +208,7 @@ describe("项目设置：纯逻辑", () => {
       scripts: { source: "builtin" },
       assets: { source: "skill", skill: "cross" },
       asset_prompts: { source: "mine", id: "1f" },
+      scene_views: { source: "builtin" },
       video: { source: "builtin" },
       board: { source: "builtin" },
     });
@@ -247,6 +258,7 @@ describe("项目设置：弹窗内容", () => {
     expect(chip(m.container, "资产拆解").title).toContain("已被删除或停用");
     expect(chip(m.container, "资产拆解").className).toContain("text-status-warning");
     expect(chip(m.container, "资产图提示词").textContent).toBe("我的 · 古风资产");
+    expect(chip(m.container, "场景模板").textContent).toBe("跟随资产图提示词 · 默认");
     expect(chip(m.container, "视频提示词").textContent).toBe("内置");
     await m.unmount();
   });
@@ -267,6 +279,88 @@ describe("项目设置：弹窗内容", () => {
     expect(patches).toEqual([]);
     expect(closed).toBe(1);
     await m.unmount();
+  });
+
+  test("场景模板已下架时仍可保留快照，也可明确切回跟随并只提交该项", async () => {
+    const patches: Omit<UpdateDramaInput, "revision">[] = [];
+    const drama = dramaOf({
+      promptSettings: settings({
+        scene_views: { source: "preset", id: "old", version: 1, label: "旧全景" },
+      }),
+    });
+    const m = await mountBody(drama, patches);
+    try {
+      const scene = () => chip(m.container, "场景模板");
+      expect(scene().textContent).toBe("旧全景 · 已下架 · 仍沿用");
+      await dom.click(scene());
+      await dom.click(byText(dom.win.document.body, "跟随资产图提示词 · 默认"));
+      expect(scene().textContent).toBe("跟随资产图提示词 · 默认");
+      await dom.click(scene());
+      await dom.click(byText(dom.win.document.body, "保留已保存的提示词"));
+      expect(scene().textContent).toBe("旧全景 · 已下架 · 仍沿用");
+      await dom.click(scene());
+      await dom.click(byText(dom.win.document.body, "跟随资产图提示词 · 默认"));
+      await dom.click(byText(m.container, "完成"));
+      expect(patches).toEqual([{ prompts: { scene_views: { source: "builtin" } } }]);
+    } finally {
+      await m.unmount();
+    }
+  });
+
+  test("项目主动选用场景模板时只保存对应预设和版本", async () => {
+    const patches: Omit<UpdateDramaInput, "revision">[] = [];
+    const m = await mountBody(dramaOf(), patches);
+    try {
+      await dom.click(chip(m.container, "场景模板"));
+      await dom.click(byText(dom.win.document.body, "五格全景基准"));
+      expect(chip(m.container, "场景模板").textContent).toBe("五格全景基准");
+      await dom.click(byText(m.container, "完成"));
+      expect(patches).toEqual([
+        { prompts: { scene_views: { source: "preset", id: "five", revision: 2 } } },
+      ]);
+    } finally {
+      await m.unmount();
+    }
+  });
+
+  test("编辑项目正在使用的个人场景模板，点完成后用同一 ID 重新保存项目快照", async () => {
+    const patches: Omit<UpdateDramaInput, "revision">[] = [];
+    const item = {
+      id: "courtyard",
+      step: "scene_views" as const,
+      name: "庭院",
+      revision: 1,
+      updatedAt: "t",
+      bodies: { scene_views: "午后庭院" },
+    };
+    const drama = dramaOf({
+      promptSettings: settings({
+        scene_views: { source: "mine", id: item.id, label: "我的 · 庭院" },
+      }),
+    });
+    const promptLibrary: PromptLibrary = {
+      ...library,
+      mine: { ...library.mine, scene_views: [item] },
+      save: async (draft) => {
+        const saved = { ...item, name: draft.name, bodies: draft.bodies, revision: 2 };
+        promptLibrary.mine.scene_views = [saved];
+        return saved;
+      },
+    };
+    const m = await mountBody(drama, patches, () => {}, promptLibrary);
+    try {
+      await dom.click(chip(m.container, "场景模板"));
+      await dom.click(dom.win.document.querySelector('[aria-label="编辑 庭院"]'));
+      await dom.type(m.container.querySelector('input[aria-label="名称"]')!, "月夜");
+      await dom.type(m.container.querySelector("textarea")!, "月夜庭院");
+      await dom.click(byText(m.container, "保存"));
+      expect(patches).toEqual([]);
+      expect(chip(m.container, "场景模板").textContent).toBe("我的 · 月夜");
+      await dom.click(byText(m.container, "完成"));
+      expect(patches).toEqual([{ prompts: { scene_views: { source: "mine", id: item.id } } }]);
+    } finally {
+      await m.unmount();
+    }
   });
 
   test("运营目录关闭时，已保存的模板不误报下架", async () => {

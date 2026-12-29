@@ -35,8 +35,15 @@ export type PauseCode = "user" | "credits" | "failed" | "context" | "custom_prom
 /** 原文切出来的单元种类：集 / 场次 / 章 / 段 */
 export type UnitKind = "episode" | "scene" | "chapter" | "chunk";
 
-/** 提示词的五个环节：分集规划 / 分集剧本 / 资产拆解 / 资产图提示词 / 视频提示词 */
-export type PromptStep = "plan" | "scripts" | "assets" | "asset_prompts" | "video" | "board";
+/** 提示词的七个环节：分集规划 / 分集剧本 / 资产拆解 / 资产图提示词 / 场景模板 / 视频提示词 / 故事板提示词 */
+export type PromptStep =
+  | "plan"
+  | "scripts"
+  | "assets"
+  | "asset_prompts"
+  | "scene_views"
+  | "video"
+  | "board";
 
 /** 任务状态 */
 export type DramaJobStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";

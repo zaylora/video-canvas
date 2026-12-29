@@ -175,6 +175,7 @@ export const builtinPrompts = (): StartPrompts => ({
   scripts: { source: "builtin" },
   assets: { source: "builtin" },
   asset_prompts: { source: "builtin" },
+  scene_views: { source: "builtin" },
   video: { source: "builtin" },
   board: { source: "builtin" },
 });

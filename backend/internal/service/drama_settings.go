@@ -48,8 +48,8 @@ type DramaSkills interface {
 	DramaSkill(context.Context, string, string) (*model.DramaPromptSetting, error)
 }
 
-// DramaPromptSteps 是用户可配置提示词的六个环节，顺序即界面顺序。
-var DramaPromptSteps = []string{"plan", "scripts", "assets", "asset_prompts", "video", "board"}
+// DramaPromptSteps 是用户可配置提示词的七个环节，顺序即界面顺序。
+var DramaPromptSteps = []string{"plan", "scripts", "assets", "asset_prompts", "scene_views", "video", "board"}
 
 // boardShotsPlaceholder 是故事板模板里放逐镜画面的占位符，自定义模板必须保留它。
 const boardShotsPlaceholder = "{{画面}}"
@@ -87,6 +87,8 @@ func DramaPromptPages(step string) []string {
 		return []string{"breakdown"}
 	case "asset_prompts":
 		return []string{"asset_prompts"}
+	case "scene_views":
+		return []string{"scene_views"}
 	case "video":
 		return []string{"storyboard"}
 	case "board":
@@ -217,7 +219,7 @@ func (s *DramaService) snapshotPrompts(ctx context.Context, userID uint64, kind 
 			}
 			continue
 		}
-		if preset, ok := defaults[step]; ok && (choice.Source == "" || choice.Source == "builtin") {
+		if preset, ok := defaults[step]; ok && usePresetDefault(step, choice) {
 			out[step] = presetSetting(preset)
 			continue
 		}
@@ -235,6 +237,11 @@ func promptStepUnused(kind, step string) bool {
 	return kind == "script" && (step == "plan" || step == "scripts")
 }
 
+// usePresetDefault 场景组默认项只供新建个人模板起稿。项目未主动选用时，场景沿用资产图提示词。
+func usePresetDefault(step string, choice model.DramaPromptChoice) bool {
+	return step != "scene_views" && (choice.Source == "" || choice.Source == "builtin")
+}
+
 // requestedPresetDefaults 仅在提交真的需要默认项时查询目录。
 func (s *DramaService) requestedPresetDefaults(ctx context.Context, kind string, choices map[string]model.DramaPromptChoice, full bool) (map[string]model.DramaPromptPreset, error) {
 	if s.presets == nil {
@@ -242,7 +249,7 @@ func (s *DramaService) requestedPresetDefaults(ctx context.Context, kind string,
 	}
 	for _, step := range DramaPromptSteps {
 		choice, present := choices[step]
-		if (full || present) && !promptStepUnused(kind, step) && (choice.Source == "" || choice.Source == "builtin") {
+		if (full || present) && !promptStepUnused(kind, step) && usePresetDefault(step, choice) {
 			return s.presetDefaults(ctx)
 		}
 	}
@@ -274,8 +281,8 @@ func (s *DramaService) snapshotPrompt(ctx context.Context, userID uint64, step s
 		setting.Source, setting.ID = "mine", choice.ID
 		setting.Label = "我的 · " + row.Name
 	case "skill":
-		// 故事板是前端拼图片提示词的模板，没有「技能」这种来源
-		if step == "board" {
+		// 故事板是前端拼图片提示词的模板，没有「技能」这种来源；场景模板也不挂技能
+		if step == "board" || step == "scene_views" {
 			return nil, errcode.ErrInvalidParams
 		}
 		if s.skills == nil {
@@ -291,6 +298,10 @@ func (s *DramaService) snapshotPrompt(ctx context.Context, userID uint64, step s
 // legacyDramaPrompt 保留升级前的恢复方案，不经过运营目录。
 func legacyDramaPrompt(step string) model.DramaPromptSetting {
 	setting := model.DramaPromptSetting{Source: "builtin", Label: "内置", Bodies: map[string]string{}}
+	if step == "scene_views" {
+		setting.Label = "跟随资产图提示词"
+		return setting
+	}
 	for _, page := range DramaPromptPages(step) {
 		setting.Bodies[page] = drama.PromptBody(page)
 	}
@@ -330,6 +341,8 @@ func dramaStepGroup(step string) string {
 		return "assets"
 	case "asset_prompts":
 		return "asset_prompts"
+	case "scene_views":
+		return "scene_views"
 	case "storyboard", "storyboard_format":
 		return "video"
 	case "breakdown_format":
@@ -355,8 +368,8 @@ func (s *DramaService) promptViews(ctx context.Context, p *model.DramaProject) (
 	available := s.projectPresetAvailability(ctx, out)
 	for _, step := range DramaPromptSteps {
 		setting, ok := out[step]
-		if !ok {
-			setting = model.DramaPromptSetting{Source: "builtin", Label: "内置"}
+		if !ok || step == "scene_views" && (setting.Source == "" || setting.Source == "builtin") {
+			setting = legacyDramaPrompt(step)
 		}
 		saved := setting
 		setting.Bodies = nil
