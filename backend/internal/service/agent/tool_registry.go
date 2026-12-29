@@ -41,7 +41,11 @@ type toolSpec struct {
 	modes       []string // 能用的任务模式，nil 表示所有模式
 	needsVision bool     // 只有能看图的模型才有
 	needsVisual bool     // 能看图或能看视频的模型才有
-	run         func(b *AgentBridge, ctx context.Context, tc *toolCall) (*toolOut, error)
+	// needsVideoOrFrames 需要模型支持原生看视频，或能看图且服务器能抽帧分析抽样画面。
+	needsVideoOrFrames bool
+	needsFrames        bool // 服务器能抽帧（未安装 ffmpeg 或抽帧器不可用时没有）
+	needsFrameStore    bool // 服务器能把截出的帧存成素材
+	run                func(b *AgentBridge, ctx context.Context, tc *toolCall) (*toolOut, error)
 }
 
 // toolSpecs 是全部工具，登记顺序就是下发给模型的顺序：固定下来，提示词缓存才稳定；新工具追加在末尾。
@@ -60,8 +64,8 @@ var toolSpecs = []toolSpec{
 	{name: "skill_read", label: "读取技能", verb: "技能", scriptable: true, run: (*AgentBridge).toolSkillRead},
 	{name: "canvas_inspect_image", label: "查看图片", verb: "看图", needsVision: true, run: (*AgentBridge).toolInspectImage},
 	// 视频：看视频只读、要模型能看图或看视频；截帧会写素材和画布，只在能改画布的模式里。两者都不能被脚本调用。
-	{name: "canvas_inspect_video", label: "查看视频", verb: "看视频", needsVisual: true, run: (*AgentBridge).toolInspectVideo},
-	{name: "canvas_capture_frame", label: "截取视频帧", verb: "截帧", modes: layoutModes, run: (*AgentBridge).toolCaptureFrame},
+	{name: "canvas_inspect_video", label: "查看视频", verb: "看视频", needsVisual: true, needsVideoOrFrames: true, run: (*AgentBridge).toolInspectVideo},
+	{name: "canvas_capture_frame", label: "截取视频帧", verb: "截帧", modes: layoutModes, needsFrames: true, needsFrameStore: true, run: (*AgentBridge).toolCaptureFrame},
 	// 联网：所有模式都能用；结果只是资料，可以被脚本调用。是否真的下发由运行时的停用清单决定（RuntimeConfig.DisabledTools）
 	{name: "web_search", label: "搜索网页", verb: "搜索", scriptable: true, run: (*AgentBridge).toolWebSearch},
 	{name: "web_fetch", label: "读取网页", verb: "读网页", scriptable: true, run: (*AgentBridge).toolWebFetch},

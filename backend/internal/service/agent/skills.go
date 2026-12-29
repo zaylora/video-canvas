@@ -61,7 +61,11 @@ func (b *AgentBridge) toolSkillRead(ctx context.Context, tc *toolCall) (*toolOut
 			return nil, b.skillReadFailure(ctx, name, nil, err)
 		}
 		b.pinSkill(tc.sess, c)
-		return &toolOut{content: skillBodyText(c), summary: "读取技能 " + skillRef(c)}, nil
+		content := skillBodyText(c)
+		if note := b.skillCapabilityNote(ctx, tc.sess, c.Body); note != "" {
+			content += "\n\n" + note
+		}
+		return &toolOut{content: content, summary: "读取技能 " + skillRef(c)}, nil
 	}
 	fc, c, err := lib.ReadSkillFile(ctx, name, strings.TrimSpace(a.File), pinned)
 	if err != nil {
