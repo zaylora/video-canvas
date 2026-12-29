@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -78,11 +80,25 @@ func presetGroupView(step string, rows []model.DramaPromptPresetRow, admin bool)
 	return group
 }
 
+// presetBody 只把 0048 播种后从未编辑的 video 标准版映射到当前内置正文。
+// 用原文摘要作精确匹配，避免按名称或默认指针误改运营模板。只在读目录和新选模板时使用，
+// 不写回数据库，也不重新解释项目或已入队任务的正文快照。
+func presetBody(row model.DramaPromptPreset) string {
+	if row.Step == "video" && row.Revision == 1 && row.UpdatedBy == 0 {
+		const originalSHA256 = "7062af3bf568defdeaa30d63882c03320f6ce9d7e18aefb9f9ff37701c780556"
+		sum := sha256.Sum256([]byte(row.Body))
+		if hex.EncodeToString(sum[:]) == originalSHA256 {
+			return drama.PromptBody("storyboard")
+		}
+	}
+	return row.Body
+}
+
 // presetView 有意把管理字段与用户目录隔开。
 func presetView(row model.DramaPromptPreset, admin bool) model.DramaPromptPresetView {
 	item := model.DramaPromptPresetView{ID: idcodec.Encode(row.ID), Name: row.Name, Description: row.Description, Revision: row.Revision}
 	if admin {
-		item.Body, item.Status, item.UpdatedAt = row.Body, row.Status, &row.UpdatedAt
+		item.Body, item.Status, item.UpdatedAt = presetBody(row), row.Status, &row.UpdatedAt
 		if row.UpdatedBy > 0 {
 			item.UpdatedBy = idcodec.Encode(row.UpdatedBy)
 		}
@@ -101,7 +117,7 @@ func (s *DramaService) PromptTemplates(ctx context.Context) ([]DramaPromptTempla
 		key := DramaPromptPages(step)[0]
 		body := drama.PromptBody(key)
 		if preset, ok := defaults[step]; ok {
-			body = preset.Body
+			body = presetBody(preset)
 		}
 		items = append(items, DramaPromptTemplateView{Step: step, Pages: []DramaPromptPageView{{Key: key, Label: DramaPromptStepLabel(step), Body: body}}})
 	}

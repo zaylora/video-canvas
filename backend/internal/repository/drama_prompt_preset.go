@@ -32,10 +32,11 @@ func (r *DramaPromptPresetRepository) PresetRows(ctx context.Context, admin, bod
 	var rows []model.DramaPromptPresetRow
 	fields := "p.id, p.step, p.name, p.description, p.status, p.revision, g.default_id, g.revision AS group_revision"
 	if bodies || admin {
-		fields += ", p.body"
+		// 读取正文时同时判断是否经过后台编辑，供服务层识别未修改的原始种子。
+		fields += ", p.body, p.updated_by"
 	}
 	if admin {
-		fields += ", p.updated_by, p.updated_at"
+		fields += ", p.updated_at"
 	}
 	query := r.db.WithContext(ctx).Table("drama_prompt_presets AS p").Select(fields).
 		Joins("JOIN drama_prompt_preset_groups AS g ON g.step = p.step").Order("p.id")

@@ -289,3 +289,30 @@ func TestStoryboardFormatPromptKeepsDialoguePlain(t *testing.T) {
 		t.Fatal("格式提示词没有说明台词里不换引用")
 	}
 }
+
+// 运镜建议只属于内置分镜创作正文，不能进入格式协议或替换后的用户正文。
+func TestStoryboardCameraGuidanceIsEditable(t *testing.T) {
+	builtin := drama.PromptBody("storyboard")
+	for _, want := range []string{"固定", "主运动", "落点", "景别、角度、运镜", "轴线", "视线", "动作方向", "透视", "时长", "空间"} {
+		if !strings.Contains(builtin, want) {
+			t.Errorf("内置创作段缺少 %q", want)
+		}
+	}
+	for _, bad := range []string{
+		"同一运镜不超过两三秒", "一镜只做一次视线转移", "台词镜同时写出身体动作",
+		"背景被压平", "绕到反打位", "甩镜的方向要和下一镜的入画方向一致", "故事板",
+	} {
+		if strings.Contains(builtin, bad) {
+			t.Errorf("内置创作段不应强制 %q", bad)
+		}
+	}
+	for _, step := range []string{"storyboard", "storyboard_format"} {
+		got, err := drama.PromptWithBody(step, map[string]any{"max_seconds": 12}, "一镜到底，跟随人物穿过厨房。")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(got, "主运动") || strings.Contains(got, "变焦") {
+			t.Errorf("%s 混入内置运镜建议", step)
+		}
+	}
+}

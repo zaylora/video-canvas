@@ -66,6 +66,52 @@ func TestSplitPromptCarriesScriptAndEnums(t *testing.T) {
 	}
 }
 
+// 每个运镜枚举都要配有单独的选择理由和可见落点，不能依赖协议中的枚举表凑数。
+func TestSplitMethodCoversEveryCameraMove(t *testing.T) {
+	listed := map[string]int{}
+	for _, line := range strings.Split(storyboard.SplitStep().Builtin, "\n") {
+		if !strings.HasPrefix(line, "|") || strings.Contains(line, "---") {
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		if len(cells) != 3 || strings.TrimSpace(cells[1]) == "运镜" {
+			continue
+		}
+		if strings.TrimSpace(cells[0]) == "" || strings.TrimSpace(cells[2]) == "" {
+			t.Errorf("运镜缺少选择理由或可见落点：%s", line)
+		}
+		listed[strings.TrimSpace(cells[1])]++
+	}
+	for _, move := range storyboard.CameraMoves {
+		if listed[move] != 1 {
+			t.Errorf("运镜表应单独说明 %q 一次，实际 %d 次", move, listed[move])
+		}
+		delete(listed, move)
+	}
+	if len(listed) > 0 {
+		t.Errorf("运镜表中含有协议外取值：%v", listed)
+	}
+}
+
+// 调用模型收到的完整拆镜提示词应允许连续动作和固定镜头，避开机械配额和错误的光学说明。
+func TestSplitPromptCameraContinuity(t *testing.T) {
+	c := &fakeCaller{outputs: []string{validOutput}}
+	if _, err := run(t, c, "林晚开门，望向桌上的信。"); err != nil {
+		t.Fatal(err)
+	}
+	prompt := c.prompts[0]
+	for _, want := range []string{"主运动", "轴线", "视线", "动作方向", "透视", "落点", "固定", "场地", "时长"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("拆镜提示词缺少 %q", want)
+		}
+	}
+	for _, bad := range []string{"准备、发力、结果各一镜", "相邻镜头的景别要有变化", "整段只给一镜", "缓绕半圈", "绕到反打位", "往右甩，下一镜主体从右边进来", "背景被压平", "两件事（一边推一边摇）就拆成两镜", "故事板"} {
+		if strings.Contains(prompt, bad) {
+			t.Errorf("拆镜提示词不应要求 %q", bad)
+		}
+	}
+}
+
 // TestSplitDecodesShots 合格输出解码成镜头，字段原样。
 func TestSplitDecodesShots(t *testing.T) {
 	res, err := run(t, &fakeCaller{outputs: []string{validOutput}}, "剧本")

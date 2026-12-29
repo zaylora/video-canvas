@@ -258,7 +258,7 @@
                               "手持",
                               "航拍"
                             ],
-                            "description": "运镜；新镜头不写是固定"
+                            "description": "运镜只填一个主运动，新镜头不写是固定。角度、速度、路径和落点按需写在 scene"
                           },
                           "action": {
                             "type": "string",
@@ -345,7 +345,7 @@
                                   "手持",
                                   "航拍"
                                 ],
-                                "description": "运镜；新镜头不写是固定"
+                                "description": "运镜只填一个主运动，新镜头不写是固定。角度、速度、路径和落点按需写在 scene"
                               },
                               "action": {
                                 "type": "string",

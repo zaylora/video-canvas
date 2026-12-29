@@ -306,3 +306,12 @@ func TestReplyLanguage(t *testing.T) {
 		t.Fatal("default canvas prompt must retain the Chinese reply instruction")
 	}
 }
+
+// 小镜直接写分镜表时也要区分运镜枚举和画面描述，承接相邻镜头。
+func TestSystem_StoryboardCameraContinuity(t *testing.T) {
+	for _, term := range []string{"主运动", "固定", "落点", "轴线", "视线", "动作方向"} {
+		if !strings.Contains(prompts.System("storyboard"), term) {
+			t.Errorf("分镜模式缺少运镜建议 %q", term)
+		}
+	}
+}
