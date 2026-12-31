@@ -253,6 +253,10 @@ docker compose logs agent plugin-runner | grep '<编号>'
 
 协议由**插件**（JS，跑在独立的 plugin-runner 进程里）实现，渠道固定一个插件版本 + 地址 + 加密的 Key，模型绑定渠道。
 内置插件（`plugins/*.js`，一个插件只管一种类型：文本 / 图片 / 视频 / 音频）启动时按 key + version 自动登记，不能删除。渠道 Key 只写不读，主密钥来自环境变量 `APP_AI_SECRET_KEY`。
+
+使用仓库的 `scripts/start.sh` 在本地开发时，优先读取 `APP_AI_SECRET_KEY`。未设置时可以把同一把主密钥以单行文本保存在 `backend/.ai-secret-key.local`，仅允许本人读取。该文件已从 Git 和后端镜像构建上下文中排除。启动脚本仅把主密钥传给后端。两处都未配置时脚本会提醒并继续启动。
+
+已有加密凭证的本地数据库需沿用原主密钥。不要为同一数据库每次启动时重新生成密钥。直接启动后端或使用容器时仍按原方式配置环境变量。
 完整的请求 / 响应见 [admin-ai-api.md](docs/admin-ai-api.md)，插件契约见 [plugin-contract.md](docs/plugin-contract.md)。
 
 | 方法     | 路径                                            | 权限        | 说明                                                                                                                 |

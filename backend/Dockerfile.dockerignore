@@ -4,6 +4,7 @@ backend/bin
 backend/data
 backend/tmp
 backend/configs/*.local.yaml
+backend/.ai-secret-key.local
 backend/**/*_test.go
 backend/Dockerfile.dev
 backend/.air.toml
