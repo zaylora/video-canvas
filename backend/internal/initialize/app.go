@@ -229,6 +229,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 	canvasProjectSvc := service.NewCanvasProjectService(canvasProjectRepo,
 		service.WithCoverURL(func(key string) string { return assetSvc.FileURL(key) + "?v=thumb" }),
 		service.WithSegmentVideos(dramaSegments), service.WithScriptDocuments(scriptCanvas),
+		service.WithNodeAssetLookup(assetRepo.ListOwnedNodeAssets),
 		service.WithCanvasBroadcaster(hub),                             // 节点级编辑写库后推 canvas.patch
 		service.WithCanvasModelOps(service.RegistryModelOps(aiCfgSvc))) // 按模型能力校验 mode，与 Agent 一致
 	// 短剧和环节协议层共用同一个 LLM 网关实例，渠道限流（RPS / 并发）才是对两者合计生效。

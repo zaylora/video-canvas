@@ -204,3 +204,160 @@ func TestPreviewDramaLayout(t *testing.T) {
 		})
 	}
 }
+
+func opsAsset(_ context.Context, userID uint64, ids []uint64) ([]model.Asset, error) {
+	if userID != 9 || len(ids) != 1 || ids[0] != 2 {
+		return nil, nil
+	}
+	return []model.Asset{{ID: 2, UserID: userID, Kind: "image"}}, nil
+}
+
+func TestApplyOps_NodeAppendAndDataPatchPreserveRawJSON(t *testing.T) {
+	const big = `9007199254740993`
+	payload := `{"viewport":{"x":0,"y":0},"nodes":[` +
+		`{"id":"other","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"video","label":"别的","seed":` + big + `}},` +
+		`{"id":"target","type":"canvas","position":{"x":600,"y":0},"data":{"kind":"video","label":"镜头","seed":` + big + `,"params":{"duration":5,"seed":` + big + `,"images":["1"]},"manualReferences":{"images":[{"assetId":"1"}]},"keep":"x"}}` +
+		`],"edges":[]}`
+
+	t.Run("追加节点与连线保持无关节点原始数字", func(t *testing.T) {
+		repo := newOpsCanvasRepo(3, nil)
+		repo.cv.PayloadJSON = datatypes.JSON(payload)
+		bc := &recordingBroadcaster{}
+		svc := NewCanvasProjectService(repo, WithCanvasBroadcaster(bc), WithNodeAssetLookup(opsAsset))
+		res, err := svc.ApplyOps(context.Background(), 9, 5, &CanvasOpsReq{
+			Revision: 3,
+			NodeAppend: &CanvasNodeAppend{
+				Node:  json.RawMessage(`{"id":"copy","type":"canvas","position":{"x":1180,"y":0},"data":{"kind":"video","label":"镜头 副本","seed":` + big + `}}`),
+				Edges: []json.RawMessage{json.RawMessage(`{"id":"e-copy","source":"target","target":"copy","sourceHandle":"out"}`)},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Revision != 4 || len(res.Changes) != 2 || res.Changes[0].Op != canvasgraph.ChangeCreate || res.Changes[0].ID != "copy" || res.Changes[1].Kind != "edge" {
+			t.Fatalf("追加结果不对：%+v", res)
+		}
+		if bc.count(ws.TypeCanvasPatch) != 1 {
+			t.Fatalf("应推送一条 canvas.patch：%d", bc.count(ws.TypeCanvasPatch))
+		}
+		stored := string(repo.cv.PayloadJSON)
+		if !strings.Contains(stored, `"seed":`+big) || strings.Contains(stored, `"seed":"`+big+`"`) {
+			t.Fatalf("无关节点的超大数值应保持原始 JSON 数字：%s", stored)
+		}
+		if !strings.Contains(stored, `"id":"copy"`) || !strings.Contains(stored, `"id":"e-copy"`) {
+			t.Fatalf("新节点或连线未写入：%s", stored)
+		}
+	})
+
+	t.Run("字段补丁只改目标 data 并保持其他字段原始类型", func(t *testing.T) {
+		repo := newOpsCanvasRepo(3, nil)
+		repo.cv.PayloadJSON = datatypes.JSON(payload)
+		bc := &recordingBroadcaster{}
+		svc := NewCanvasProjectService(repo, WithCanvasBroadcaster(bc), WithNodeAssetLookup(opsAsset))
+		res, err := svc.ApplyOps(context.Background(), 9, 5, &CanvasOpsReq{
+			Revision: 3,
+			DataPatch: &CanvasNodeDataPatch{
+				ID:     "target",
+				Fields: map[string]json.RawMessage{"params": json.RawMessage(`{"duration":5,"images":["2"]}`)},
+				Delete: []string{"manualReferences"},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Revision != 4 || len(res.Changes) != 1 || res.Changes[0].Op != canvasgraph.ChangeUpdate || res.Changes[0].ID != "target" {
+			t.Fatalf("补丁结果不对：%+v", res)
+		}
+		if bc.count(ws.TypeCanvasPatch) != 1 {
+			t.Fatalf("应推送一条 canvas.patch：%d", bc.count(ws.TypeCanvasPatch))
+		}
+		if _, ok := res.Changes[0].After["data.params"]; !ok {
+			t.Fatalf("补丁变更应带 data.params：%+v", res.Changes[0])
+		}
+		if _, ok := res.Changes[0].Before["data.manualReferences"]; !ok {
+			t.Fatalf("删除字段应带 before：%+v", res.Changes[0])
+		}
+		stored := string(repo.cv.PayloadJSON)
+		if !strings.Contains(stored, `"seed":`+big) || strings.Contains(stored, `"seed":"`+big+`"`) {
+			t.Fatalf("目标节点无关字段应保持原始数字：%s", stored)
+		}
+		if strings.Contains(stored, `"manualReferences"`) {
+			t.Fatalf("manualReferences 应被删除：%s", stored)
+		}
+		if !strings.Contains(stored, `"keep":"x"`) || !strings.Contains(stored, `"images":["2"]`) {
+			t.Fatalf("补丁写入不正确：%s", stored)
+		}
+	})
+
+	t.Run("旧版本被拒绝且不写入", func(t *testing.T) {
+		repo := newOpsCanvasRepo(3, nil)
+		repo.cv.PayloadJSON = datatypes.JSON(payload)
+		bc := &recordingBroadcaster{}
+		svc := NewCanvasProjectService(repo, WithCanvasBroadcaster(bc), WithNodeAssetLookup(opsAsset))
+		_, err := svc.ApplyOps(context.Background(), 9, 5, &CanvasOpsReq{
+			Revision:  2,
+			DataPatch: &CanvasNodeDataPatch{ID: "target", Delete: []string{"manualReferences"}},
+		})
+		if err == nil || !errors.Is(err, errcode.ErrCanvasConflict) {
+			t.Fatalf("旧版本应报冲突：%v", err)
+		}
+		if repo.updates != 0 || bc.count(ws.TypeCanvasPatch) != 0 || string(repo.cv.PayloadJSON) != payload {
+			t.Fatalf("冲突时不能写入或广播：updates=%d patches=%d", repo.updates, bc.count(ws.TypeCanvasPatch))
+		}
+	})
+}
+
+func TestApplyOps_DataPatchParamFieldsPreserveOtherParams(t *testing.T) {
+	const big = `9007199254740993`
+	payload := `{"nodes":[{"id":"target","type":"canvas","data":{"kind":"video","seed":` + big +
+		`,"params":{"duration":5,"seed":` + big + `,"images":["1"]},"keep":"x"}}],"edges":[]}`
+	repo := newOpsCanvasRepo(3, nil)
+	repo.cv.PayloadJSON = datatypes.JSON(payload)
+	svc := NewCanvasProjectService(repo, WithNodeAssetLookup(opsAsset))
+	_, err := svc.ApplyOps(context.Background(), 9, 5, &CanvasOpsReq{
+		Revision: 3,
+		DataPatch: &CanvasNodeDataPatch{
+			ID:          "target",
+			ParamFields: map[string]json.RawMessage{"images": json.RawMessage(`["2"]`)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := string(repo.cv.PayloadJSON)
+	if !strings.Contains(stored, `"params":{"duration":5,"images":["2"],"seed":`+big+`}`) &&
+		!strings.Contains(stored, `"params":{"duration":5,"seed":`+big+`,"images":["2"]}`) {
+		t.Fatalf("paramFields 应只改 images 并保留其它参数的原始数字：%s", stored)
+	}
+	if strings.Contains(stored, `"seed":"`+big+`"`) {
+		t.Fatalf("params.seed 不应变成字符串：%s", stored)
+	}
+}
+
+func TestNodeEditRejectsInvalidReferencesAndConflicts(t *testing.T) {
+	const payload = `{"nodes":[{"id":"a","type":"canvas","data":{"kind":"video"}}],"edges":[]}`
+	for _, body := range []string{
+		`{"dataPatch":{"id":"a","paramFields":{"videos":["2"]}}}`,
+		`{"dataPatch":{"id":"a","paramFields":{"images":["3"]}}}`,
+		`{"dataPatch":{"id":"a","fields":{"taskId":"fake"}}}`,
+		`{"dataPatch":{"id":"a","fields":{"params":{}},"paramFields":{"images":[]}}}`,
+		`{"dataPatch":{"id":"a","paramFields":{"images":["2"]},"paramDelete":["images"]}}`,
+		`{"nodeAppend":{"node":{"id":"copy","type":"canvas","data":{"kind":"image","params":{"audios":["2"]}}}}}`,
+		`{"nodeAppend":{"node":{"id":"copy","type":"canvas","data":{"kind":"image"}},"edges":[{"id":"e","source":"copy","target":"copy"}]}}`,
+		`{"nodeAppend":{"node":{"id":"copy","type":"canvas","data":{"kind":"image","assetId":"3"}}}}`,
+	} {
+		repo := newOpsCanvasRepo(3, nil)
+		repo.cv.PayloadJSON = datatypes.JSON(payload)
+		bc := &recordingBroadcaster{}
+		svc := NewCanvasProjectService(repo, WithCanvasBroadcaster(bc), WithNodeAssetLookup(opsAsset))
+		req := CanvasOpsReq{Revision: 3}
+		if err := json.Unmarshal([]byte(body), &req); err != nil {
+			t.Fatal(err)
+		}
+		_, err := svc.ApplyOps(context.Background(), 9, 5, &req)
+		var biz *errcode.Error
+		if !errors.As(err, &biz) || biz.Code != errcode.ErrInvalidParams.Code || repo.updates != 0 || bc.count(ws.TypeCanvasPatch) != 0 {
+			t.Errorf("非法编辑不得写入或广播，%s，得到 %v", body, err)
+		}
+	}
+}

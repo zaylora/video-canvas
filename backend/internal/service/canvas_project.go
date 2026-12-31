@@ -33,7 +33,8 @@ type CanvasProjectService struct {
 	// bc 把节点级编辑的差异推给用户的其它在线端（浏览器）；nil 表示不推。
 	bc ws.Broadcaster
 	// modelOps 提供模型支持的生成方式，节点级编辑据此校验 mode；nil 表示不校验。
-	modelOps CanvasModelOpsSource
+	modelOps  CanvasModelOpsSource
+	nodeAsset NodeAssetLookup
 }
 
 // CanvasProjectOption 是画布服务的可选依赖。

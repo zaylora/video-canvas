@@ -66,6 +66,8 @@ type CanvasOpsReq struct {
 	Revision      uint64
 	Ops           json.RawMessage
 	DeleteNodeIDs []string
+	NodeAppend    *CanvasNodeAppend
+	DataPatch     *CanvasNodeDataPatch
 }
 
 // CanvasOpsResult 是节点级编辑的结果：新版本、逐项改动、提醒与临时 id 映射。
@@ -79,11 +81,14 @@ type CanvasOpsResult struct {
 // ApplyOps 在服务端执行一批节点级操作。
 //
 // 语义只有一份：全部走 canvasgraph（与 Agent 的 canvas_apply_ops 同一套规则），
-// CLI 不自己拼图、也不自己判断连线合法性。素材类操作（assetId）在 CLI 这条路上不支持，
+// CLI 不自己拼图、也不自己判断连线合法性。普通 ops 仍不支持用 assetId 新建节点，
 // 因为素材归属无法在这里校验；需要参考素材时用连线。
 //
 //nolint:gocognit,funlen // 校验 → 应用 ops → 删节点 → 写回，四步各有前置条件，平铺比拆函数清楚
 func (s *CanvasProjectService) ApplyOps(ctx context.Context, userID, id uint64, req *CanvasOpsReq) (*CanvasOpsResult, error) {
+	if req.NodeAppend != nil || req.DataPatch != nil {
+		return s.applyStructuredNodeEdit(ctx, userID, id, req)
+	}
 	if req.Revision == 0 {
 		return nil, errcode.ErrInvalidParams.WithText("errors.canvas.revisionRequired", "必须带 revision：节点级修改只在你看过的版本上生效", nil)
 	}

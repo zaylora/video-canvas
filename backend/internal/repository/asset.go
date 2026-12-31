@@ -229,3 +229,15 @@ func (r *AssetRepository) HideGeneratedFromHistory(ctx context.Context, userID, 
 	}
 	return nil
 }
+
+// ListOwnedNodeAssets 只查当前用户的素材编号和类型，重复或他人的编号不增加返回行。
+func (r *AssetRepository) ListOwnedNodeAssets(ctx context.Context, userID uint64, ids []uint64) ([]model.Asset, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var rows []model.Asset
+	if err := r.db.WithContext(ctx).Select("id", "user_id", "kind").Where("user_id = ? AND id IN ?", userID, ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
