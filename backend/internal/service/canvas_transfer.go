@@ -146,6 +146,9 @@ func (s *CanvasTransferService) ExportVersion(ctx context.Context, userID, id, e
 func (s *CanvasTransferService) exportProject(ctx context.Context, userID uint64, p *model.CanvasProject) (*ExportResult, error) {
 	// 2. 扫描画布内容，找出会被导出的素材 ID（含角色节点内嵌的补充图和音频音色）；内容不是合法 JSON 时原样返回错误
 	refs, err := canvasdoc.CollectRefs(p.PayloadJSON)
+	if errors.Is(err, canvasdoc.ErrStage3DTransfer) {
+		return nil, stageTransferError()
+	}
 	if err != nil {
 		return nil, err
 	}

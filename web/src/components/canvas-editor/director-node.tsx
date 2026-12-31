@@ -44,10 +44,11 @@ export function DirectorCanvasNode({ id, data }: { id: string; data: CanvasNodeD
       <BaseNodeContent>
         <DirectorNodeBody
           scene={data.scene}
+          stage3d={data.stage3d}
           onEnter={() => (shared ? setPreview(true) : openDirector(id, data))}
         />
       </BaseNodeContent>
-      {preview && (
+      {preview && data.stage3d === undefined && (
         <Dialog open onOpenChange={(open) => !open && setPreview(false)}>
           <DialogContent
             className="sm:max-w-5xl"

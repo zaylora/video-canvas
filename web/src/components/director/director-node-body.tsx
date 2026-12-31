@@ -1,10 +1,11 @@
-import { Video } from "lucide-react";
+import { LockKeyhole, Video } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { NodeImage } from "@/components/canvas/node-image";
 import { NODE_META } from "@/constants/canvas";
 import { cn } from "@/lib/utils";
 import type { DirectorScene } from "@/types";
+import { storedStageNotice } from "@/utils/director/stored-stage";
 
 /**
  * 导演台节点的正文：没有缩略图时是说明文字加居中的「进入导演台」按钮；
@@ -14,12 +15,27 @@ import type { DirectorScene } from "@/types";
  */
 export function DirectorNodeBody({
   scene,
+  stage3d,
   onEnter,
 }: {
   scene: DirectorScene | undefined;
+  /** 版本化存档保留原值，不能把旧恢复副本当作当前场景。 */
+  stage3d?: unknown;
   onEnter: () => void;
 }) {
   const { t } = useTranslation("director");
+  const notice = storedStageNotice(stage3d);
+  if (notice)
+    return (
+      <div
+        role="status"
+        className="bg-muted flex aspect-video w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-[inherit] px-4 text-center"
+      >
+        <LockKeyhole aria-hidden="true" className="text-muted-foreground size-7 shrink-0" />
+        <span className="text-sm font-medium">{t("nodeBody.readOnly")}</span>
+        <p className="text-muted-foreground max-w-60 text-xs text-balance">{t(notice)}</p>
+      </div>
+    );
   const PlaceholderIcon = NODE_META.get("director")?.placeholderIcon;
   const thumb = scene?.thumb?.url;
 

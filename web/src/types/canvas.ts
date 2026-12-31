@@ -91,6 +91,10 @@ export type CanvasNodeData = {
   outpaintFrom?: string;
   /** 导演台节点的 3D 场景，只有 kind 为 director 时才有；编辑器里改动后自动写回 */
   scene?: DirectorScene;
+  /** 导演台版本化存档。可能来自新版本，仅在校验后才能用于编辑。 */
+  stage3d?: unknown;
+  /** 新版舞台附带的旧场景原文，仅供写回，禁止直接用于预览或编辑。 */
+  stage3dBackup?: DirectorScene;
   /** 角色卡节点自带的角色数据，只有 kind 为 character 时才有；主图沿用本节点的 assetId / src，数据只属于当前画布 */
   character?: NodeCharacter;
   /** 分镜表节点的镜头，只有 kind 为 storyboard 时才有；镜号按行序现算，不存 */

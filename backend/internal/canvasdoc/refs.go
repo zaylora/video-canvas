@@ -52,6 +52,9 @@ func CollectRefs(raw []byte) (Refs, error) {
 	seenAsset := map[string]bool{}
 	for _, node := range p.Nodes {
 		data, _ := node["data"].(map[string]any)
+		if err := prepareStageOutput(data); err != nil {
+			return Refs{}, err
+		}
 		for _, id := range assetIDRefs(data) {
 			if !seenAsset[id] {
 				seenAsset[id] = true

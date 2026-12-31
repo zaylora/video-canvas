@@ -93,6 +93,9 @@ func projectNode(value any, mediaURL func(string) string, live bool) error {
 	if data == nil {
 		return ErrInvalid
 	}
+	if err := prepareStageOutput(data); err != nil {
+		return err
+	}
 	normalizeSharedCharacter(data)
 	if err := checkSharedKeys(data); err != nil {
 		return err
@@ -103,7 +106,7 @@ func projectNode(value any, mediaURL func(string) string, live bool) error {
 	voiceTask, _ := data["voiceTaskId"].(string)
 	imageTask, _ := data["characterImageTaskId"].(string)
 	imageAsset, _ := data["characterImageAssetId"].(string)
-	keepFields(data, "mediaAspect frameAspect outpaintFrom kind label color labelColor prompt text model status assetId src mediaType uploaded fileName params paramAssets character storyboard timeline scene outputs importedOutputs activeOutputId outputSelection generationRevision voiceError storyboardSplitRunning")
+	keepFields(data, "mediaAspect frameAspect outpaintFrom kind label color labelColor prompt text model status assetId src mediaType uploaded fileName params paramAssets character storyboard timeline scene stage3d outputs importedOutputs activeOutputId outputSelection generationRevision voiceError storyboardSplitRunning")
 	if !live {
 		delete(data, "storyboardSplitRunning")
 	}

@@ -61,6 +61,9 @@ func Build(in ExportInput) (*Document, ExportReport, error) {
 			continue
 		}
 		if data, ok := node["data"].(map[string]any); ok {
+			if err := prepareStageOutput(data); err != nil {
+				return nil, ExportReport{}, err
+			}
 			e.rewriteData(data)
 		}
 		e.doc.Canvas.Nodes = append(e.doc.Canvas.Nodes, node)

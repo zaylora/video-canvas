@@ -278,6 +278,7 @@
   "errors.canvas.deliveryTimeout": "Canvas delivery timed out. Try again.",
   "errors.canvas.agentStatusUnavailable": "Could not verify the Agent status. Try again later.",
   "errors.canvas.missingMedia": "Media referenced by this canvas is missing or unreadable.",
+  "errors.canvas.stageTransfer": "Cannot transfer the director scene. Check its version and media references. The original canvas is unchanged.",
   "errors.canvas.undeliverableMedia": "Some canvas content cannot be delivered independently. Check the media references.",
   "errors.canvas.otherRecipient": "Enter the email address of another user who can receive this canvas.",
   "errors.canvas.keywordEncoding": "Invalid keyword encoding.",

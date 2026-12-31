@@ -163,6 +163,9 @@ func (s *CanvasProjectService) Update(ctx context.Context, userID, id uint64, re
 		if !isJSONObject(req.PayloadJSON) {
 			return nil, errcode.ErrCanvasPayload
 		}
+		if err := s.checkCanvasStage(ctx, userID, id, req); err != nil {
+			return nil, err
+		}
 		fields["payload_json"] = datatypes.JSON(req.PayloadJSON)
 	}
 	// 2. 一个字段都没传时直接报错，不做空更新

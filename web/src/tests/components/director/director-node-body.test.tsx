@@ -54,3 +54,68 @@ describe("导演台节点正文", () => {
     expect(out).toContain("进入导演台");
   });
 });
+
+describe("不兼容的舞台只读", () => {
+  test("新版、未来版本、损坏或空存档都不会展示旧副本或进入按钮", () => {
+    const camera = {
+      id: "cam",
+      position: [0, 2, 5],
+      target: [0, 1, 0],
+      fov: 50,
+      aspectRatio: "16:9",
+      label: "机位",
+    };
+    const stage = {
+      version: 2,
+      duration: 5,
+      activeCameraId: "cam",
+      actors: [],
+      cameras: [camera],
+      props: [],
+    };
+    for (const stage3d of [
+      stage,
+      { ...stage, version: 1 },
+      { version: 99 },
+      null,
+      "broken",
+      {},
+      false,
+      { version: 2 },
+      { ...stage, cameras: [{ ...camera, keys: null }] },
+    ]) {
+      const out = renderToStaticMarkup(
+        <DirectorNodeBody scene={scene(true)} stage3d={stage3d} onEnter={() => {}} />,
+      );
+      expect(out).toContain("舞台只读");
+      expect(out).not.toContain("<button");
+      expect(out).not.toContain("thumb.png");
+      expect(out).not.toContain("进入导演台");
+      expect(out).toContain('role="status"');
+      if (
+        stage3d === stage ||
+        (typeof stage3d === "object" && stage3d && "version" in stage3d && stage3d.version !== 2)
+      ) {
+        expect(out).toContain("兼容版本");
+      } else {
+        expect(out).toContain("从备份恢复");
+      }
+    }
+  });
+  test("双击入口优先检查存档，即使浏览器不支持 WebGL 也告知真正原因", async () => {
+    const { spyOn } = await import("bun:test");
+    const { toast } = await import("sonner");
+    const { openDirector } = await import("@/components/director/open-director");
+    const { useDirectorStore } = await import("@/store/director");
+    const open = spyOn(useDirectorStore.getState(), "open");
+    const send = spyOn(toast, "info").mockImplementation(() => "readonly");
+    try {
+      openDirector("d", { kind: "director", label: "导演台", stage3d: null });
+      expect(open).not.toHaveBeenCalled();
+      expect(String(send.mock.calls[0]?.[0])).toContain("从备份恢复");
+    } finally {
+      send.mockRestore();
+      open.mockRestore();
+    }
+  });
+});

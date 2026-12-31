@@ -178,6 +178,10 @@ func (d *Document) checkNode(i int, node map[string]any) error {
 		return fmt.Errorf("%w: 第 %d 个节点不是对象", ErrInvalid, i+1)
 	}
 	id, _ := node["id"].(string)
+	data, _ := node["data"].(map[string]any)
+	if err := validatePortableStage(data); err != nil {
+		return err
+	}
 	for _, h := range hashRefs(node) {
 		if _, ok := d.Assets[h]; !ok {
 			return fmt.Errorf("%w: 节点 %q 引用的素材 %s 不在文件的素材清单里", ErrInvalid, id, shortHash(h))
