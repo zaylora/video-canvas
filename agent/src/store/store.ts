@@ -664,6 +664,26 @@ export class AgentStore {
 
   // ---- 审批 ----
 
+  /** 等待状态与审批必须一起提交，否则重启时会留下没有审批可处理的运行。同一工具调用重放时不重复通知。 */
+  createPendingApproval(
+    in_: Omit<NewApproval, "status">,
+    t = this.#now(),
+  ): { approval: Approval; status: "waiting_input" | "waiting_approval" } | undefined {
+    return this.#tx(() => {
+      const existing = this.#get(
+        "SELECT 1 FROM agent_approvals WHERE run_id = ? AND tool_call_id = ?",
+        dec(in_.runId),
+        in_.toolCallId,
+      );
+      if (existing) return;
+      const status = in_.kind === "ask" ? "waiting_input" : "waiting_approval";
+      // 兼容旧版本进入等待后、写入审批前中断的运行。已取消或结束的运行仍由 CAS 拒绝。
+      this.updateRunIf(in_.runId, ["running", "waiting_approval", "waiting_input"], { status });
+      const approval = this.createApproval({ ...in_, status: "pending" }, t);
+      return { approval, status };
+    });
+  }
+
   /** 使用与过期时间相同的创建时刻，避免两次读取时钟使审批有效期少一个毫秒 */
   createApproval(in_: NewApproval, t = this.#now()): Approval {
     try {

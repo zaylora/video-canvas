@@ -515,6 +515,50 @@ test(
 // ---- 审批 ----
 
 test(
+  "审批：插入失败时回滚等待状态，重放同一调用或取消后不再创建审批",
+  withStore((s, c, dbPath) => {
+    const run = newRun(s, newSession(s).id);
+    const input = {
+      runId: run.id,
+      sessionId: run.sessionId,
+      canvasId: run.canvasId,
+      userId: run.userId,
+      kind: "ask",
+      toolCallId: "ask_1",
+      payload: {},
+      quoteCredits: 0,
+      expiresAt: c.t + 1000,
+    };
+    const db = new DatabaseSync(dbPath);
+    try {
+      db.exec(`CREATE TRIGGER fail_approval BEFORE INSERT ON agent_approvals WHEN NEW.tool_call_id = 'fail'
+               BEGIN SELECT RAISE(ABORT, 'approval insert failed'); END`);
+    } finally {
+      db.close();
+    }
+    c.tick();
+    assert.throws(
+      () => s.createPendingApproval({ ...input, toolCallId: "fail" }),
+      /approval insert failed/,
+    );
+    assert.deepEqual(s.getRun("1", run.id), run);
+    assert.deepEqual(s.listApprovals(run.id), []);
+
+    const created = s.createPendingApproval(input);
+    assert.equal(created?.approval.status, "pending");
+    assert.equal(s.getRun("1", run.id).status, "waiting_input");
+    assert.equal(s.createPendingApproval(input), undefined);
+    s.updateRunIf(run.id, ["waiting_input"], { status: "canceled" });
+    assert.throws(
+      () => s.createPendingApproval({ ...input, toolCallId: "ask_2" }),
+      StateConflictError,
+    );
+    assert.equal(s.getRun("1", run.id).status, "canceled");
+    assert.deepEqual(s.listApprovals(run.id), [created?.approval]);
+  }),
+);
+
+test(
   "审批：创建、读取、按用户隔离；JSON 字段默认空对象；按运行列出",
   withStore((s, c) => {
     const a = newSession(s);
