@@ -1,5 +1,6 @@
 import type {
   MyPrompt,
+  PromptLanguage,
   PromptChoice,
   PromptPage,
   PromptPreset,
@@ -18,6 +19,12 @@ export const PROMPT_STEPS: { key: PromptStep; name: string }[] = [
   { key: "asset_prompts", name: "资产图提示词" },
   { key: "video", name: "视频提示词" },
   { key: "board", name: "故事板提示词" },
+];
+
+/** 提示词的语言，与成片语言同一套；后台按它分 tab，项目只能选自己那一种 */
+export const PROMPT_LANGUAGES: { key: PromptLanguage; name: string }[] = [
+  { key: "zh", name: "中文" },
+  { key: "en", name: "English" },
 ];
 
 /** 能选「技能」的环节：故事板是前端拼图片提示词的模板，不走文本模型，没有技能来源 */

@@ -11,9 +11,11 @@ const (
 
 // DramaPromptPreset 是按分类维护的运营模板；项目不引用其可变正文。
 type DramaPromptPreset struct {
-	ID          uint64 `gorm:"primaryKey;uniqueIndex:uq_drama_preset_step_id,priority:2"`
-	Step        string `gorm:"size:24;not null;uniqueIndex:uq_drama_preset_step_id,priority:1;uniqueIndex:uq_drama_preset_name,priority:1,where:status <> 'archived'"`
-	Name        string `gorm:"size:80;not null;uniqueIndex:uq_drama_preset_name,priority:2,where:status <> 'archived'"`
+	ID   uint64 `gorm:"primaryKey;uniqueIndex:uq_drama_preset_step_id,priority:2;uniqueIndex:uq_drama_preset_step_lang_id,priority:3"`
+	Step string `gorm:"size:24;not null;uniqueIndex:uq_drama_preset_step_id,priority:1;uniqueIndex:uq_drama_preset_name,priority:1,where:status <> 'archived';uniqueIndex:uq_drama_preset_step_lang_id,priority:1"`
+	// Language 是这条预设的语言：一个环节中英文各有一套，项目的成片语言决定能选哪一套
+	Language    string `gorm:"size:8;not null;default:'zh';uniqueIndex:uq_drama_preset_name,priority:2,where:status <> 'archived';uniqueIndex:uq_drama_preset_step_lang_id,priority:2"`
+	Name        string `gorm:"size:80;not null;uniqueIndex:uq_drama_preset_name,priority:3,where:status <> 'archived'"`
 	Description string `gorm:"size:240;not null;default:''"`
 	Body        string `gorm:"type:text;not null"`
 	Status      string `gorm:"size:12;not null;check:ck_drama_preset_status,status IN ('enabled','disabled','archived')"`
@@ -25,9 +27,10 @@ type DramaPromptPreset struct {
 // TableName 返回运营模板表名。
 func (DramaPromptPreset) TableName() string { return "drama_prompt_presets" }
 
-// DramaPromptPresetGroup 每类只有一个默认指针，也是并发写入的锁记录。
+// DramaPromptPresetGroup 每种语言的每个环节只有一个默认指针，也是并发写入的锁记录。
 type DramaPromptPresetGroup struct {
 	Step      string `gorm:"size:24;primaryKey"`
+	Language  string `gorm:"size:8;not null;default:'zh';primaryKey"`
 	DefaultID uint64 `gorm:"not null"`
 	Revision  int    `gorm:"not null;default:1"`
 }
@@ -45,6 +48,7 @@ type DramaPromptPresetRow struct {
 // DramaPromptPresetView 普通目录只包含可选项的元数据。
 type DramaPromptPresetView struct {
 	ID          string     `json:"id"`
+	Language    string     `json:"language"`
 	Name        string     `json:"name"`
 	Description string     `json:"description"`
 	Revision    int        `json:"revision"`
@@ -54,9 +58,10 @@ type DramaPromptPresetView struct {
 	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
 }
 
-// DramaPromptPresetGroupView 一次返回分类默认值与候选模板。
+// DramaPromptPresetGroupView 一次返回某环节某语言的默认值与候选模板。
 type DramaPromptPresetGroupView struct {
 	Step         string                  `json:"step"`
+	Language     string                  `json:"language"`
 	DefaultID    string                  `json:"default_id"`
 	Revision     int                     `json:"revision,omitempty"`
 	OriginalBody string                  `json:"original_body,omitempty"`
@@ -64,10 +69,12 @@ type DramaPromptPresetGroupView struct {
 }
 
 // SaveDramaPromptPresetReq 写入正文及描述，不改变启用状态。
+// 新建时 Language 决定这条属于哪一套；改已有条目时以行上的语言为准，这个字段被忽略。
 type SaveDramaPromptPresetReq struct {
 	Name        string `json:"name" binding:"required,max=80" label:"名称"`
 	Description string `json:"description" binding:"max=240" label:"用途"`
 	Body        string `json:"body" binding:"required,max=20000" label:"正文"`
+	Language    string `json:"language" binding:"omitempty,oneof=zh en" label:"语言"`
 	Revision    int    `json:"revision" binding:"min=0" label:"版本"`
 }
 

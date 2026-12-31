@@ -17,7 +17,7 @@ func scenesFromRows(rows []model.DramaSceneRows) []script.Scene {
 		sc := script.Scene{ID: s.ID, IntExt: s.IntExt, TimeLabel: s.TimeLabel, LocationID: s.LocationID, Title: s.Title, Summary: s.Summary,
 			Emotions: append([]string{}, s.Emotions...), ExtraCharacterIDs: append([]uint64{}, s.ExtraCharacterIDs...), Props: append([]string{}, s.Props...)}
 		for _, e := range row.Elements {
-			sc.Elements = append(sc.Elements, script.Element{ID: e.ID, Type: script.ElementType(e.Type), Text: e.Text, CharacterID: e.CharacterID, Extension: e.Extension})
+			sc.Elements = append(sc.Elements, script.Element{ID: e.ID, Type: script.ElementType(e.Type), Text: e.Text, CharacterID: e.CharacterID, Extension: e.Extension, Language: e.Language})
 		}
 		out[i] = sc
 	}
@@ -31,7 +31,7 @@ func rowsFromScenes(scenes []script.Scene) []model.DramaSceneRows {
 		row := model.DramaSceneRows{Scene: model.DramaScene{ID: sc.ID, IntExt: sc.IntExt, TimeLabel: sc.TimeLabel, LocationID: sc.LocationID, Title: sc.Title, Summary: sc.Summary,
 			Emotions: orEmpty(sc.Emotions), ExtraCharacterIDs: orEmpty(sc.ExtraCharacterIDs), Props: orEmpty(sc.Props)}}
 		for _, e := range sc.Elements {
-			row.Elements = append(row.Elements, model.DramaScriptElement{ID: e.ID, Type: string(e.Type), Text: e.Text, CharacterID: e.CharacterID, Extension: e.Extension})
+			row.Elements = append(row.Elements, model.DramaScriptElement{ID: e.ID, Type: string(e.Type), Text: e.Text, CharacterID: e.CharacterID, Extension: e.Extension, Language: e.Language})
 		}
 		out[i] = row
 	}
@@ -55,7 +55,7 @@ func viewFromScenes(scenes []script.Scene) []DramaScriptSceneView {
 			v.ExtraCharacterIDs = append(v.ExtraCharacterIDs, idcodec.ID(id))
 		}
 		for _, e := range sc.Elements {
-			v.Elements = append(v.Elements, DramaScriptElementView{ID: idcodec.ID(e.ID), Type: string(e.Type), Text: e.Text, CharacterID: idcodec.ID(e.CharacterID), Extension: e.Extension})
+			v.Elements = append(v.Elements, DramaScriptElementView{ID: idcodec.ID(e.ID), Type: string(e.Type), Text: e.Text, CharacterID: idcodec.ID(e.CharacterID), Extension: e.Extension, Language: e.Language})
 		}
 		out[i] = v
 	}

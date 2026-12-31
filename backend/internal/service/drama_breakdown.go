@@ -96,7 +96,8 @@ func (s *DramaService) breakdownScope(ctx context.Context, run *dramaRun, vars m
 		return err
 	}
 	created, err := s.canvas.ApplyBreakdown(ctx, run.job.UserID, run.job.DramaID, run.project.CanvasID, run.job.ID,
-		DramaBreakdownBatch{Episodes: scope, Assets: out.(drama.BreakdownOutput).Assets, Cost: draftCost, Models: models, Params: params})
+		DramaBreakdownBatch{Episodes: scope, Assets: out.(drama.BreakdownOutput).Assets, Cost: draftCost, Models: models, Params: params,
+			Language: jobConfig(run.job).Language})
 	if err != nil {
 		return err
 	}

@@ -16,13 +16,19 @@ import service from "@/utils/requests/service";
 /** 结构化剧本编辑器：挂真实的 hook 和组件，只替换网络请求。 */
 
 let dom: DomEnv;
-let Harness: React.ComponentType<{ locked?: boolean }>;
+let Harness: React.ComponentType<{ locked?: boolean; language?: "zh" | "en" }>;
 beforeAll(async () => {
   dom = await installDom();
   const { ScriptEditor } = await import("@/pages/drama/workspace/script-editor");
   const { useScriptEditor } =
     await import("@/pages/drama/workspace/script-editor/use-script-editor");
-  Harness = function Harness({ locked = false }: { locked?: boolean }) {
+  Harness = function Harness({
+    locked = false,
+    language = "zh",
+  }: {
+    locked?: boolean;
+    language?: "zh" | "en";
+  }) {
     const editor = useScriptEditor(
       "1a2b",
       3,
@@ -30,7 +36,7 @@ beforeAll(async () => {
       () => {},
       () => {},
     );
-    return <ScriptEditor editor={editor} no={3} />;
+    return <ScriptEditor editor={editor} no={3} language={language} />;
   };
 });
 afterAll(async () => {
@@ -248,6 +254,37 @@ describe("结构化剧本编辑器", () => {
     await until(() => put.mock.calls.length === 1);
     const body = put.mock.calls[0][1] as { scenes: { time_label: string }[] };
     expect(body.scenes[0].time_label).toBe("日");
+    await m.unmount();
+  });
+
+  test("英文项目：场次标题用 INT. / EXT.，时间与人物行也用英文，不再出现「内」「外」", async () => {
+    const m = await dom.mount(<Harness language="en" />);
+    await until(() => rows(m.container).length === 3);
+    const heading = m.container.querySelector<HTMLElement>("[data-scene-heading]")!;
+    // 内外景存的是 interior / exterior，英文项目显示 INT. / EXT.，与英文剧本渲染出来的标题一致
+    const intExt = heading.querySelector<HTMLButtonElement>("button[aria-label='INT./EXT.']")!;
+    expect(intExt.textContent).toBe("EXT.");
+    // 时间显示的是已存的值（这一场的剧本写的是「夜」），但下拉里给的是英文选项
+    const time = heading.querySelector<HTMLButtonElement>("button[aria-label=Time]")!;
+    expect(time.textContent).toBe("夜");
+    await dom.click(time);
+    const day = await (async () => {
+      let found: HTMLButtonElement | undefined;
+      await until(() => {
+        found = [
+          ...dom.win.document.querySelectorAll<HTMLButtonElement>("[role=menuitemradio]"),
+        ].find((b) => b.textContent === "DAY");
+        return !!found;
+      });
+      return found!;
+    })();
+    await dom.click(day);
+    await until(() => time.textContent === "DAY");
+    await until(() => put.mock.calls.length === 1);
+    const body = put.mock.calls[0][1] as { scenes: { time_label: string }[] };
+    expect(body.scenes[0].time_label).toBe("DAY");
+    // 中文预置词一个都不该露出来
+    expect(m.container.textContent).not.toContain("出场人物");
     await m.unmount();
   });
 

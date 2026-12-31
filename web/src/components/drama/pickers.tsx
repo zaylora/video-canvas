@@ -173,6 +173,36 @@ export function GenreList({
   );
 }
 
+/** 语言的中文显示名；预检认不出时给「未识别」，不猜 */
+export function languageName(lang: string): string {
+  if (lang === "en") return "English";
+  if (lang === "zh") return "中文";
+  return "未识别";
+}
+
+/** 成片语言：中文剧 / 英文剧。逐句的外语台词由剧本里的语言标记处理，不在这里选 */
+export function LanguageList({
+  value,
+  onPick,
+}: {
+  value: "zh" | "en";
+  onPick: (key: "zh" | "en") => void;
+}) {
+  const items: { key: "zh" | "en"; name: string }[] = [
+    { key: "zh", name: "中文" },
+    { key: "en", name: "English" },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-0.5">
+      {items.map((item) => (
+        <OptionRow key={item.key} active={value === item.key} onClick={() => onPick(item.key)}>
+          {item.name}
+        </OptionRow>
+      ))}
+    </div>
+  );
+}
+
 /** 画风：卡片网格 + 自定义（自定义时给一个描述框） */
 export function StyleGrid({
   styles,

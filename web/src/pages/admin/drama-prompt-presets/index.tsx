@@ -14,7 +14,7 @@ import {
   type PresetStatus,
 } from "@/api/admin/drama-prompt-preset";
 import { DRAMA_ERR, isDramaError } from "@/api/drama/errors";
-import type { PromptStep } from "@/api/drama/type";
+import type { PromptLanguage, PromptStep } from "@/api/drama/type";
 import { confirm } from "@/components/admin-ui/confirm-dialog";
 import { DataPage, DataPanel, DataPanelBody } from "@/components/admin-ui/data-panel";
 import { FilterSelect } from "@/components/admin-ui/filter-select";
@@ -41,7 +41,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { PROMPT_STEPS } from "@/utils/drama/prompts";
+import { PROMPT_LANGUAGES, PROMPT_STEPS } from "@/utils/drama/prompts";
 
 import { PresetEditor, type PresetEdit } from "./preset-editor";
 
@@ -177,6 +177,8 @@ function PresetTable({
 export default function DramaPresetsPage() {
   const { t } = useTranslation("admin");
   const [step, setStep] = useState<PromptStep>("plan");
+  // 语言是独立维度：中英文各有自己的默认项与候选，混在一起改会串味
+  const [language, setLanguage] = useState<PromptLanguage>("zh");
   const [filter, setFilter] = useState<PresetStatus | "">("");
   const [edit, setEdit] = useState<PresetEdit | null>(null);
   const [request, setRequest] = useState(0);
@@ -199,7 +201,7 @@ export default function DramaPresetsPage() {
   }, [request]);
 
   const loading = result?.request !== request;
-  const group = result?.groups?.find((item) => item.step === step);
+  const group = result?.groups?.find((item) => item.step === step && item.language === language);
   const rows =
     !loading && group?.default_id
       ? group.items.filter((item) => !filter || item.status === filter)
@@ -290,6 +292,20 @@ export default function DramaPresetsPage() {
               ))}
             </Segmented>
           </div>
+          <Segmented aria-label={t("screens.promptLanguage")} className="whitespace-nowrap">
+            {PROMPT_LANGUAGES.map(({ key, name }) => (
+              <SegmentedItem
+                key={key}
+                active={key === language}
+                onClick={() => {
+                  setLanguage(key);
+                  setFilter("");
+                }}
+              >
+                {name}
+              </SegmentedItem>
+            ))}
+          </Segmented>
           <FilterSelect
             aria-label={t("screens.filterStatus")}
             value={filter}
@@ -322,7 +338,13 @@ export default function DramaPresetsPage() {
           />
         </DataPanelBody>
       </DataPanel>
-      <PresetEditor step={step} edit={edit} onClose={() => setEdit(null)} onSave={save} />
+      <PresetEditor
+        step={step}
+        language={language}
+        edit={edit}
+        onClose={() => setEdit(null)}
+        onSave={save}
+      />
     </DataPage>
   );
 }

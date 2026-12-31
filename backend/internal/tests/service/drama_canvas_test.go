@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -204,6 +205,34 @@ func dramaGraph(t *testing.T, f *dramaCanvasFake) *canvasgraph.Graph {
 		t.Fatal(err)
 	}
 	return g
+}
+
+// 写画布前这一步也要按成片语言校验：英文项目的角色描述上限是 3000 字符，
+// 上游解析放行了、这里再按中文的 500 字拦下，用户只会看到「模型输出无法解析」。
+func TestDramaCanvasBreakdownValidatesByLanguage(t *testing.T) {
+	long := strings.Repeat("A", 1200)
+	english := []drama.Asset{{Type: "character", Name: "Mary", Aliases: []string{}, Episodes: []int{1}, Description: long}}
+
+	f := newDramaCanvasFake()
+	created, err := service.NewDramaCanvasService(f, nil).ApplyBreakdown(context.Background(), 1, 3, 7, 9,
+		service.DramaBreakdownBatch{Episodes: []int{1}, Assets: english, Cost: 1, Language: drama.LanguageEN})
+	if err != nil {
+		t.Fatalf("英文项目 1200 字符的描述应通过：%v", err)
+	}
+	if n := dramaGraph(t, f).Node(created[0].NodeID); n.Data()["character"].(map[string]any)["description"] != long {
+		t.Fatalf("描述没有完整写进角色卡：%+v", n.Data())
+	}
+
+	// 同一批数据按中文口径校验必须拦下，并且报错要说清是哪条字段超限
+	bad := newDramaCanvasFake()
+	_, err = service.NewDramaCanvasService(bad, nil).ApplyBreakdown(context.Background(), 1, 3, 7, 9,
+		service.DramaBreakdownBatch{Episodes: []int{1}, Assets: english, Cost: 1})
+	if err == nil {
+		t.Fatal("中文项目 1200 字的描述应被拒绝")
+	}
+	if !strings.Contains(err.Error(), "500") {
+		t.Fatalf("报错应带出具体上限，得到 %v", err)
+	}
 }
 
 func TestDramaCanvasBreakdownCreatesAndMergesAtomically(t *testing.T) {

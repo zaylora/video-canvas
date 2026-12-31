@@ -39,6 +39,8 @@ type Element struct {
 	Text        string      `json:"text"`
 	CharacterID uint64      `json:"character_id"`
 	Extension   string      `json:"extension"`
+	// Language 是这一行的语言代码，空串表示跟随项目语言；英文剧里的中文台词靠它区分
+	Language string `json:"language,omitempty"`
 }
 
 // Scene 是一集里的一场。场号由顺序推出，不存。
@@ -81,6 +83,8 @@ type Warning struct {
 type ParseResult struct {
 	Scenes   []Scene
 	Warnings []Warning
+	// Meta 只有英文方言解析时才有：文头的关键词、爽点类型、前情提要和文末的钩子、下集预告。
+	Meta *Meta
 }
 
 // ValidationError 指出第几场（从 0 起）第几个元素（从 0 起）不合法。

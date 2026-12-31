@@ -19,6 +19,8 @@ const row = {
   name: "标准版",
   description: "原内置",
   body: "当前正文",
+  // 目录按「环节 × 语言」返回：中英文各一套，页面默认看中文那一套
+  language: "zh",
   revision: 2,
   status: "enabled",
   updated_at: "2026-11-25T00:00:00Z",
@@ -26,7 +28,14 @@ const row = {
 
 test("后台保护默认项，并可复制原内置为停用模板", async () => {
   const groups: AdminPresetGroup[] = [
-    { step: "plan", revision: 1, default_id: "a", original_body: "升级前的正文", items: [row] },
+    {
+      step: "plan",
+      language: "zh",
+      revision: 1,
+      default_id: "a",
+      original_body: "升级前的正文",
+      items: [row],
+    },
   ];
   const read = spyOn(service, "get").mockResolvedValue({ items: groups } as never);
   const create = spyOn(service, "post").mockResolvedValue({
@@ -64,7 +73,7 @@ test("后台保护默认项，并可复制原内置为停用模板", async () =>
     await dom.click(action(popup, "保存"));
     expect(create.mock.calls[0]).toMatchObject([
       "/admin/drama-prompt-presets/plan",
-      { name: "原版备用", body: "升级前的正文" },
+      { name: "原版备用", body: "升级前的正文", language: "zh" },
       { silent: true },
     ]);
   } finally {
@@ -78,12 +87,20 @@ test("分类切换重置状态筛选，停用模板的管理操作在行末菜�
   const groups: AdminPresetGroup[] = [
     {
       step: "plan",
+      language: "zh",
       revision: 1,
       default_id: row.id,
       original_body: row.body,
       items: [row, { ...row, id: "b", name: "备用版", status: "disabled" }],
     },
-    { step: "scripts", revision: 1, default_id: row.id, original_body: row.body, items: [row] },
+    {
+      step: "scripts",
+      language: "zh",
+      revision: 1,
+      default_id: row.id,
+      original_body: row.body,
+      items: [row],
+    },
   ];
   const read = spyOn(service, "get").mockResolvedValue({ items: groups } as never);
   const mounted = await dom.mount(
@@ -125,6 +142,60 @@ test("分类切换重置状态筛选，停用模板的管理操作在行末菜�
     await dom.click(script);
     expect(container.querySelector('[aria-label="筛选状态"]')?.textContent).toContain("全部状态");
     expect(rows()[0]?.textContent).toContain("标准版");
+  } finally {
+    await mounted.unmount();
+    read.mockRestore();
+  }
+});
+
+test("语言切换按中英文各一套：切到 English 只列英文那套", async () => {
+  const enRow = {
+    ...row,
+    id: "en-a",
+    name: "Standard",
+    description: "English builtin",
+    body: "English body",
+    language: "en",
+  } as const;
+  const groups: AdminPresetGroup[] = [
+    {
+      step: "plan",
+      language: "zh",
+      revision: 1,
+      default_id: row.id,
+      original_body: row.body,
+      items: [row],
+    },
+    {
+      step: "plan",
+      language: "en",
+      revision: 1,
+      default_id: enRow.id,
+      original_body: enRow.body,
+      items: [enRow],
+    },
+  ];
+  const read = spyOn(service, "get").mockResolvedValue({ items: groups } as never);
+  const mounted = await dom.mount(
+    <TooltipProvider>
+      <DramaPresetsPage />
+    </TooltipProvider>,
+  );
+  try {
+    const { container } = mounted;
+    const rows = () => [...container.querySelectorAll("tbody tr")];
+    const languageTab = (name: string) =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === name,
+      );
+
+    await dom.flush();
+    expect(rows()[0]?.textContent).toContain("标准版");
+    await dom.click(languageTab("English"));
+    await dom.flush();
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]?.textContent).toContain("Standard");
+    expect(rows()[0]?.textContent).not.toContain("标准版");
   } finally {
     await mounted.unmount();
     read.mockRestore();

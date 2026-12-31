@@ -119,7 +119,7 @@ func (s *DramaService) ParseScript(ctx context.Context, userID, id uint64, req *
 		if e != nil {
 			return e
 		}
-		res := script.Parse(req.Text, roster)
+		res := script.ParseLang(req.Text, roster, scriptOpts(p, nil))
 		if roster.err != nil {
 			return roster.err
 		}
@@ -138,7 +138,8 @@ func (s *DramaService) ParseScript(ctx context.Context, userID, id uint64, req *
 func (s *DramaService) PreviewScript(ctx context.Context, userID, id uint64, no int, text string) (string, error) {
 	var md string
 	err := s.repo.WithTx(ctx, func(tx repository.DramaTx) error {
-		if _, e := tx.Project(ctx, userID, id, false); e != nil {
+		p, e := tx.Project(ctx, userID, id, false)
+		if e != nil {
 			return e
 		}
 		ep, e := dramaEpisodeByNo(ctx, tx, userID, id, no)
@@ -149,7 +150,9 @@ func (s *DramaService) PreviewScript(ctx context.Context, userID, id uint64, no 
 		if e != nil {
 			return e
 		}
-		md = script.Render(script.Repair(script.Parse(text, roster).Scenes), ep.No, roster)
+		opts := scriptOpts(p, ep)
+		res := script.ParseLang(text, roster, opts)
+		md = script.RenderLang(script.Repair(res.Scenes), ep.No, roster, opts)
 		return nil
 	})
 	return md, dramaError(err)
@@ -202,7 +205,7 @@ func (s *DramaService) convertEpisode(ctx context.Context, tx repository.DramaTx
 	if ep.ScriptMD == "" {
 		return nil
 	}
-	res := script.Parse(ep.ScriptMD, roster)
+	res := script.ParseLang(ep.ScriptMD, roster, scriptOpts(p, ep))
 	if roster.err != nil {
 		return roster.err
 	}
@@ -219,7 +222,7 @@ func (s *DramaService) convertEpisode(ctx context.Context, tx repository.DramaTx
 		return err
 	}
 	// 只归一格式，不升 revision：前端手里的集摘要还是旧 revision，升了会让用户随后改标题、钩子白白 409。
-	ep.ScriptMD = script.Render(scenesFromRows(rows), ep.No, roster)
+	ep.ScriptMD = script.RenderLang(scenesFromRows(rows), ep.No, roster, scriptOpts(p, ep))
 	return tx.SetEpisodeScriptMD(ctx, p.UserID, p.ID, ep.ID, ep.ScriptMD)
 }
 
@@ -234,7 +237,7 @@ func (s *DramaService) writeScriptStructure(ctx context.Context, tx repository.D
 		return nil, err
 	}
 	saved := scenesFromRows(rows)
-	ep.ScriptMD = script.Render(saved, ep.No, roster)
+	ep.ScriptMD = script.RenderLang(saved, ep.No, roster, scriptOpts(p, ep))
 	return saved, nil
 }
 
@@ -253,9 +256,12 @@ func (s *DramaService) applyScriptText(ctx context.Context, tx repository.DramaT
 	if err != nil {
 		return script.Stats{}, nil, err
 	}
-	res := script.Parse(text, roster)
+	res := script.ParseLang(text, roster, scriptOpts(p, ep))
 	if roster.err != nil {
 		return script.Stats{}, nil, roster.err
+	}
+	if err = saveScriptMeta(ep, res.Meta); err != nil {
+		return script.Stats{}, nil, err
 	}
 	merged, stats, warns := script.Merge(scenesFromRows(oldRows), script.Repair(res.Scenes))
 	if verr := script.Validate(merged); verr != nil {

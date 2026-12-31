@@ -9,6 +9,8 @@ type DramaScriptElementView struct {
 	Text        string     `json:"text" binding:"max=20000" label:"正文"`
 	CharacterID idcodec.ID `json:"character_id"`
 	Extension   string     `json:"extension" binding:"omitempty,oneof=OS VO" label:"画外音标记"`
+	// Language 是这一行的语言代码（zh/en/ja…），空串跟随项目语言；英文剧里的中文台词靠它区分
+	Language string `json:"language,omitempty" binding:"omitempty,max=8" label:"台词语言"`
 }
 
 // DramaScriptSceneView 是一集里的一场；场号由顺序推出。

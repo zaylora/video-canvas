@@ -65,8 +65,15 @@ func (h *DramaHandler) EstimateSource(c *gin.Context) {
 }
 
 // PromptTemplates 只返回可替换正文，不返回固定协议。
+// language 是项目成片语言，省略按中文：英文项目拿到的是英文内置正文。
 func (h *DramaHandler) PromptTemplates(c *gin.Context) {
-	items, err := h.svc.PromptTemplates(c.Request.Context())
+	var req struct {
+		Language string `form:"language" binding:"omitempty,oneof=zh en"`
+	}
+	if !BindQuery(c, &req) {
+		return
+	}
+	items, err := h.svc.PromptTemplates(c.Request.Context(), req.Language)
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -77,12 +84,13 @@ func (h *DramaHandler) PromptTemplates(c *gin.Context) {
 // ListPrompts 返回本人提示词，包括可编辑正文。
 func (h *DramaHandler) ListPrompts(c *gin.Context) {
 	var req struct {
-		Step string `form:"step" binding:"omitempty,oneof=plan scripts assets asset_prompts video board"`
+		Step     string `form:"step" binding:"omitempty,oneof=plan scripts assets asset_prompts video board"`
+		Language string `form:"language" binding:"omitempty,oneof=zh en"`
 	}
 	if !BindQuery(c, &req) {
 		return
 	}
-	items, err := h.svc.ListPrompts(c.Request.Context(), currentUserID(c), req.Step)
+	items, err := h.svc.ListPrompts(c.Request.Context(), currentUserID(c), req.Step, req.Language)
 	if err != nil {
 		response.Fail(c, err)
 		return

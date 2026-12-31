@@ -5,6 +5,7 @@ import { SOURCE_MAX_CHARS, checkSourceText } from "@/utils/drama/options";
 import {
   START_RATIOS,
   buildCreateInput,
+  builtinPrompts,
   closestRatio,
   durationLabel,
   episodesLabel,
@@ -305,6 +306,54 @@ describe("开拍设置：记住上次选择", () => {
     expect(next.asset_prompts).toEqual({ source: "mine", id: "1f" });
     expect(next.video).toEqual({ source: "skill", skill: "on" });
     expect(next.board).toEqual({ source: "builtin" });
+  });
+
+  test("切过成片语言后，旧语言的预设换成新语言的默认项", () => {
+    const group = (default_id: string, ids: string[]) => ({
+      step: "plan" as const,
+      language: "en" as const,
+      default_id,
+      items: ids.map((id) => ({ id, revision: 1, name: "Standard" })),
+    });
+    const next = reconcilePrompts(
+      {
+        plan: { source: "preset", id: "zh-plan", revision: 1 },
+        scripts: { source: "preset", id: "en-scripts", revision: 1 },
+        assets: { source: "builtin" },
+        asset_prompts: { source: "builtin" },
+        video: { source: "builtin" },
+        board: { source: "builtin" },
+      },
+      {
+        plan: [],
+        scripts: [],
+        assets: [],
+        asset_prompts: [],
+        video: [],
+        board: [],
+      },
+      { plan: [], scripts: [], assets: [], asset_prompts: [], video: [], board: [] },
+      { plan: group("en-plan", ["en-plan"]), scripts: group("en-scripts", ["en-scripts"]) },
+    );
+    // 中文那条在新语言的目录里不存在：换成英文默认项，而不是原样送去后端
+    expect(next.plan).toEqual({ source: "preset", id: "en-plan", revision: 1 });
+    expect(next.scripts).toEqual({ source: "preset", id: "en-scripts", revision: 1 });
+  });
+
+  test("同一条预设有了新版本时保留原选择，交给界面提示重新选", () => {
+    const next = reconcilePrompts(
+      { ...builtinPrompts(), plan: { source: "preset", id: "plan-a", revision: 1 } },
+      { plan: [], scripts: [], assets: [], asset_prompts: [], video: [], board: [] },
+      { plan: [], scripts: [], assets: [], asset_prompts: [], video: [], board: [] },
+      {
+        plan: {
+          step: "plan",
+          default_id: "plan-a",
+          items: [{ id: "plan-a", revision: 2, name: "规划模板" }],
+        },
+      },
+    );
+    expect(next.plan).toEqual({ source: "preset", id: "plan-a", revision: 1 });
   });
 });
 

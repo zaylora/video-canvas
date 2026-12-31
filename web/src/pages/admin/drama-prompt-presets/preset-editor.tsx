@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 
 import type { AdminPreset, PresetInput } from "@/api/admin/drama-prompt-preset";
 import { dramaErrorMessage } from "@/api/drama/errors";
-import type { PromptStep } from "@/api/drama/type";
+import type { PromptLanguage, PromptStep } from "@/api/drama/type";
 import {
   Dialog,
   DialogContent,
@@ -19,19 +19,21 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useRetained } from "@/hooks/use-retained";
 import { checkBoardTemplate } from "@/utils/drama/placeholders";
-import { PROMPT_BODY_MAX, promptStepName } from "@/utils/drama/prompts";
+import { PROMPT_BODY_MAX } from "@/utils/drama/prompts";
 
 export type PresetEdit = { row?: AdminPreset; copy?: boolean; originalBody?: string };
 
 type PresetEditorProps = {
   step: PromptStep;
+  /** 当前 tab 的语言：新建的条目归到这一种，已有条目以自身语言为准 */
+  language: PromptLanguage;
   edit: PresetEdit | null;
   onClose: () => void;
   onSave: (id: string | undefined, input: PresetInput) => Promise<void>;
 };
 
 /** 短剧提示词编辑弹窗，关窗时保留表单直到退出动画结束。 */
-export function PresetEditor({ step, edit, onClose, onSave }: PresetEditorProps) {
+export function PresetEditor({ step, language, edit, onClose, onSave }: PresetEditorProps) {
   const open = edit !== null;
   const shown = useRetained(edit);
   const [saving, setSaving] = useState(false);
@@ -46,6 +48,7 @@ export function PresetEditor({ step, edit, onClose, onSave }: PresetEditorProps)
           {shown && (
             <PresetEditorForm
               step={step}
+              language={language}
               edit={shown}
               onClose={onClose}
               onSave={onSave}
@@ -61,6 +64,7 @@ export function PresetEditor({ step, edit, onClose, onSave }: PresetEditorProps)
 
 function PresetEditorForm({
   step,
+  language,
   edit,
   onClose,
   onSave,
@@ -82,6 +86,8 @@ function PresetEditorForm({
     : updating
       ? t("screens.editPrompt")
       : t("screens.createPrompt");
+  /** 编辑时使用原条目的语言，新建和复制时采用当前选择的语言。 */
+  const targetLanguage = updating?.language ?? language;
   const submit = async () => {
     if (saving || !name.trim() || !body.trim()) return;
     const problem = step === "board" ? checkBoardTemplate(body) : null;
@@ -96,6 +102,7 @@ function PresetEditorForm({
         name: name.trim(),
         description: description.trim(),
         body: body.trim(),
+        language: targetLanguage,
         revision: updating?.revision,
       });
     } catch (cause) {
@@ -115,7 +122,8 @@ function PresetEditorForm({
     >
       <DialogHeader className="shrink-0 px-6 pt-6 pr-14 pb-4">
         <DialogTitle>
-          {title} · {promptStepName(step)}
+          {title} · {t(`screens.${step === "video" ? "videoPrompt" : step}`)} ·{" "}
+          {targetLanguage === "en" ? "English" : "中文"}
         </DialogTitle>
         <DialogDescription>
           {updating?.status === "enabled"

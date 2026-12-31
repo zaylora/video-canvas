@@ -29,9 +29,9 @@ func (s presetSnapshotStore) PresetRows(_ context.Context, _, _ bool) ([]model.D
 	return s.rows, nil
 }
 
-func (s presetSnapshotStore) Preset(_ context.Context, step string, id uint64) (*model.DramaPromptPreset, error) {
+func (s presetSnapshotStore) Preset(_ context.Context, id uint64) (*model.DramaPromptPreset, error) {
 	for _, row := range s.rows {
-		if row.Step == step && row.ID == id {
+		if row.ID == id {
 			return &row.DramaPromptPreset, nil
 		}
 	}
@@ -42,7 +42,7 @@ func defaultPresetSnapshotStore() *presetSnapshotStore {
 	store := &presetSnapshotStore{}
 	for index, step := range service.DramaPromptSteps {
 		id := uint64(index + 1)
-		row := model.DramaPromptPreset{ID: id, Step: step, Name: "标准版", Body: drama.PromptBody(service.DramaPromptPages(step)[0]), Status: model.DramaPresetEnabled, Revision: 1}
+		row := model.DramaPromptPreset{ID: id, Step: step, Language: drama.LanguageZH, Name: "标准版", Body: drama.PromptBody(service.DramaPromptPages(step)[0]), Status: model.DramaPresetEnabled, Revision: 1}
 		store.rows = append(store.rows, model.DramaPromptPresetRow{DramaPromptPreset: row, DefaultID: id, GroupRevision: 1})
 	}
 	return store
