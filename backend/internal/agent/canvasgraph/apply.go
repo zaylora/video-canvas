@@ -240,67 +240,90 @@ func setContent(n Node, content string) {
 
 // createNode 新建一个普通节点，可以直接放进某个组。
 func (a *applier) createNode(op Op) error {
-	if op.Kind == KindDirector {
-		return errors.New("导演台节点只能由用户在画布上手动创建")
-	}
-	if op.Storyboard != nil && op.Kind != KindStoryboard {
-		return errors.New("storyboard 只能写在分镜表节点（kind 为 storyboard）上")
-	}
-	var storyboard map[string]any
-	if op.Kind == KindStoryboard {
-		if op.Prompt != nil || op.Model != nil || len(op.Params) > 0 || op.Mode != nil || op.AssetID != "" || op.Character != nil {
-			return errors.New("分镜表节点不调模型，只能写标题、位置和镜头（storyboard）")
-		}
-		var err error
-		if storyboard, err = a.newStoryboard(op.Storyboard); err != nil {
-			return err
-		}
-	}
-	if op.Character != nil && op.Kind != KindCharacter {
-		return errors.New("character 只能写在角色节点（kind 为 character）上")
-	}
-	var character map[string]any
-	if op.Kind == KindCharacter {
-		var err error
-		if character, err = newAgentCharacter(op.Character); err != nil {
-			return err
-		}
-	}
-	if !validKind(op.Kind) {
-		return fmt.Errorf("节点种类 %q 不认识，可选 script / image / video / audio / character / storyboard", op.Kind)
-	}
-	if err := checkParams(op.Params); err != nil {
-		return err
-	}
-	ref, err := a.assetFor(op)
+	prepared, err := a.prepareNode(op)
 	if err != nil {
 		return err
 	}
 	var parent Node
 	if op.ParentGroup != "" {
-		var err error
 		if parent, err = a.resolveGroup(op.ParentGroup); err != nil {
 			return err
 		}
 	}
 	id := a.opt.newID("n_")
+	n, err := a.createNodeData(op, id, prepared)
+	if err != nil {
+		return err
+	}
 	if err := a.register(op.TempID, id); err != nil {
 		return err
 	}
+	a.placeCreatedNode(n, id, parent, op.Position)
+	a.g.Nodes = append(a.g.Nodes, n)
+	return nil
+}
+
+type preparedNode struct {
+	character  map[string]any
+	storyboard map[string]any
+	asset      *AssetRef
+}
+
+func (a *applier) prepareNode(op Op) (preparedNode, error) {
+	var prepared preparedNode
+	if op.Kind == KindDirector {
+		return prepared, errors.New("导演台节点只能由用户在画布上手动创建")
+	}
+	if op.Storyboard != nil && op.Kind != KindStoryboard {
+		return prepared, errors.New("storyboard 只能写在分镜表节点（kind 为 storyboard）上")
+	}
+	if op.Kind == KindStoryboard {
+		if op.Prompt != nil || op.Model != nil || len(op.Params) > 0 || op.Mode != nil || op.AssetID != "" || op.Character != nil {
+			return prepared, errors.New("分镜表节点不调模型，只能写标题、位置和镜头（storyboard）")
+		}
+		var err error
+		if prepared.storyboard, err = a.newStoryboard(op.Storyboard); err != nil {
+			return prepared, err
+		}
+	}
+	if op.Character != nil && op.Kind != KindCharacter {
+		return prepared, errors.New("character 只能写在角色节点（kind 为 character）上")
+	}
+	if op.Kind == KindCharacter {
+		var err error
+		if prepared.character, err = newAgentCharacter(op.Character); err != nil {
+			return prepared, err
+		}
+	}
+	if !validKind(op.Kind) {
+		return prepared, fmt.Errorf("节点种类 %q 不认识，可选 script / image / video / audio / character / storyboard", op.Kind)
+	}
+	if err := checkParams(op.Params); err != nil {
+		return prepared, err
+	}
+	asset, err := a.assetFor(op)
+	if err != nil {
+		return prepared, err
+	}
+	prepared.asset = asset
+	return prepared, nil
+}
+
+func (a *applier) createNodeData(op Op, id string, prepared preparedNode) (Node, error) {
 	defaultLabel := kindLabel[op.Kind]
-	if character != nil {
-		defaultLabel = characterLabel(character)
+	if prepared.character != nil {
+		defaultLabel = characterLabel(prepared.character)
 	}
 	n := Node{"id": id, "type": "canvas", "data": map[string]any{"kind": op.Kind, "label": a.uniqueLabel(op.Label, defaultLabel)}}
-	if character != nil {
-		n.Data()["character"] = character
+	if prepared.character != nil {
+		n.Data()["character"] = prepared.character
 	}
-	if storyboard != nil {
-		n.Data()["storyboard"] = storyboard
+	if prepared.storyboard != nil {
+		n.Data()["storyboard"] = prepared.storyboard
 	}
-	if ref != nil {
+	if prepared.asset != nil {
 		// 已有素材：节点直接是已完成的上传型图片（角色卡则是它的主图），字段和前端从素材创建节点时一致
-		for k, v := range uploadedImageData(*ref) {
+		for k, v := range uploadedImageData(*prepared.asset) {
 			if k != "label" && k != "kind" {
 				n.Data()[k] = v
 			}
@@ -324,12 +347,16 @@ func (a *applier) createNode(op Op) error {
 	}
 	if op.Mode != nil {
 		if err := a.setMode(n, *op.Mode); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	return n, nil
+}
+
+func (a *applier) placeCreatedNode(n Node, id string, parent Node, position *Point) {
 	switch {
-	case op.Position != nil:
-		n.SetPosition(*op.Position)
+	case position != nil:
+		n.SetPosition(*position)
 		a.explicit[id] = true
 	case parent != nil:
 		n.SetPosition(a.g.placeInGroup(parent.ID()))
@@ -342,8 +369,6 @@ func (a *applier) createNode(op Op) error {
 		n["parentId"] = parent.ID()
 		a.refit[parent.ID()] = true
 	}
-	a.g.Nodes = append(a.g.Nodes, n)
-	return nil
 }
 
 // assetFor 取 create_node 的 assetId 对应的素材。没带 assetId 返回 nil；带了的只能是图片节点，
@@ -367,45 +392,66 @@ func (a *applier) assetFor(op Op) (*AssetRef, error) {
 
 // updateNode 修改普通节点的标题、提示词、模型和生成参数（params 浅合并），角色卡还能改人物数据。产物字段不在 Op 里，写不了。
 func (a *applier) updateNode(op Op) error {
-	if op.AssetID != "" {
-		return errors.New("assetId 只能用在新建图片节点上")
-	}
-	n, err := a.resolve(op.ID)
+	n, err := a.validateNodeUpdate(op)
 	if err != nil {
 		return err
 	}
+	if err := a.applyNodeUpdate(n, op); err != nil {
+		return err
+	}
+	if op.Mode != nil {
+		return a.setMode(n, *op.Mode)
+	}
+	return nil
+}
+
+func (a *applier) validateNodeUpdate(op Op) (Node, error) {
+	if op.AssetID != "" {
+		return nil, errors.New("assetId 只能用在新建图片节点上")
+	}
+	n, err := a.resolve(op.ID)
+	if err != nil {
+		return nil, err
+	}
 	if n.IsGroup() {
-		return errors.New("组请用 set_group 修改")
+		return nil, errors.New("组请用 set_group 修改")
 	}
 	if n.Kind() == KindDirector {
-		return errors.New("导演台节点只能由用户在导演台里修改")
+		return nil, errors.New("导演台节点只能由用户在导演台里修改")
 	}
 	if op.Label == nil && op.Prompt == nil && op.Model == nil && len(op.Params) == 0 && op.Mode == nil && op.Character == nil && op.Storyboard == nil {
-		return errors.New("没有要修改的内容")
+		return nil, errors.New("没有要修改的内容")
 	}
+	if err := a.validateSpecialNodeUpdate(n, op); err != nil {
+		return nil, err
+	}
+	if err := checkParams(op.Params); err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
+func (a *applier) validateSpecialNodeUpdate(n Node, op Op) error {
 	if n.Kind() == KindStoryboard {
 		if op.Prompt != nil || op.Model != nil || len(op.Params) > 0 || op.Mode != nil || op.Character != nil {
 			return errors.New("分镜表节点不调模型，只能改标题和镜头（storyboard）")
 		}
 		if op.Storyboard != nil {
-			if err := a.patchStoryboard(n, op.Storyboard); err != nil {
-				return err
-			}
+			return a.patchStoryboard(n, op.Storyboard)
 		}
 	} else if op.Storyboard != nil {
 		return errors.New("storyboard 只能改分镜表节点（kind 为 storyboard）")
 	}
-	if op.Character != nil {
-		if n.Kind() != KindCharacter {
-			return errors.New("character 只能改角色节点（kind 为 character）")
-		}
-		if err := patchAgentCharacter(n, op.Character); err != nil {
-			return err
-		}
+	if op.Character == nil {
+		return nil
 	}
-	if err := checkParams(op.Params); err != nil {
-		return err
+	if n.Kind() != KindCharacter {
+		return errors.New("character 只能改角色节点（kind 为 character）")
 	}
+	return patchAgentCharacter(n, op.Character)
+}
+
+func (a *applier) applyNodeUpdate(n Node, op Op) error {
 	d := n.Data()
 	if op.Label != nil {
 		d["label"] = a.uniqueLabel(op.Label, n.Label())
@@ -425,9 +471,6 @@ func (a *applier) updateNode(op Op) error {
 		for k, v := range op.Params {
 			params[k] = v
 		}
-	}
-	if op.Mode != nil {
-		return a.setMode(n, *op.Mode)
 	}
 	return nil
 }

@@ -86,17 +86,3 @@ func (handler *DramaCanvasImportHandler) Status(c *gin.Context) {
 	}
 	response.OK(c, jobs[0])
 }
-
-// Origin 返回普通画布的导入摘要，仅对所有者可见。
-func (handler *DramaCanvasImportHandler) Origin(c *gin.Context) {
-	id, ok := CanvasPathID(c)
-	if !ok {
-		return
-	}
-	result, err := handler.service.Origin(c.Request.Context(), currentUserID(c), id)
-	if err != nil {
-		response.Fail(c, err)
-		return
-	}
-	response.OK(c, result)
-}

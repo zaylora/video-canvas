@@ -194,22 +194,6 @@ func (service *DramaCanvasImportService) List(ctx context.Context, user, dramaID
 	return views, nil
 }
 
-// Origin returns the import summary to the owner of the independent canvas.
-func (service *DramaCanvasImportService) Origin(ctx context.Context, user, canvasID uint64) (*DramaCanvasImportView, error) {
-	if !service.repo.CanvasExists(ctx, user, canvasID) {
-		return nil, errcode.ErrCanvasNotFound
-	}
-	row, err := service.repo.Origin(ctx, user, canvasID)
-	if errors.Is(err, repository.ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	view := dramaImportView(*row, service.repo.CheckSource(ctx, user, row.DramaID) == nil)
-	return &view, nil
-}
-
 // HandleDramaCanvasImport publishes an accepted snapshot. Duplicate delivery returns the same published result.
 func (service *DramaCanvasImportService) HandleDramaCanvasImport(ctx context.Context, jobID uint64, final bool) error {
 	err := service.repo.Publish(ctx, jobID, errcode.ErrDramaImportChanged.Code)
@@ -308,7 +292,7 @@ func makeDramaImportPlan(source *dramaImportSource, result *canvasgraph.DramaImp
 
 func dramaImportSelection(rows []model.DramaEpisode, scope model.DramaCanvasImportScope) ([]model.DramaEpisode, canvasgraph.DramaImportSpec, error) {
 	scope = canonicalImportScope(scope)
-	spec := canvasgraph.DramaImportSpec{All: len(scope.Episodes) == 0}
+	spec := canvasgraph.DramaImportSpec{All: len(scope.Episodes) == 0, Grouping: canvasgraph.DramaImportGrouping(scope.Grouping)}
 	if len(scope.Content) == 0 {
 		return nil, spec, errcode.ErrDramaImportScope
 	}
@@ -335,6 +319,9 @@ func canonicalImportScope(scope model.DramaCanvasImportScope) model.DramaCanvasI
 	slices.Sort(scope.Content)
 	slices.Sort(scope.Episodes)
 	scope.Content, scope.Episodes = slices.Compact(scope.Content), slices.Compact(scope.Episodes)
+	if scope.Grouping == "" {
+		scope.Grouping = string(canvasgraph.DramaImportGroupHybrid)
+	}
 	return scope
 }
 

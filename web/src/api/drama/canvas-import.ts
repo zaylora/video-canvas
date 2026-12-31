@@ -1,10 +1,18 @@
 import service from "@/utils/requests/service";
 
 export type DramaImportContent = "script" | "assets" | "media" | "timeline";
+export type DramaImportGrouping =
+  | "episode"
+  | "assetType"
+  | "hybrid"
+  | "workflow"
+  | "preserve"
+  | "none";
 
 export type DramaImportScope = {
   episodes: number[];
   content: DramaImportContent[];
+  grouping: DramaImportGrouping;
 };
 
 export type DramaImportReport = {

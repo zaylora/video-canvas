@@ -75,13 +75,6 @@ func (repo *DramaCanvasImportRepository) List(ctx context.Context, userID, drama
 	return rows, err
 }
 
-// Origin 根据归属和独立画布反查导入收据。找不到返回 ErrNotFound。
-func (repo *DramaCanvasImportRepository) Origin(ctx context.Context, userID, canvasID uint64) (*model.DramaCanvasImport, error) {
-	var row model.DramaCanvasImport
-	err := repo.db.WithContext(ctx).Omit("snapshot", "asset_ids").Where("user_id = ? AND canvas_id = ? AND status = 'succeeded'", userID, canvasID).First(&row).Error
-	return &row, translate(err)
-}
-
 // Accept 在受理事务中插入唯一收据与队列任务，发生并发冲突时供调用方重新查询同键收据。
 func (repo *DramaCanvasImportRepository) Accept(ctx context.Context, row *model.DramaCanvasImport) error {
 	if err := repo.db.WithContext(ctx).Create(row).Error; err != nil {
