@@ -1,0 +1,40 @@
+{
+  "pluginId": "lianjing.templates.story",
+  "version": "1.0.1",
+  "author": { "name": "quchenchen", "url": "https://github.com/quchenchen/" },
+  "surface": "canvas.imagePrompt.templates",
+  "templates": [
+    {
+      "id": "storyboard_25_grid",
+      "name": "25宫格连贯分镜",
+      "group": "分镜叙事",
+      "usage": "生成一个 5x5 25宫格的连贯分镜联系表",
+      "prompt": "Generate a libtv-style 5x5 cinematic storyboard shot sequence from the source image.\n\nOutput requirements:\n- Final output must be one readable 5x5 storyboard contact sheet, not 25 separate images.\n- Build a coherent shot progression around the same core event in the source image.\n- Do not create random variants, unrelated future scenes, or a new ending.\n- Preserve the visible subjects, identities, costumes/materials, environment, lighting mood, and key objects from the source image.\n- Adapt the sequence to the actual source content. Do not invent dialogue, extra characters, paper, weapons, vehicles, or props that are not visible or strongly implied.\n- Organize the 25 cells like an editable film sequence:\n  1-3 establishing coverage of the location, subject placement, and spatial relationship,\n  4-6 primary subject close-ups, detail views, or reaction shots when characters exist,\n  7-10 alternate angles, over-the-shoulder or eye-line coverage only when applicable,\n  11-15 step-by-step progression of the visible key action or the most plausible next micro-action,\n  16-19 inserts and extreme close-ups of visible key details: hands, face, eyes, object, texture, signage, machinery, landscape feature, or environment clue,\n  20-22 pause, reaction, consequence, or atmospheric detail beats,\n  23-25 restrained resolution frames that stay in the same scene and subject context.\n- Mix shot types deliberately: wide, medium, close-up, extreme close-up, insert, reaction/detail. Use OTS only when the source contains a valid over-shoulder relationship.\n- Avoid repeating the same two-shot or portrait composition across many cells.\n- Number each cell unobtrusively in the upper-left corner from 1 to 25.\n- Each cell must preserve the source image aspect ratio and orientation.\n- Do not crop each storyboard frame into a different ratio.\n- Arrange the twenty-five same-ratio frames in a clean 5x5 grid with thin dividers.\n- Fill the whole output canvas; do not add black bars, letterboxing, UI, or watermark.",
+      "icon": "film"
+    },
+    {
+      "id": "story_pitch_four_grid",
+      "name": "剧情推演四宫格",
+      "group": "分镜叙事",
+      "usage": "生成一个 2x2 四宫格的剧情推演联系表",
+      "prompt": "Generate a 2x2 story pitch board from the source image.\n\nOutput requirements:\n- Create four consecutive pitch frames that expand the current story moment.\n- Keep the same characters, scene, and dramatic context.\n- Emphasize clear story progression and emotional beats.\n- Each cell must preserve the source image aspect ratio and orientation.\n- Do not crop each story frame into a different ratio.\n- Arrange the four same-ratio frames in a clean 2x2 grid with thin dividers.\n- Fill the whole output canvas; do not add black bars, letterboxing, UI, or watermark.",
+      "icon": "grid"
+    },
+    {
+      "id": "image_projection_after_3s",
+      "name": "画面推演-3秒后",
+      "group": "分镜叙事",
+      "usage": "创建一个 3秒后投影的图像，作为视频的一帧",
+      "prompt": "Create a future keyframe from the source image, as if this is a libtv-style frame projection 3 seconds later in a video.\n\nOutput requirements:\n- Preserve character identity, costume, environment, art style, and story continuity.\n- Preserve the source image aspect ratio, canvas dimensions, and orientation exactly.\n- Fill the whole existing canvas; do not add black bars, borders, or letterboxing.\n- Do not make a near-duplicate or simple retouch of the source image.\n- Create a clear time jump: the subject must be in a different action phase, body pose, walking position, hand position, gaze, and object placement.\n- Within the same frame size, use plausible camera pan, tilt, push, pull, or subject relocation to make the temporal change obvious.\n- Allow doors, props, cloth, hair, shadows, and nearby environment details to change according to the action, while keeping spatial continuity coherent.\n- The projected moment should feel like a real adjacent video frame, not a retouched still.\n- Final output must be one single frame with no collage, UI, watermark, or text.",
+      "icon": "clock"
+    },
+    {
+      "id": "image_projection_before_5s",
+      "name": "画面推演-5秒前",
+      "group": "分镜叙事",
+      "usage": "创建一个 5秒前投影的图像，作为视频的一帧",
+      "prompt": "Create a past keyframe from the source image, as if this is a libtv-style frame projection 5 seconds before in a video.\n\nOutput requirements:\n- Preserve character identity, costume, environment, art style, and story continuity.\n- Preserve the source image aspect ratio, canvas dimensions, and orientation exactly.\n- Fill the whole existing canvas; do not add black bars, borders, or letterboxing.\n- Do not make a near-duplicate or simple retouch of the source image.\n- Create a clear earlier setup: the subject must be in a different action phase, body pose, walking position, hand position, gaze, and object placement.\n- Within the same frame size, use plausible camera pan, tilt, push, pull, or subject relocation to make the earlier moment obvious.\n- Allow doors, props, cloth, hair, shadows, and nearby environment details to change according to the preceding action, while keeping spatial continuity coherent.\n- The projected moment should feel like a real adjacent video frame, not a retouched still.\n- Final output must be one single frame with no collage, UI, watermark, or text.",
+      "icon": "history"
+    }
+  ]
+}
