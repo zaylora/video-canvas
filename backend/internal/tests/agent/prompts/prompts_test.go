@@ -306,3 +306,12 @@ func TestReplyLanguage(t *testing.T) {
 		t.Fatal("default canvas prompt must retain the Chinese reply instruction")
 	}
 }
+
+func TestPersonalMediaInspectionInstructions(t *testing.T) {
+	system := prompts.System("all")
+	for _, term := range []string{"个人画布内置的「检查素材」", "近削波", "估算帧率", "可播放区间", "静音区间从可播放起点算起", "不能代替用户检查"} {
+		if !strings.Contains(system, term) {
+			t.Errorf("个人画布素材检查说明缺少 %s", term)
+		}
+	}
+}

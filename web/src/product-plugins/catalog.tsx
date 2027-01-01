@@ -3,7 +3,8 @@ import { listPluginContributions } from "@/api/product-plugins";
 import type { PluginContribution } from "@/api/product-plugins/type";
 
 const channelName = "canvas-product-plugins";
-const Catalog = createContext<PluginContribution[]>([]);
+// 空数组表示个人画布尚无工具，null 表示当前不是可编辑的个人画布。
+const Catalog = createContext<PluginContribution[] | null>(null);
 
 /** 通知同一浏览器中已打开的画布刷新安装状态。 */
 export function publishPluginChange() {
@@ -52,7 +53,8 @@ export function ProductPluginCatalog({
       document.removeEventListener("visibilitychange", foreground);
     };
   }, [enabled]);
-  return <Catalog.Provider value={enabled ? plugins : []}>{children}</Catalog.Provider>;
+  return <Catalog.Provider value={enabled ? plugins : null}>{children}</Catalog.Provider>;
 }
 
-export const useProductPluginCatalog = () => useContext(Catalog);
+export const useProductPluginCatalog = () => useContext(Catalog) ?? [];
+export const usePersonalPluginCanvas = () => useContext(Catalog) !== null;

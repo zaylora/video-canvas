@@ -150,13 +150,24 @@ export const uploadAsset = async (file: File, options: UploadOptions = {}): Prom
  * @param id 素材 ID
  * @returns 素材信息
  */
-export const getAsset = async (id: string | number): Promise<AssetDto> =>
-  mapAsset(await service.get<BackendAssetDto>(`/assets/${id}`, undefined, { silent: true }));
+export const getAsset = (id: string | number) => getAssetMetadata(id);
+
+/** 读取当前素材的授权元数据，检查面板关闭后可以撤销请求。 */
+export const getAssetMetadata = async (
+  id: string | number,
+  signal?: AbortSignal,
+): Promise<AssetDto> =>
+  mapAsset(
+    await service.get<BackendAssetDto>(`/assets/${encodeURIComponent(id)}`, undefined, {
+      silent: true,
+      ...(signal ? { signal } : {}),
+    }),
+  );
 
 /** 通过素材授权接口读取原文件，供隔离的插件界面使用。
  * @param id 当前节点的素材 ID
  * @param signal 会话取消信号
- * @returns 图片文件内容
+ * @returns 素材文件内容
  */
 export const readAssetBlob = (id: string, signal: AbortSignal) =>
   service.get<Blob>(`/assets/${encodeURIComponent(id)}/download`, undefined, {
