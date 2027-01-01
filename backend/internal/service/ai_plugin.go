@@ -327,12 +327,17 @@ func (s *AIPluginService) DeleteVersion(ctx context.Context, actorID uint64, key
 //   - 版本已登记但 sha256 不一致：说明改了内置插件代码却没升版本号。版本不可变，保持库里的旧代码并报错提醒开发者升版本号；
 //   - key 已被上传的插件占用：报错，不覆盖（运维需要先处理掉那个同名插件）。
 func (s *AIPluginService) RegisterBuiltin(ctx context.Context, sources [][]byte) ([]BuiltinRegistration, error) {
+	return s.RegisterBuiltinWithTakeover(ctx, sources, "")
+}
+
+// RegisterBuiltinWithTakeover 仅允许显式指定的一条 key@上传版本ID 在启动登记时接管。
+func (s *AIPluginService) RegisterBuiltinWithTakeover(ctx context.Context, sources [][]byte, approval string) ([]BuiltinRegistration, error) {
 	var (
 		out  []BuiltinRegistration
 		errs []error
 	)
 	for _, code := range sources {
-		reg, err := s.registerOneBuiltin(ctx, code)
+		reg, err := s.registerOneBuiltin(ctx, code, approval)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -416,7 +421,7 @@ func (s *AIPluginService) pruneOneBuiltin(ctx context.Context, key string) (remo
 }
 
 // registerOneBuiltin 登记一个内置插件。
-func (s *AIPluginService) registerOneBuiltin(ctx context.Context, code []byte) (*BuiltinRegistration, error) {
+func (s *AIPluginService) registerOneBuiltin(ctx context.Context, code []byte, approval string) (*BuiltinRegistration, error) {
 	// 1. 预检拿到 meta：内置插件也走同一套预检，代码写错在启动时就暴露
 	res, err := s.checker.Precheck(ctx, string(code))
 	if err != nil {
@@ -436,13 +441,15 @@ func (s *AIPluginService) registerOneBuiltin(ctx context.Context, code []byte) (
 	reg := &BuiltinRegistration{Key: meta.Key, Version: meta.Version}
 	sum := codeSHA256(code)
 
-	// 2. key 不能被上传来源的插件占用
+	// 2. 同名上传插件必须单独确认，默认停止登记。
 	existing, err := s.repo.GetPlugin(ctx, meta.Key)
 	if err != nil && !errors.Is(err, repository.ErrNotFound) {
 		return nil, err
 	}
 	if err == nil && existing.Source != model.PluginSourceBuiltin {
-		return nil, fmt.Errorf("内置插件 %s@%s 无法登记：key %q 已被上传的插件占用", meta.Key, meta.Version, meta.Key)
+		return s.takeOverBuiltin(ctx, reg, meta.Name, approval, &model.AIPluginVersion{
+			PluginKey: meta.Key, Version: meta.Version, SHA256: sum, Code: string(code), MetaJSON: model.JSONText(res.Meta),
+		})
 	}
 	// 3. 版本已登记：核对内容，一致就是幂等的空操作
 	if ver, err := s.repo.FindVersion(ctx, meta.Key, meta.Version); err == nil {

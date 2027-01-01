@@ -74,8 +74,11 @@ type record struct {
 	AppliedAt  time.Time
 }
 
-// 协作预览版曾使用两套编号，按原文件校验和认领已经执行的迁移。
+// 预览版迁移曾使用不同编号，按原文件校验和认领已经执行的迁移。
 var renamedMigrations = map[string]string{
+	// 接管预览的 0098 与画布插件平台撞号。旧记录保留原名，避免再次创建归档表。
+	"0098_ai_plugin_upload_archives.sql": "0100_ai_plugin_upload_archives.sql",
+
 	"0055_canvas_collaboration.sql":                    "0060_canvas_collaboration.sql",
 	"0059_canvas_collaboration.sql":                    "0060_canvas_collaboration.sql",
 	"0056_canvas_collaboration_undo.sql":               "0061_canvas_collaboration_undo.sql",

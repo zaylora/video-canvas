@@ -22,14 +22,14 @@ const (
 // 登记要先过 runner 的预检，所以 runner 暂时连不上时按固定间隔重试几次；其余错误（预检不通过、
 // 版本内容变了没升版本号、key 被占用）重试没有意义，直接记 Error 日志。
 // 登记失败不阻止服务启动：主服务的其他功能不依赖它，修好后重启即可补登记。
-func registerBuiltinPlugins(ctx context.Context, svc *service.AIPluginService) {
+func registerBuiltinPlugins(ctx context.Context, svc *service.AIPluginService, approval string) {
 	sources, err := plugins.Builtin()
 	if err != nil {
 		logger.Error("读取内置插件失败", zap.Error(err))
 		return
 	}
 	for attempt := 1; ; attempt++ {
-		regs, err := svc.RegisterBuiltin(ctx, sources)
+		regs, err := svc.RegisterBuiltinWithTakeover(ctx, sources, approval)
 		for _, r := range regs {
 			if r.Registered {
 				logger.Info("登记内置插件", zap.String("key", r.Key), zap.String("version", r.Version))

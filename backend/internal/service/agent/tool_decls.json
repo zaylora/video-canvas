@@ -1089,7 +1089,7 @@
 },
 {
   "name":"admin_get_plugin",
-  "description":"读取指定插件版本的 meta 和完整代码，version 缺省为最新；写新插件前先读内置插件作样例。",
+  "description":"读取指定插件版本的 meta 和完整代码，version 缺省为最新。写新插件前先读内置插件作样例。本工具不读取同名接管前的归档版本。",
   "parameters":{"type":"object","required":["key"],"properties":{"key":{"type":"string"},"version":{"type":"string"}}}
 },
 {
