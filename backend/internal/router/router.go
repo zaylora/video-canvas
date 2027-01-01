@@ -446,6 +446,9 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 			productPlugins.POST("/preflight", h.ProductPlugin.Preflight)
 			productPlugins.POST("/install", h.ProductPlugin.Install)
 			productPlugins.POST("/:id/:operation", h.ProductPlugin.Operate)
+			auth.GET("/apps", h.ProductPlugin.Apps)
+			auth.POST("/apps/:id", h.ProductPlugin.SelectApp)
+			auth.GET("/apps/:id/versions", h.ProductPlugin.AppVersions)
 			auth.GET("/product-plugin-contributions", h.ProductPlugin.Contributions)
 			auth.GET("/product-plugins/:id/versions/:version/bundle", h.ProductPlugin.Bundle)
 		}

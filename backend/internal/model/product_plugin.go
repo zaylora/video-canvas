@@ -4,6 +4,7 @@ import "time"
 
 // ProductPlugin 是实例级的活动版本指针。卸载后保留修订，避免旧请求覆盖新安装。
 type ProductPlugin struct {
+	Personal bool   `gorm:"not null;default:false" json:"personal"`
 	PluginID string `gorm:"primaryKey" json:"pluginId"`
 	Active   string `gorm:"not null" json:"active"`
 	Enabled  bool   `gorm:"not null" json:"enabled"`
@@ -36,3 +37,13 @@ type ProductPluginUpload struct {
 
 // TableName 返回 ProductPluginUpload 的表名。
 func (ProductPluginUpload) TableName() string { return "product_plugin_uploads" }
+
+// PersonalApp 记录账号明确选择的插件摘要。每个账号对同一插件只保留一个选择。
+type PersonalApp struct {
+	UserID   uint64 `gorm:"primaryKey;autoIncrement:false"`
+	PluginID string `gorm:"primaryKey;index"`
+	Digest   string `gorm:"not null"`
+}
+
+// TableName 返回个人应用关联表名。
+func (PersonalApp) TableName() string { return "personal_apps" }

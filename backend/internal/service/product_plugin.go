@@ -27,8 +27,14 @@ type ProductPluginRepo interface {
 	Find(context.Context, string) (model.ProductPlugin, error)
 	// Versions 列出插件已批准版本。
 	Versions(context.Context, string) ([]model.ProductPluginVersion, error)
-	// FindVersion 查询指定版本。启动画布会话时只允许活动版本。
-	FindVersion(context.Context, string, string, bool) (model.ProductPluginVersion, error)
+	// AppEntries 查询活动版本和当前账号的选择。
+	AppEntries(context.Context, uint64, string) ([]repository.AppEntry, error)
+	// SelectApp 修改当前账号的选择。
+	SelectApp(context.Context, model.PersonalApp, uint64, bool) error
+	// AppVersions 返回上架修订的版本元数据。
+	AppVersions(context.Context, string, uint64) ([]model.ProductPluginVersion, error)
+	// FindVersion 查询指定版本。启动画布会话时必须传入账号。
+	FindVersion(context.Context, string, string, *uint64) (model.ProductPluginVersion, error)
 }
 
 // ProductPluginMutation 是一组需要在同一事务内执行的状态变化。
@@ -54,6 +60,7 @@ type ProductPluginView struct {
 
 // ProductPluginPreflight 是上传后待管理员确认的信息。
 type ProductPluginPreflight struct {
+	SupportsPersonal bool                  `json:"supportsPersonal"`
 	Package          productplugin.Package `json:"package"`
 	UploadID         string                `json:"uploadId"`
 	ExpiresAt        time.Time             `json:"expiresAt"`
@@ -63,6 +70,7 @@ type ProductPluginPreflight struct {
 
 // ProductPluginInstall 绑定本次确认的包、权限和修订。
 type ProductPluginInstall struct {
+	Personal            *bool    `json:"personal,omitempty"`
 	UploadID            string   `json:"uploadId" binding:"required,uuid"`
 	Digest              string   `json:"digest" binding:"required,len=64"`
 	AcceptedPermissions []string `json:"acceptedPermissions" binding:"required,max=11"`
@@ -105,7 +113,10 @@ func (s *ProductPluginService) Preflight(ctx context.Context, actor uint64, raw 
 	if err := s.repo.SaveUpload(ctx, draft, now); err != nil {
 		return ProductPluginPreflight{}, err
 	}
-	return ProductPluginPreflight{pkg, draft.Token, draft.ExpiresAt, state.Revision, added}, nil
+	return ProductPluginPreflight{
+		Package: pkg, UploadID: draft.Token, ExpiresAt: draft.ExpiresAt, ExpectedRevision: state.Revision,
+		AddedPermissions: added, SupportsPersonal: state.Active == "",
+	}, nil
 }
 
 // Install 消费预检并原子切换活动版本。任一步失败都保留现有版本。
@@ -135,6 +146,12 @@ func (s *ProductPluginService) Install(ctx context.Context, actor uint64, req Pr
 	record, err := s.newVersion(ctx, pkg, draft.Archive)
 	if err != nil {
 		return state, err
+	}
+	// 分发方式仅在首次安装或卸载后的重新安装时选择，升级不能扩大分发范围。
+	if state.Active == "" {
+		state.Personal = req.Personal != nil && *req.Personal
+	} else if req.Personal != nil && state.Personal != *req.Personal {
+		return state, errcode.ErrProductPluginConflict
 	}
 	previous := state.Active
 	state.Active, state.Enabled, state.Revision = pkg.Manifest.Version, true, state.Revision+1
@@ -195,32 +212,13 @@ type ProductPluginContribution struct {
 	Revision uint64                 `json:"revision"`
 }
 
-// Contributions 返回创作者可见的已启用且兼容的入口。
-func (s *ProductPluginService) Contributions(ctx context.Context) ([]ProductPluginContribution, error) {
-	// 1. 活动版本从实例登记读取，未启用或不兼容的版本不进入画布。
-	rows, err := s.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ProductPluginContribution, 0, len(rows))
-	for _, row := range rows {
-		if !row.Enabled {
-			continue
-		}
-		for _, version := range row.Versions {
-			var manifest productplugin.Manifest
-			if version.Version == row.Active && json.Unmarshal(version.Manifest, &manifest) == nil && manifest.Validate(s.host) == nil {
-				out = append(out, ProductPluginContribution{manifest, version.Digest, row.Revision})
-			}
-		}
-	}
-	return out, nil
-}
-
 // Bundle 只返回当前启用的包，并复查归档摘要和宿主兼容性。
-func (s *ProductPluginService) Bundle(ctx context.Context, id, version string) (productplugin.Package, error) {
+func (s *ProductPluginService) Bundle(ctx context.Context, user uint64, id, version string) (productplugin.Package, error) {
 	// 1. 必须从同一数据库查询确认版本仍处于活动状态。
-	return s.versionPackage(ctx, id, version, true)
+	if user == 0 {
+		return productplugin.Package{}, errcode.ErrUnauthorized
+	}
+	return s.versionPackage(ctx, id, version, &user)
 }
 
 // read 将预检错误转换成可给管理员查看的固定原因。
@@ -266,7 +264,7 @@ func (s *ProductPluginService) permissionDiff(ctx context.Context, state model.P
 // newVersion 保留已存在的相同内容，拒绝覆盖同版本号的另一个包。
 func (s *ProductPluginService) newVersion(ctx context.Context, pkg productplugin.Package, archive []byte) (*model.ProductPluginVersion, error) {
 	m := pkg.Manifest
-	row, err := s.repo.FindVersion(ctx, m.PluginID, m.Version, false)
+	row, err := s.repo.FindVersion(ctx, m.PluginID, m.Version, nil)
 	if err == nil {
 		if row.Digest != pkg.Digest {
 			return nil, errcode.ErrProductPluginConflict
@@ -286,8 +284,8 @@ func (s *ProductPluginService) newVersion(ctx context.Context, pkg productplugin
 }
 
 // versionPackage 复查磁盘或数据库读回的包，避免损坏的包进入运行环境。
-func (s *ProductPluginService) versionPackage(ctx context.Context, id, version string, active bool) (productplugin.Package, error) {
-	record, err := s.repo.FindVersion(ctx, id, version, active)
+func (s *ProductPluginService) versionPackage(ctx context.Context, id, version string, user *uint64) (productplugin.Package, error) {
+	record, err := s.repo.FindVersion(ctx, id, version, user)
 	if errors.Is(err, repository.ErrNotFound) {
 		return productplugin.Package{}, errcode.ErrProductPluginNotFound
 	}
@@ -319,7 +317,7 @@ func (s *ProductPluginService) operationState(ctx context.Context, state model.P
 	default:
 		return state, errcode.ErrProductPluginNotFound
 	}
-	if _, err := s.versionPackage(ctx, state.PluginID, version, false); err != nil {
+	if _, err := s.versionPackage(ctx, state.PluginID, version, nil); err != nil {
 		return state, err
 	}
 	state.Active, state.Enabled = version, true
@@ -343,6 +341,6 @@ func productPluginConflict(err error) error {
 
 // productPluginAudit 记录操作者及前后版本，不记录脚本和预检令牌。
 func productPluginAudit(actor uint64, action, prior string, state model.ProductPlugin) model.AdminAuditLog {
-	detail, _ := json.Marshal(map[string]any{"pluginId": state.PluginID, "previous": prior, "active": state.Active, "enabled": state.Enabled, "revision": state.Revision})
+	detail, _ := json.Marshal(map[string]any{"pluginId": state.PluginID, "previous": prior, "personal": state.Personal, "active": state.Active, "enabled": state.Enabled, "revision": state.Revision})
 	return model.AdminAuditLog{ActorID: actor, Action: "product_plugin." + action, TargetType: "product_plugin", DetailJSON: detail}
 }

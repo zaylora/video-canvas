@@ -73,12 +73,14 @@ func (r *ProductPluginRepository) Versions(ctx context.Context, pluginID string)
 	return records, err
 }
 
-// FindVersion 按插件和版本查询，找不到返回 ErrNotFound。onlyActive 限制为当前启用版。
-func (r *ProductPluginRepository) FindVersion(ctx context.Context, pluginID, version string, onlyActive bool) (model.ProductPluginVersion, error) {
+// FindVersion 按插件和版本查询。只有后台校验已批准版本时才省略账号。
+func (r *ProductPluginRepository) FindVersion(ctx context.Context, pluginID, version string, user *uint64) (model.ProductPluginVersion, error) {
 	var record model.ProductPluginVersion
 	query := r.db.WithContext(ctx).Where("product_plugin_versions.plugin_id = ? AND version = ?", pluginID, version)
-	if onlyActive {
-		query = query.Joins("JOIN product_plugins p ON p.plugin_id = product_plugin_versions.plugin_id AND p.active = version AND p.enabled")
+	if user != nil {
+		// 在读取归档的同一条语句中复核活动版本、分发方式和当前账号的确认摘要。
+		query = query.Joins("JOIN product_plugins p ON p.plugin_id = product_plugin_versions.plugin_id AND p.active = version AND p.enabled").
+			Where("(NOT p.personal OR EXISTS (SELECT 1 FROM personal_apps a WHERE a.user_id = ? AND a.plugin_id = p.plugin_id AND a.digest = product_plugin_versions.digest))", *user)
 	}
 	err := query.Take(&record).Error
 	return record, translate(err)
@@ -101,7 +103,7 @@ func (r *ProductPluginRepository) WriteState(ctx context.Context, record model.P
 	}
 	return productPluginCAS(db.Model(&model.ProductPlugin{}).
 		Where("plugin_id = ? AND revision = ?", record.PluginID, record.Revision-1).
-		Select("active", "enabled", "revision").Updates(&record))
+		Select("active", "enabled", "revision", "personal").Updates(&record))
 }
 
 func productPluginCAS(result *gorm.DB) error {
@@ -113,7 +115,11 @@ func productPluginCAS(result *gorm.DB) error {
 
 // DeleteVersions 删除卸载插件的包和版本元数据。
 func (r *ProductPluginRepository) DeleteVersions(ctx context.Context, pluginID string) error {
-	return r.db.WithContext(ctx).Where("plugin_id = ?", pluginID).Delete(&model.ProductPluginVersion{}).Error
+	db := r.db.WithContext(ctx)
+	if err := db.Where("plugin_id = ?", pluginID).Delete(&model.PersonalApp{}).Error; err != nil {
+		return err
+	}
+	return db.Where("plugin_id = ?", pluginID).Delete(&model.ProductPluginVersion{}).Error
 }
 
 // Audit 写入实例插件的管理操作记录。

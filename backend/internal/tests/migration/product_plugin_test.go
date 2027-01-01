@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"video-canvas/internal/initialize"
 	"video-canvas/internal/middleware"
@@ -24,13 +25,11 @@ import (
 
 const kitID = "example.fixture"
 
-func TestProductPluginHTTP(t *testing.T) {
-	db := connect(t, newSchema(t))
-	runReal(t, db)
+func pluginRouter(db *gorm.DB) *gin.Engine {
 	handler := initialize.NewProductPluginHandler(db)
 	router := gin.New()
 	auth := router.Group("", func(c *gin.Context) {
-		actors := map[string]uint{"first": 101, "second": 102, "user": 200}
+		actors := map[string]uint{"first": 101, "second": 102, "user": 200, "other": 201}
 		c.Set(middleware.CtxUserIDKey, actors[c.GetHeader("X-Test-Actor")])
 	})
 	admin := auth.Group("/admin", middleware.RequireSuperAdmin(func(_ context.Context, id uint64) (string, error) {
@@ -43,9 +42,19 @@ func TestProductPluginHTTP(t *testing.T) {
 	admin.POST("/install", handler.Install)
 	admin.POST("/plugins/:id/:operation", handler.Operate)
 	admin.GET("/plugins", handler.List)
+	auth.GET("/apps", handler.Apps)
+	auth.POST("/apps/:id", handler.SelectApp)
+	auth.GET("/apps/:id/versions", handler.AppVersions)
 	auth.GET("/contributions", handler.Contributions)
 	auth.GET("/plugins/:id/:version", handler.Bundle)
 
+	return router
+}
+
+func TestProductPluginHTTP(t *testing.T) {
+	db := connect(t, newSchema(t))
+	runReal(t, db)
+	router := pluginRouter(db)
 	api := pluginTestAPI{router, t}
 	api.request("GET", "/admin/plugins", "user", "", nil, 403)
 	api.request("POST", "/admin/preflight", "first", "text/plain", nil, 400)
@@ -58,6 +67,8 @@ func TestProductPluginHTTP(t *testing.T) {
 	api.install(draft, "first", 200)
 	api.install(draft, "first", 409)
 	api.assertContributions(1)
+	api.assertListing("user", draft, 1, false, false)
+	api.choose("user", draft, 1, true, 409)
 	api.request("GET", "/plugins/"+kitID+"/1.0.0", "user", "", nil, 200)
 	api.request("GET", "/admin/plugins", "first", "", nil, 200)
 

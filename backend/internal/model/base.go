@@ -35,7 +35,7 @@ func All() []any {
 		&AssetUploadIntent{},
 		&AIPlugin{},
 		&AIPluginVersion{},
-		&ProductPlugin{}, &ProductPluginVersion{}, &ProductPluginUpload{},
+		&ProductPlugin{}, &ProductPluginVersion{}, &ProductPluginUpload{}, &PersonalApp{},
 		&MarketIdentity{}, &MarketPrompt{},
 		&AIChannel{},
 		&AIModel{},

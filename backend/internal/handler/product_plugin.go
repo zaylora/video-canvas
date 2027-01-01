@@ -95,13 +95,13 @@ func (h *ProductPluginHandler) List(c *gin.Context) {
 
 // Contributions 返回普通画布可用的动作。
 func (h *ProductPluginHandler) Contributions(c *gin.Context) {
-	result, err := h.service.Contributions(c.Request.Context())
+	result, err := h.service.Contributions(c.Request.Context(), uint64(middleware.GetUserID(c)))
 	replyProductPlugin(c, result, err)
 }
 
 // Bundle 返回活动包的结构化数据，脚本字段只供隔离 Worker 使用。
 func (h *ProductPluginHandler) Bundle(c *gin.Context) {
-	result, err := h.service.Bundle(c.Request.Context(), c.Param("id"), c.Param("version"))
+	result, err := h.service.Bundle(c.Request.Context(), uint64(middleware.GetUserID(c)), c.Param("id"), c.Param("version"))
 	replyProductPlugin(c, result, err)
 }
 
@@ -113,4 +113,26 @@ func replyProductPlugin(c *gin.Context, data any, err error) {
 		return
 	}
 	response.OK(c, data)
+}
+
+// Apps 返回已上架工具及当前账号的安装状态。
+func (h *ProductPluginHandler) Apps(c *gin.Context) {
+	result, err := h.service.Apps(c.Request.Context(), uint64(middleware.GetUserID(c)), "")
+	replyProductPlugin(c, result, err)
+}
+
+// SelectApp 设置当前账号对指定版本的选择。
+func (h *ProductPluginHandler) SelectApp(c *gin.Context) {
+	var req service.AppChoice
+	if !BindJSON(c, &req) {
+		return
+	}
+	err := h.service.SelectApp(c.Request.Context(), uint64(middleware.GetUserID(c)), c.Param("id"), req)
+	replyProductPlugin(c, gin.H{"added": req.Added}, err)
+}
+
+// AppVersions 只返回版本号、摘要和当前活动标记。
+func (h *ProductPluginHandler) AppVersions(c *gin.Context) {
+	result, err := h.service.AppVersions(c.Request.Context(), uint64(middleware.GetUserID(c)), c.Param("id"))
+	replyProductPlugin(c, result, err)
 }

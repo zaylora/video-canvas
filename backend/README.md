@@ -379,7 +379,21 @@ docker compose logs agent plugin-runner | grep '<编号>'
 | POST | /api/v1/admin/product-plugins/preflight | super_admin | multipart 字段 `file`，校验 ZIP 并获取预检令牌 |
 | POST | /api/v1/admin/product-plugins/install | super_admin | 确认预检令牌、摘要、权限和修订后安装并启用 |
 | POST | /api/v1/admin/product-plugins/:id/:operation | super_admin | 启用、停用、回滚或卸载，提交预期修订 |
-| GET | /api/v1/product-plugin-contributions | 登录账号 | 已启用的图片节点动作 |
+| GET | /api/v1/apps | 登录账号 | 查询兼容且已启用的应用及本人的选择 |
+| POST | /api/v1/apps/:id | 登录账号 | 明确添加或移除当前活动版本，仅限支持个人安装的应用 |
+| GET | /api/v1/apps/:id/versions | 登录账号 | 查看已批准的版本号、摘要与活动标记 |
+| GET | /api/v1/product-plugin-contributions | 登录账号 | 查询实例统一提供和本人已确认的活动版本动作 |
 | GET | /api/v1/product-plugins/:id/versions/:version/bundle | 登录账号 | 读取指定活动版本，供浏览器启动隔离运行环境 |
 
 安装包结构和开发接口见 [画布插件开发说明](../docs/canvas-product-plugin.zh-CN.md)。
+
+#### 个人安装与版本切换
+
+- 迁移 `0100` 保留实例统一分发的默认行为。已有插件继续可用，迁移不会替任何人创建安装记录。
+- 首次安装或卸载重装时，超管预检结果中的 `supportsPersonal: true` 表示本次可选分发范围。确认安装时在原请求中加入 `"personal": true` 才会启用按账号添加。省略或传 `false` 仍由实例统一提供。旧服务未返回支持标记时，客户端不得提交个人安装选项。已有插件升级请省略此字段，显式更改范围返回 409。回滚不改变分发范围。
+- 登录后 `GET /api/v1/apps` 的每项包含 `kind`、`manifest`、`digest`、`revision`、`personal` 和 `added`。`personal: false` 表示所有账号均可用，`added` 固定为 `false`，不必个人安装。个人可选项只有在当前账号已确认本次摘要时才显示 `added: true`。
+- 对个人可选项，向 `POST /api/v1/apps/:id` 提交 `{"added":true,"digest":"当前活动版本的 64 位摘要","revision":1}`，摘要和修订须取自实际目录。移除时改为 `false`。成功返回的 `data` 为 `{"added":true}` 或 `{"added":false}`。重复发送相同选择保持该状态。账号只取自登录态。修订、摘要或分发范围不匹配，以及停用、卸载后提交均返回 409，需刷新目录再确认。
+- `GET /api/v1/apps/:id/versions` 仅返回 `version`、`digest` 和 `active`，不提供下载或版本切换。停用、卸载或不兼容时返回 404。画布获取执行内容时复核账号、活动版本及摘要，未确认的个人版本返回 404。
+- 新摘要须单独确认。每个账号对同一应用只保留一份选择，恢复到该摘要后原选择仍可用，改装其他版本会覆盖旧选择。个人移除不改动创作内容，实例卸载清理个人选择。
+
+**部署与回退** 只有所有服务实例都支持个人安装时才能开始使用该选项。旧服务不识别个人分发范围，混合版本或回退前，超级管理员须先停用所有个人可选应用，保持停用直至恢复支持。无需删除个人记录或逆向执行数据库迁移。
