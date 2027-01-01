@@ -12,6 +12,8 @@ export interface RefSpec {
   max: number;
   /** 单个最大多少 MB */
   max_mb: number;
+  /** 音频、视频分别累计，省略或 0 表示不限总秒数 */
+  max_total_seconds?: number;
 }
 
 /** 生成参数的取值类型 */

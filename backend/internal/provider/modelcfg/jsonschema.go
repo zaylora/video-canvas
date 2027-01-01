@@ -61,12 +61,16 @@ func paramFieldSchema() obj {
 	}, "type", "label")
 }
 
-func refSpecSchema(desc string) obj {
-	return object(desc, obj{
+func refSpecSchema(desc string, timed bool) obj {
+	props := obj{
 		"on":     boolean("是否接收这种素材"),
 		"max":    obj{"type": "integer", "minimum": 0, "maximum": maxRefCount, "description": "最多几个"},
 		"max_mb": obj{"type": "integer", "minimum": 0, "maximum": maxRefMB, "description": "单个最大多少 MB"},
-	}, "on", "max", "max_mb")
+	}
+	if timed {
+		props["max_total_seconds"] = obj{"type": "integer", "minimum": 0, "maximum": maxRefTotalSeconds, "description": "同类参考素材总时长上限（秒），音视频分别累计。省略或 0 表示不限制，未知时长交由上游校验。"}
+	}
+	return object(desc, props, "on", "max", "max_mb")
 }
 
 // capabilitiesSchema 是 capabilities 的 Schema。
@@ -77,7 +81,7 @@ func capabilitiesSchema() obj {
 			"description": "生成方式。video：t2v 文生 / i2v 图生 / omni 全能参考；image：t2i 文生图 / i2i 图生图；text、audio、agent 不填",
 		},
 		"refs": object("参考素材（video / image）", obj{
-			"image": refSpecSchema("参考图片"), "audio": refSpecSchema("参考音频"), "video": refSpecSchema("参考视频"),
+			"image": refSpecSchema("参考图片", false), "audio": refSpecSchema("参考音频", true), "video": refSpecSchema("参考视频", true),
 		}),
 		"prompt": object("提示词", obj{
 			"max_length": obj{"type": "integer", "minimum": 1, "maximum": maxPromptLength, "description": "提示词字数上限"},

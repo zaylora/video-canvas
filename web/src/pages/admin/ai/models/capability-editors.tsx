@@ -195,8 +195,8 @@ export function RefCardEditor({
           onCheckedChange={(on) =>
             onChange(
               on
-                ? { on, max: value.max || 1, max_mb: value.max_mb || 10 }
-                : { on, max: value.max, max_mb: value.max_mb },
+                ? { ...value, on, max: value.max || 1, max_mb: value.max_mb || 10 }
+                : { ...value, on },
             )
           }
         />

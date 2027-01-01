@@ -79,11 +79,12 @@ type Refs struct {
 	Video RefSpec `json:"video"`
 }
 
-// RefSpec 是一种参考素材：是否接收、最多几个、单个最大多少 MB。
+// RefSpec 是一种参考素材：是否接收、最多几个、单个最大多少 MB，以及音视频各自的总时长上限。
 type RefSpec struct {
-	On    bool `json:"on"`
-	Max   int  `json:"max"`
-	MaxMB int  `json:"max_mb"`
+	On              bool  `json:"on"`
+	Max             int   `json:"max"`
+	MaxMB           int   `json:"max_mb"`
+	MaxTotalSeconds int64 `json:"max_total_seconds,omitempty"` // 0 表示不限制同类素材的累计时长
 }
 
 // Of 按素材种类（image / video / audio）取配置。
