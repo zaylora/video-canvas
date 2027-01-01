@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,7 @@ type Manifest struct {
 	PluginID      string         `json:"pluginId"`
 	Version       string         `json:"version"`
 	Title         string         `json:"title"`
+	Author        Author         `json:"author,omitzero"`
 	HostRange     string         `json:"hostRange"`
 	SDKVersion    int            `json:"sdkVersion"`
 	Entry         string         `json:"entry"`
@@ -100,7 +102,7 @@ func Read(raw []byte, hostVersion string) (Package, error) {
 		return Package{}, err
 	}
 	var pkg Package
-	if err := decode(files["manifest.json"], &pkg.Manifest); err != nil {
+	if err := jsonv2.Unmarshal(files["manifest.json"], &pkg.Manifest, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return Package{}, errors.New("manifest.json 格式无效")
 	}
 	if err := pkg.Manifest.Validate(hostVersion); err != nil {
@@ -179,6 +181,9 @@ func (m Manifest) Validate(hostVersion string) error {
 	}
 	if !pluginID.MatchString(m.PluginID) || !validVersion(m.Version) || !validLabel(m.Title) {
 		return errors.New("插件 ID、版本或名称无效")
+	}
+	if m.Author != (Author{}) && !m.Author.valid() {
+		return errors.New("作者声明无效")
 	}
 	if !compatible(hostVersion, m.HostRange) {
 		return errors.New("插件与当前连镜版本不兼容，或版本范围格式无效")

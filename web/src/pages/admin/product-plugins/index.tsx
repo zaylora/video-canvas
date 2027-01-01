@@ -24,6 +24,7 @@ import { trialPlugin } from "@/product-plugins/runtime";
 import { publishPluginChange } from "@/product-plugins/catalog";
 import { ApiError } from "@/utils/requests/request";
 import { permissionKey } from "@/product-plugins/market";
+import { PluginAuthor, readPluginAuthor } from "@/product-plugins/author";
 
 /** 商城暂不开放，恢复入口时改回 true。 */
 const showPluginMarket = false;
@@ -162,14 +163,15 @@ export default function ProductPluginsPage() {
                         {row.pluginId} · {row.active} ·{" "}
                         {t(row.enabled ? "productPlugins.enabled" : "productPlugins.disabled")}
                       </div>
+                      <PluginAuthor author={active?.manifest.author} className="mt-1" />
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex min-w-0 max-w-full flex-wrap gap-2">
                       {row.versions.length > 1 && (
                         <select
                           aria-label={t("productPlugins.rollback")}
                           disabled={busy}
                           value=""
-                          className="bg-background border-border h-9 rounded-lg border px-2 text-sm"
+                          className="bg-background border-border h-9 min-w-0 max-w-full rounded-lg border px-2 text-sm sm:max-w-64"
                           onChange={(event) => {
                             const version = event.target.value;
                             if (version)
@@ -179,11 +181,17 @@ export default function ProductPluginsPage() {
                           <option value="">{t("productPlugins.rollback")}</option>
                           {row.versions
                             .filter((item) => item.version !== row.active)
-                            .map((item) => (
-                              <option key={item.version} value={item.version}>
-                                {item.version}
-                              </option>
-                            ))}
+                            .map((item) => {
+                              const credit = readPluginAuthor(item.manifest.author);
+                              const byline = credit
+                                ? [t("productPlugins.selfReportedAuthor"), credit.name].join(" ")
+                                : t("productPlugins.uncredited");
+                              return (
+                                <option key={item.version} value={item.version}>
+                                  {item.version} · {byline}
+                                </option>
+                              );
+                            })}
                         </select>
                       )}
                       <Button
@@ -228,7 +236,9 @@ export default function ProductPluginsPage() {
           <DialogHeader>
             <DialogTitle>{t("productPlugins.review")}</DialogTitle>
           </DialogHeader>
-          <DialogSession open={open}>{draft && <Review draft={draft} />}</DialogSession>
+          <DialogSession open={open}>
+            {draft && <PluginInstallReview draft={draft} />}
+          </DialogSession>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
               {t("productPlugins.cancel")}
@@ -268,7 +278,7 @@ export default function ProductPluginsPage() {
   );
 }
 
-function Review({ draft }: { draft: PluginPreflight }) {
+export function PluginInstallReview({ draft }: { draft: PluginPreflight }) {
   const { t } = useTranslation("admin");
   const { manifest, digest } = draft.package;
   const action = manifest.contributions[0];
@@ -277,6 +287,7 @@ function Review({ draft }: { draft: PluginPreflight }) {
       <p className="font-medium">
         {manifest.title} · <span className="tabular-nums">{manifest.version}</span>
       </p>
+      <PluginAuthor author={manifest.author} className="text-sm" />
       <p className="text-muted-foreground break-all">
         {manifest.pluginId} · {t("productPlugins.unverified")}
       </p>

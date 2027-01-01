@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronLeft, Film, ImageIcon, Search, ShieldCheck } from 
 
 import { marketCatalog, type Listing } from "@/api/product-plugins/market";
 import type { PluginInstallation } from "@/api/product-plugins/type";
+import { PluginAuthor } from "@/product-plugins/author";
 import { Segmented, SegmentedItem } from "@/components/admin-ui/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,7 +59,6 @@ export function PluginMarket({ rows, busy, pick }: Props) {
     marketAction(item.cents, item.version, rows.find((x) => x.pluginId === item.id)?.active);
   const nodeLabel = (item: Listing) =>
     listingIsVideo(item.node) ? t("market.videoNode") : t("market.imageNode");
-  const activeVersion = (item: Listing) => rows.find((x) => x.pluginId === item.id)?.active;
 
   const found = items.filter((row) => matchesListing(row, query, kind));
   const filtering = query.trim() !== "" || kind !== "";
@@ -99,7 +99,7 @@ export function PluginMarket({ rows, busy, pick }: Props) {
           action={actionOf(detail)}
           busy={busy}
           nodeLabel={nodeLabel(detail)}
-          active={activeVersion(detail)}
+          installation={rows.find((row) => row.pluginId === detail.id)}
           onBack={() => setDetail(null)}
           onPick={pick}
         />
@@ -384,7 +384,7 @@ function MarketDetail({
   action,
   busy,
   nodeLabel,
-  active,
+  installation,
   onBack,
   onPick,
 }: {
@@ -392,12 +392,16 @@ function MarketDetail({
   action: "active" | "paid" | "prepare";
   busy: boolean;
   nodeLabel: string;
-  active?: string;
+  /** 仅在目录项和本地安装包指向同一制品时显示包内署名。 */
+  installation?: PluginInstallation;
   onBack: () => void;
   onPick: (item: Listing) => void;
 }) {
   const { t } = useTranslation("admin");
   const video = listingIsVideo(item.node);
+  const installed = installation?.versions.find(
+    (version) => version.version === item.version && version.digest === item.digest,
+  );
   const stats = [
     { label: t("market.version"), value: `v${item.version}` },
     { label: t("market.category"), value: nodeLabel },
@@ -430,9 +434,10 @@ function MarketDetail({
           <div className="text-status-running text-xs font-semibold">{nodeLabel}</div>
           <h2 className="mt-0.5 text-2xl font-bold tracking-tight">{item.title}</h2>
           <p className="text-muted-foreground mt-1.5 text-sm">
-            {item.author} · v{item.version}
-            {active && action === "active" ? ` · ${t("market.active")}` : ""}
+            v{item.version}
+            {action === "active" ? ` · ${t("market.active")}` : ""}
           </p>
+          {installed && <PluginAuthor author={installed.manifest.author} className="mt-1" />}
         </div>
         <MarketGet
           item={item}

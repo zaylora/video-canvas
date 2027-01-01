@@ -63,10 +63,14 @@ func TestProductPluginHTTP(t *testing.T) {
 
 	sameVersion := api.preflight(pluginTestZip(t, "1.0.0", "different content"), 200)
 	api.install(sameVersion, "first", 409)
-	upgrade := api.preflight(pluginTestZip(t, "1.1.0", "fixture upgrade"), 200)
+	api.preflight(pluginTestZipWithAuthor(t, "1.1.0", "bad author", `null`), 422)
+	const author = `{"name":"Studio","url":"https://example.org/"}`
+	upgrade := api.preflight(pluginTestZipWithAuthor(t, "1.1.0", "fixture upgrade", author), 200)
 	api.install(upgrade, "first", 200)
+	api.assertActiveAuthor(true)
 	api.request("GET", "/plugins/"+kitID+"/1.0.0", "user", "", nil, 404)
 	api.operate("rollback", "1.0.0", 2, 200)
+	api.assertActiveAuthor(false)
 	api.operate("disable", "", 2, 409)
 	api.operate("disable", "", 3, 200)
 	api.assertContributions(0)
@@ -167,12 +171,37 @@ func (a pluginTestAPI) operate(operation, version string, revision, status int) 
 	a.request("POST", "/admin/plugins/"+kitID+"/"+operation, "first", "application/json", body, status)
 }
 
+func (a pluginTestAPI) assertActiveAuthor(present bool) {
+	a.t.Helper()
+	var entries []struct {
+		Manifest map[string]json.RawMessage `json:"manifest"`
+	}
+	if err := json.Unmarshal(a.request("GET", "/contributions", "user", "", nil, 200), &entries); err != nil || len(entries) != 1 {
+		a.t.Fatalf("expected one active contribution: %v", err)
+	}
+	raw, ok := entries[0].Manifest["author"]
+	if ok != present {
+		a.t.Fatalf("wrong author presence: %t", ok)
+	}
+	var author struct{ Name, URL string }
+	if ok && (json.Unmarshal(raw, &author) != nil || author.Name != "Studio" || author.URL != "https://example.org/") {
+		a.t.Fatal("incorrect author after install")
+	}
+}
+
 func pluginTestZip(t *testing.T, version, title string) []byte {
+	return pluginTestZipWithAuthor(t, version, title, "")
+}
+
+func pluginTestZipWithAuthor(t *testing.T, version, title, author string) []byte {
 	t.Helper()
 	manifest := fmt.Sprintf(`{"schemaVersion":1,"sdkVersion":1,"pluginId":%q,"version":%q,"title":%q,
 	"hostRange":">=0.8.5 <1.0.0","entry":"dist/main.js","ui":"ui/panel.json","contributions":[
 	{"surface":"canvas.nodeToolbar","nodeTypes":["image"],"actionId":"demo","label":"Demo","panel":"demo"}],
 	"permissions":["canvas.image.read"]}`, kitID, version, title)
+	if author != "" {
+		manifest = `{"author":` + author + "," + manifest[1:]
+	}
 	var out bytes.Buffer
 	writer := zip.NewWriter(&out)
 	for _, entry := range [][2]string{

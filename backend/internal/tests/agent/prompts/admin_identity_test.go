@@ -56,3 +56,12 @@ func TestAdmin_ManagementScope(t *testing.T) {
 		t.Fatal("残留旧能力限制")
 	}
 }
+
+func TestAdmin_CanvasPluginAuthorIsSelfReported(t *testing.T) {
+	got := prompts.Admin([]byte(`{}`))
+	for _, phrase := range []string{"manifest.author", "作者自报", "未署名", "身份认证", "自动访问"} {
+		if !strings.Contains(got, phrase) {
+			t.Errorf("后台助手缺少画布插件署名提示 %q", phrase)
+		}
+	}
+}

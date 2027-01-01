@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 
 import type { Listing } from "@/api/product-plugins/market";
-import type { PluginInstallation } from "@/api/product-plugins/type";
+import type { PluginInstallation, PluginManifest } from "@/api/product-plugins/type";
 import type { PluginMarket as PluginMarketType } from "@/pages/admin/product-plugins/market";
 import { installDom, type DomEnv } from "@/tests/helpers/dom";
 import service from "@/utils/requests/service";
@@ -116,6 +116,46 @@ describe("后台插件商城", () => {
     } finally {
       await mounted.unmount();
       mounted.read.mockRestore();
+    }
+  });
+
+  test("详情区分商城发布方和安装包作者，只采用同版本同摘要的声明", async () => {
+    const manifest: PluginManifest = {
+      schemaVersion: 1,
+      sdkVersion: 1,
+      pluginId: image.id,
+      version: image.version,
+      hostRange: "=0.8.5",
+      title: image.title,
+      contributions: [],
+      permissions: image.permissions,
+      author: { name: "包内作者" },
+    };
+    for (const [version, digest, match] of [
+      [image.version, image.digest, true],
+      [image.version, "c".repeat(64), false],
+      ["1.0.0", image.digest, false],
+    ] as const) {
+      const mounted = await mountMarket([
+        {
+          pluginId: image.id,
+          active: version,
+          enabled: true,
+          revision: 1,
+          versions: [{ version, digest, manifest: { ...manifest, version } }],
+        },
+      ]);
+      try {
+        await dom.click(mounted.container.querySelector('[data-open="example.image-lighting"]'));
+        const text = mounted.container.textContent ?? "";
+        expect(text).toContain("商城发布方");
+        expect(text).toContain(image.author);
+        expect(text.includes("包内作者")).toBe(match);
+        expect(text).not.toContain("未署名");
+      } finally {
+        await mounted.unmount();
+        mounted.read.mockRestore();
+      }
     }
   });
 
