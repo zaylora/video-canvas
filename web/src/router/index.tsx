@@ -31,6 +31,7 @@ import AnnouncementsSettingsPage from "@/pages/admin/settings/announcements";
 import PricingSettingsPage from "@/pages/admin/settings/pricing-settings";
 import RegisterSettingsPage from "@/pages/admin/settings/register-settings";
 import VersionSettingsPage from "@/pages/admin/settings/version-settings";
+import Apps from "@/pages/apps";
 import Assets from "@/pages/assets";
 import Canvas from "@/pages/canvas";
 import CanvasList from "@/pages/home/canvas-list";
@@ -132,6 +133,7 @@ export const router = createBrowserRouter([
               { path: "assets", element: <Assets /> },
               { path: "drama", element: <DramaList /> },
               { path: "marketing", element: <MarketingList /> },
+              { path: "apps", element: <Apps /> },
               /** 旧的「新对话」地址：新建对话现在就是创作页 */
               { path: "conversations/new", element: <Navigate to="/" replace /> },
               { path: "conversations/:id", element: <Conversation /> },

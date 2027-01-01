@@ -1,7 +1,7 @@
 {
   "nav": {
     "create": "Create",
-    "explore": "Explore",
+    "explore": "App gallery",
     "assets": "Assets",
     "drama": "Drama Studio",
     "marketing": "Marketing Studio"
@@ -561,5 +561,51 @@
     "saveConflict": "Saving paused due to a conflict",
     "viewOnly": "View only",
     "back": "Back to dramas"
+  },
+  "apps": {
+    "all": "All apps",
+    "mine": "My apps",
+    "search": "Search apps, actions or ID",
+    "empty": "No matching apps",
+    "error": "Could not load apps.",
+    "retry": "Reload",
+    "loading": "Loading…",
+    "changed": "Could not save. Refresh to check the current version.",
+    "image": "Image",
+    "video": "Video",
+    "installed": "Installed",
+    "share": "Share app",
+    "copied": "App link copied",
+    "copyFailed": "Could not copy the link.",
+    "versions": "Version history",
+    "noMine": "No installed apps",
+    "unavailable": "This app is unavailable.",
+    "allNodes": "All nodes",
+    "nodes": "Supported nodes",
+    "scope": "App scope",
+    "clear": "Clear filters",
+    "clearSearch": "Clear search",
+    "bundled": {
+      "read": "Read media",
+      "process": "Process video",
+      "write": "Edit canvas",
+      "other": "Other access",
+      "details": "Package details",
+      "pluginId": "Plugin ID"
+    },
+    "showAll": "Show all apps",
+    "close": "Close",
+    "install": "Install",
+    "remove": "Remove",
+    "enabled": "Enabled for this instance",
+    "view": "View permissions",
+    "installScope": "Install this version for your account only. The app can process selected media with the permissions below.",
+    "removeScope": "Remove this app from your account only. Your existing work will be kept.",
+    "instanceScope": "This app is provided by the instance and cannot be removed individually.",
+    "confirmInstall": "Confirm installation",
+    "confirmRemove": "Confirm removal",
+    "listed": "Current version",
+    "count_one": "{{count}} app",
+    "count_other": "{{count}} apps"
   }
 }

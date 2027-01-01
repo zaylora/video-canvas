@@ -1,7 +1,7 @@
 {
   "nav": {
     "create": "创作",
-    "explore": "探索",
+    "explore": "应用广场",
     "assets": "资产",
     "drama": "短剧工作室",
     "marketing": "营销工作室"
@@ -561,5 +561,51 @@
     "saveConflict": "有冲突，已停止保存",
     "viewOnly": "仅查看",
     "back": "返回短剧列表"
+  },
+  "apps": {
+    "all": "全部应用",
+    "mine": "我的应用",
+    "search": "搜索应用、功能或 ID",
+    "empty": "暂无符合条件的应用",
+    "error": "加载失败，请重试。",
+    "retry": "重新加载",
+    "loading": "加载中…",
+    "changed": "操作未完成，请刷新后核对当前版本。",
+    "image": "图片",
+    "video": "视频",
+    "installed": "已安装",
+    "share": "分享应用",
+    "copied": "应用链接已复制",
+    "copyFailed": "复制失败，请重试。",
+    "versions": "版本历史",
+    "noMine": "暂无已安装的应用",
+    "unavailable": "此应用已下架或无权访问。",
+    "allNodes": "全部节点",
+    "nodes": "适用节点",
+    "scope": "应用范围",
+    "clear": "清除筛选",
+    "clearSearch": "清空搜索",
+    "bundled": {
+      "read": "读取素材",
+      "process": "处理视频",
+      "write": "写入画布",
+      "other": "其他权限",
+      "details": "安装包详情",
+      "pluginId": "插件 ID"
+    },
+    "showAll": "显示全部应用",
+    "close": "关闭",
+    "install": "安装",
+    "remove": "移除",
+    "enabled": "实例已启用",
+    "view": "查看权限",
+    "installScope": "仅为当前账号安装此版本。使用时，应用可按下列权限处理所选素材。",
+    "removeScope": "仅从当前账号移除，已创建的内容将保留。",
+    "instanceScope": "该应用由实例统一提供，不能单独移除。",
+    "confirmInstall": "确认安装",
+    "confirmRemove": "确认移除",
+    "listed": "当前版本",
+    "count_one": "{{count}} 款应用",
+    "count_other": "{{count}} 款应用"
   }
 }

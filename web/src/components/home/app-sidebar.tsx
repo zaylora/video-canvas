@@ -51,12 +51,12 @@ type NavItem = {
   badge?: string;
 };
 
-const NAV: NavItem[] = [
+export const HOME_NAV: readonly NavItem[] = [
   { label: "nav.create", icon: Clapperboard, to: "/" },
-  { label: "nav.explore", icon: Compass },
   { label: "nav.assets", icon: FolderOpen, to: "/assets" },
   { label: "nav.drama", icon: Film, to: "/drama" },
   { label: "nav.marketing", icon: ShoppingBag, to: "/marketing", badge: "New" },
+  { label: "nav.explore", icon: Compass, to: "/apps" },
 ];
 
 /** 每个分组最多列几项 */
@@ -148,7 +148,7 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarGroup className="px-2 group-data-[collapsible=icon]:px-1">
           <SidebarMenu className="gap-0.5">
-            {NAV.map((item) => (
+            {HOME_NAV.map((item) => (
               <SidebarMenuItem key={item.label}>
                 <NavButton item={item} active={item.to === pathname} />
               </SidebarMenuItem>

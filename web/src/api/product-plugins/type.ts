@@ -6,7 +6,17 @@ export type PluginAction = {
   icon?: string;
 };
 
+/** 安装包内的自报署名，仅用于展示，不能作为身份认证或授权凭据。 */
+export type PluginAuthorInfo = {
+  /** 作者显示名，按 Unicode 码点计 1 至 64 个字符。 */
+  name: string;
+  /** 由用户主动打开的 HTTPS 主页。 */
+  url?: string;
+};
+
 export type PluginManifest = {
+  /** 仅代表该版本的声明，历史包可以省略。 */
+  author?: PluginAuthorInfo;
   schemaVersion: 1 | 2;
   pluginId: string;
   version: string;

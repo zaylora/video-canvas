@@ -46,6 +46,10 @@
     "info": "插件信息"
   },
   "productPlugins": {
+    "author": "作者",
+    "selfReportedAuthor": "作者（自报）",
+    "uncredited": "未署名",
+    "authorHomepage": "在新标签页打开作者主页",
     "superOnly": "仅实例超级管理员可管理画布插件",
     "openCanvas": "打开画布",
     "upload": "上传安装包",

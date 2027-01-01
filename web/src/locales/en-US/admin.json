@@ -46,6 +46,10 @@
     "info": "Plugin info"
   },
   "productPlugins": {
+    "author": "Author",
+    "selfReportedAuthor": "Author (self-reported)",
+    "uncredited": "Not credited",
+    "authorHomepage": "Open author homepage in a new tab",
     "superOnly": "Only instance super admins can manage canvas plugins",
     "openCanvas": "Open canvases",
     "upload": "Upload package",
