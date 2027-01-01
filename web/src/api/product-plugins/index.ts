@@ -11,8 +11,15 @@ export const preflightPlugin = (file: File) => {
   return service.upload<PluginPreflight>(admin + "/preflight", form);
 };
 
-export const installPlugin = (draft: PluginPreflight) =>
+/**
+ * 提交已经核对的权限和修订，升级或旧宿主沿用原分发策略。
+ * @param draft 预检结果
+ * @param personal 是否限定为各账号自行安装
+ * @returns 宿主安装结果
+ */
+export const installPlugin = (draft: PluginPreflight, personal = false) =>
   service.post(admin + "/install", {
+    ...(draft.supportsPersonal === true && personal ? { personal: true } : {}),
     uploadId: draft.uploadId,
     digest: draft.package.digest,
     acceptedPermissions: draft.package.manifest.permissions,

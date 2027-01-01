@@ -46,6 +46,10 @@
     "info": "插件信息"
   },
   "productPlugins": {
+    "author": "作者",
+    "selfReportedAuthor": "作者（自报）",
+    "uncredited": "未署名",
+    "authorHomepage": "在新标签页打开作者主页",
     "superOnly": "仅实例超级管理员可管理画布插件",
     "openCanvas": "打开画布",
     "upload": "上传安装包",
@@ -303,7 +307,7 @@
     "productPlugins": "画布插件",
     "ai": "AI 配置",
     "overview": "总览",
-    "plugins": "插件",
+    "plugins": "插件中心",
     "skills": "技能",
     "queue": "任务队列",
     "channels": "模型渠道",
@@ -1530,7 +1534,7 @@
   },
   "screens": {
     "overview": "总览",
-    "plugins": "插件",
+    "plugins": "插件中心",
     "skills": "技能",
     "channelsTitle": "模型渠道",
     "dramaPrompts": "短剧提示词",
@@ -1876,5 +1880,28 @@
     "hoursMinutes": "{{hours}} 小时 {{minutes}} 分",
     "ago": "{{duration}}前",
     "todayAt": "今天 {{time}}"
+  },
+  "pluginCenter": {
+    "models": "模型插件",
+    "canvas": "画布应用",
+    "search": "搜索名称、ID 或动作",
+    "allNodes": "全部节点",
+    "image": "图片",
+    "video": "视频",
+    "nodes": "适用节点",
+    "active": "当前版本",
+    "actions": "节点动作",
+    "actionCount_one": "{{count}} 个动作",
+    "actionCount_other": "{{count}} 个动作",
+    "permissionCount_one": "共 {{count}} 项权限",
+    "permissionCount_other": "共 {{count}} 项权限",
+    "details": "查看详情",
+    "restricted": "仅超级管理员可查看和管理画布插件",
+    "permissions": "插件权限",
+    "missing": "找不到当前版本，请重新加载插件列表。",
+    "listed": "启用",
+    "preview": "请核对动作、权限及安装包摘要。安装后将在当前实例启用。",
+    "invalid": "无法预检或安装，请选择有效的 ZIP 安装包并重试。",
+    "personal": "由各账号自行安装，未经确认不启用个人画布入口"
   }
 }

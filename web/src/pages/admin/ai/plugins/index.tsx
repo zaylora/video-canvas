@@ -1,3 +1,5 @@
+import { CanvasPlugins } from "./canvas-plugin-table";
+import { PluginCenterTabs, type PluginCategory, type PluginPanelProps } from "./center-tabs";
 import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useState } from "react";
 import { Upload } from "lucide-react";
@@ -46,13 +48,9 @@ type PluginDialogOpen = { key: string; tab?: PluginTab };
  * 渠道不再绑协议插件，插件被哪些模型的协议用着、旧版模型有多少，都按“模型”统计。
  * 删除插件时先关详情弹窗再开删除对话框，两个弹窗不叠着。
  */
-export default function PluginsPage() {
-  const { t } = useTranslation("admin");
+function ModelPlugins({ canWrite, uploadOpen, setUploadOpen }: PluginPanelProps) {
   const { catalog } = useAdminCatalogOptions();
-  const role = useAdminStore((state) => state.role);
-  const canWrite = canManageInfra(role);
   const navigate = useNavigate();
-  const [uploadOpen, setUploadOpen] = useState(false);
   // 插件分页列表（搜索 / 筛选 / 翻页都在服务端）；弹窗头部先用的全量插件在 catalog 里（options）
   const list = useAdminList<PluginListItem>(PLUGIN_FILTERS, (query) => listPlugins(query));
   /** 插件或模型协议有改动之后：重新拉当前页（行上的模型数、旧版数跟着变），并刷新全量插件 */
@@ -107,21 +105,7 @@ export default function PluginsPage() {
     });
 
   return (
-    <DataPage>
-      <PageHeader>
-        <PageHeaderHeading>
-          <PageHeaderTitle>{t("screens.plugins")}</PageHeaderTitle>
-        </PageHeaderHeading>
-        <PageHeaderActions>
-          <ReasonTooltip reason={canWrite ? null : SUPER_ONLY}>
-            <Button disabled={!canWrite} onClick={() => setUploadOpen(true)}>
-              <Upload />
-              {t("screens.uploadPlugin")}
-            </Button>
-          </ReasonTooltip>
-        </PageHeaderActions>
-      </PageHeader>
-
+    <>
       <PluginTable
         list={list}
         canWrite={canWrite}
@@ -158,6 +142,47 @@ export default function PluginsPage() {
           }}
         />
       )}
+    </>
+  );
+}
+
+const panels = { models: ModelPlugins, canvas: CanvasPlugins };
+
+/** 只挂载当前类别，避免请求其他类型的目录，上传弹窗也只归当前类别管理。 */
+export default function PluginsPage({ category }: { category: PluginCategory }) {
+  const { t } = useTranslation("admin");
+  const canWrite = canManageInfra(useAdminStore((state) => state.role));
+  const [upload, setUpload] = useState<PluginCategory["id"] | null>(null);
+  const Panel = panels[category.id];
+  if (upload && (!canWrite || upload !== category.id)) setUpload(null);
+  return (
+    <DataPage>
+      <PageHeader>
+        <PageHeaderHeading>
+          <PageHeaderTitle>{t("screens.plugins")}</PageHeaderTitle>
+        </PageHeaderHeading>
+        <PageHeaderActions>
+          <ReasonTooltip reason={canWrite ? null : SUPER_ONLY}>
+            <Button disabled={!canWrite} onClick={() => setUpload(category.id)}>
+              <Upload />
+              {t(category.upload)}
+            </Button>
+          </ReasonTooltip>
+        </PageHeaderActions>
+      </PageHeader>
+      <PluginCenterTabs active={category.id} />
+      <div
+        role="tabpanel"
+        id="plugin-panel"
+        aria-labelledby={"tab-" + category.id}
+        className="flex min-h-64 flex-1 flex-col"
+      >
+        <Panel
+          canWrite={canWrite}
+          uploadOpen={upload === category.id}
+          setUploadOpen={(open) => setUpload(open ? category.id : null)}
+        />
+      </div>
     </DataPage>
   );
 }

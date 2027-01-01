@@ -46,6 +46,10 @@
     "info": "Plugin info"
   },
   "productPlugins": {
+    "author": "Author",
+    "selfReportedAuthor": "Author (self-reported)",
+    "uncredited": "Not credited",
+    "authorHomepage": "Open author homepage in a new tab",
     "superOnly": "Only instance super admins can manage canvas plugins",
     "openCanvas": "Open canvases",
     "upload": "Upload package",
@@ -303,7 +307,7 @@
     "productPlugins": "Canvas plugins",
     "ai": "AI configuration",
     "overview": "Overview",
-    "plugins": "Plugins",
+    "plugins": "Plugin center",
     "skills": "Skills",
     "queue": "Task queue",
     "channels": "Model channels",
@@ -1530,7 +1534,7 @@
   },
   "screens": {
     "overview": "Overview",
-    "plugins": "Plugins",
+    "plugins": "Plugin center",
     "skills": "Skills",
     "channelsTitle": "Model channels",
     "dramaPrompts": "Drama prompts",
@@ -1876,5 +1880,28 @@
     "hoursMinutes": "{{hours}}h {{minutes}}m",
     "ago": "{{duration}} ago",
     "todayAt": "Today at {{time}}"
+  },
+  "pluginCenter": {
+    "models": "Model plugins",
+    "canvas": "Canvas apps",
+    "search": "Search by name, ID or action",
+    "allNodes": "All nodes",
+    "image": "Image",
+    "video": "Video",
+    "nodes": "Node types",
+    "active": "Active version",
+    "actions": "Node actions",
+    "actionCount_one": "{{count}} action",
+    "actionCount_other": "{{count}} actions",
+    "permissionCount_one": "{{count}} permission",
+    "permissionCount_other": "{{count}} permissions",
+    "details": "View details",
+    "restricted": "Only super admins can view and manage canvas plugins",
+    "permissions": "Plugin permissions",
+    "missing": "Active version not found. Reload the plugin list.",
+    "listed": "Enabled",
+    "preview": "Check actions, permissions and package digest. Installation enables the app for this instance.",
+    "invalid": "Could not check or install the package. Select a valid ZIP file and try again.",
+    "personal": "Require each account to install the app before it appears on their canvas"
   }
 }

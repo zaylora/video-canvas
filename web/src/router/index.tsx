@@ -14,6 +14,7 @@ import DramaPresetsPage from "@/pages/admin/drama-presets";
 import { channelsPagePath, legacyModelsRedirect } from "@/utils/admin/channel-route";
 import ProductPluginsPage from "@/pages/admin/product-plugins";
 import PluginsPage from "@/pages/admin/ai/plugins";
+import { pluginCategories } from "@/pages/admin/ai/plugins/center-tabs";
 import ImageProcessorPage from "@/pages/admin/image-processor";
 import AgentRunsPage from "@/pages/admin/agent-runs";
 import AgentSkillsPage from "@/pages/admin/agent-skills";
@@ -193,7 +194,10 @@ export const router = createBrowserRouter([
               { path: "ai/channels", element: <ChannelsPage /> },
               // 开拍设置的题材 / 画风目录：导航里紧跟在模型渠道下面
               { path: "drama-presets", element: <DramaPresetsPage /> },
-              { path: "ai/plugins", element: <PluginsPage /> },
+              ...pluginCategories.map((category) => ({
+                path: category.path,
+                element: <PluginsPage category={category} />,
+              })),
               { path: "product-plugins", element: <ProductPluginsPage /> },
               { path: "agent", element: <Navigate to="skills" replace /> },
               { path: "agent/skills", element: <AgentSkillsPage /> },
