@@ -10,7 +10,7 @@ import (
 
 func TestSourceFiveMillionBoundary(t *testing.T) {
 	for _, n := range []int{5_000_000, 5_000_001} {
-		_, err := drama.ParseSource("书.txt", []byte(strings.Repeat("字", n)))
+		_, _, err := drama.ParseSource("书.txt", []byte(strings.Repeat("字", n)))
 		if (err != nil) != (n > 5_000_000) {
 			t.Fatalf("%d: %v", n, err)
 		}
