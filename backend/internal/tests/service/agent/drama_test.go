@@ -257,6 +257,16 @@ func TestDrama_ReadAndApprovalWrites(t *testing.T) {
 	}
 }
 
+// 小镜改片段时要保住引用和切点，否则 H3 转写会按改乱的原稿核对。
+func TestDrama_SegmentToolKeepsCuts(t *testing.T) {
+	for _, tool := range AgentToolDecls("drama", false, false) {
+		if tool.Name == "drama_update_segment" && strings.Contains(tool.Description, "保留原稿的视觉引用和镜头切点") {
+			return
+		}
+	}
+	t.Fatal("片段编辑工具缺少保留引用和切点的说明")
+}
+
 func TestDrama_BoundariesAndServiceErrors(t *testing.T) {
 	br, f, e := newDramaBridge(t)
 	ctx, rc := context.Background(), platformCtx(990, "drama")

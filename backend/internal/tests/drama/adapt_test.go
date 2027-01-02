@@ -155,6 +155,60 @@ Water laps against the planks.
 non_diegetic_music:
 N/A`
 
+// 原稿时间轴完整时，H3 稿必须逐镜沿用它的镜头数和切点：故事板的宫格按原稿镜头一一对应。
+func TestAdaptH3MatchesSourceShots(t *testing.T) {
+	const timeline = "【时间轴】：\n0-2.5秒：她推门。\n2.5~4秒：他回头。\n4–6秒：两人握手。\n【限制】无字幕。"
+	const correct = "[Shot 1] A opens the door.\n[Shot 2] At 00:02.500, B turns.\n[Shot 3] At 00:04.000, they shake hands."
+	for _, tc := range []struct{ name, src, shots, want string }{
+		{"精确切点", timeline, correct, ""},
+		{"没有镜头", timeline, "No shots.", "镜头数"},
+		{"合并", timeline, "[Shot 1] A enters.", "镜头数"},
+		{"额外切镜", timeline, correct + "\n[Shot 4] At 00:05.000, A exits.", "镜头数"},
+		{"移动一毫秒", timeline, strings.Replace(correct, "02.500", "02.501", 1), "[Shot 2]"},
+		{"单镜也要有镜头头", "【时间轴】\n0-6秒：她进门。", "She enters.", "镜头数"},
+		{"无时间轴的手写稿", "连续表演。", correct, ""},
+		{"不完整的时间轴不误判", "【时间轴】\n0-2秒：甲。\n另一镜：乙。", correct, ""},
+		{"不连续的时间轴不误判", "【时间轴】\n0-2秒：甲。\n3-6秒：乙。", correct, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := drama.AdaptInput{Source: tc.src, Seconds: 6, Mode: drama.AdaptModeText}
+			out := "integrated_multimodal_description: " + tc.shots + "\n\noverall_soundscape: N/A\n\nnon_diegetic_music: N/A"
+			err := drama.ValidateAdapt("h3", in, out)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("want %q got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+// 文生稿只要求字段名出现，模型可能写成缩进的：取不到单独一段时按全文检查，既不误报缺镜头，也不漏掉切点错误。
+func TestAdaptH3TextIndentedFieldsStillChecked(t *testing.T) {
+	indent := func(shots string) string {
+		return "  integrated_multimodal_description: " + shots + "\n\n  overall_soundscape: N/A\n\n  non_diegetic_music: N/A"
+	}
+	in := drama.AdaptInput{Source: "【时间轴】\n0-2秒：她进门。\n2-6秒：她落座。", Seconds: 6, Mode: drama.AdaptModeText}
+	if err := drama.ValidateAdapt("h3", in, indent("[Shot 1] She enters. [Shot 2] At 00:02.000, she sits.")); err != nil {
+		t.Fatalf("镜头和切点都对，不应退回：%v", err)
+	}
+	if err := drama.ValidateAdapt("h3", in, indent("[Shot 1] She enters and sits.")); err == nil {
+		t.Fatal("合并了镜头应退回")
+	}
+	in.Source = "连续表演。"
+	if err := drama.ValidateAdapt("h3", in, indent("[Shot 1] A. [Shot 2] At 00:04.000, B. [Shot 3] At 00:03.000, C.")); err == nil {
+		t.Fatal("没有时间轴时仍要检查切点递增")
+	}
+}
+
+func TestAdaptH3ReferenceMatchesSourceShots(t *testing.T) {
+	in := drama.AdaptInput{Source: "@[垂钓台](n_scene) @[林阳](n_lin) @[刘峰](n_liu)\n【时间轴】\n0-5秒：甲。\n5-9秒：乙。", Seconds: 9}
+	if err := drama.ValidateAdapt("h3", in, h3Reference); err != nil {
+		t.Fatal(err)
+	}
+	if err := drama.ValidateAdapt("h3", in, strings.Replace(h3Reference, "00:05.000", "00:04.000", 1)); err == nil {
+		t.Fatal("全参考也应保留切点")
+	}
+}
+
 func TestValidateAdapt(t *testing.T) {
 	h3 := "integrated_multimodal_description: [Shot 1] @[垂钓台](n_scene), @[林阳](n_lin) presses the stele. [Shot 2] At 00:05.000, the camera cuts to @[刘峰](n_liu).\n\noverall_soundscape: hum.\n\nnon_diegetic_music: N/A"
 	generic := "@[垂钓台](n_scene) 0-5秒：中景，@[林阳](n_lin)按住石碑。5-9秒：近景，@[刘峰](n_liu)嗤笑。"
@@ -238,9 +292,22 @@ func TestAdaptH3RulesListShotTimes(t *testing.T) {
 		t.Fatal("提示词缺少校验规则一节")
 	}
 	rules := prompt[at:]
-	for _, word := range []string{"[Shot 2]", "At MM:SS.mmm", "严格递增"} {
+	for _, word := range []string{"[Shot 2]", "At MM:SS.mmm", "严格递增", "原稿的镜头数和切点"} {
 		if !strings.Contains(rules, word) {
 			t.Fatalf("校验规则缺少切点时间这一条（%s）", word)
+		}
+	}
+}
+
+// 转写只写画面里有的人：镜头不合并，空镜不为写口型加人，末镜不把画外的人补进来。
+func TestAdaptH3KeepsToSourceFrame(t *testing.T) {
+	prompt, err := drama.AdaptPrompt("h3", drama.AdaptInput{Source: adaptSource, Seconds: 9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"逐镜沿用它的镜头数和切点", "不为了写口型往画面里加人", "不把画外或前几镜的人物补进来"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("转写提示词缺少 %q", want)
 		}
 	}
 }

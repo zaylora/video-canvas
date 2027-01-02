@@ -1,6 +1,7 @@
 package drama
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -132,7 +133,7 @@ func PromptAssets(prompt string) []AdaptAsset {
 var h3MediaLabel = regexp.MustCompile(`<(Picture|Video|Audio) \d+>`)
 
 // ValidateAdapt 检查转写稿：非空；原稿的每个引用至少保留一次、不出现原稿没有的引用（参考图靠引用挂载，丢了或编了都会错）；
-// H3 按写法检查结构（见 validateH3Reference / validateH3Text）和镜头切点时间（h3format.CheckShotTimes）；时间轴不超过片段时长。
+// H3 按写法检查结构（见 validateH3Reference / validateH3Text）和镜头切点时间，原稿时间轴完整时还要逐镜一致（h3format.CheckShotTimes）；时间轴不超过片段时长。
 // 每一项都对应 adapt_h3.md「校验规则」里的条目，新增校验时两边一起改。返回的错误会作为 validation_error 交给模型重写一次。
 func ValidateAdapt(format string, in AdaptInput, adapted string) error {
 	if !nonemptyText(adapted) {
@@ -155,14 +156,16 @@ func ValidateAdapt(format string, in AdaptInput, adapted string) error {
 		}
 	}
 	if format == PromptFormatH3 {
-		check := validateH3Text
+		check, section := validateH3Text, "integrated_multimodal_description"
 		if in.ResolvedMode() == AdaptModeReference {
-			check = validateH3Reference
+			check, section = validateH3Reference, "detailed_description"
 		}
 		if err := check(adapted); err != nil {
 			return err
 		}
-		if err := h3format.CheckShotTimes(adapted, in.Seconds); err != nil {
+		// 只看写镜头的那一段，其他段提到镜头号不算切镜；文生稿只要求字段名出现，没顶格写时取不到这一段，按全文检查
+		shots := cmp.Or(h3format.Body(adapted, section), adapted)
+		if err := h3format.CheckShotTimes(shots, in.Seconds, sourceShotStarts(in.Source, in.Seconds)); err != nil {
 			return invalidOutput(err.Error())
 		}
 	}

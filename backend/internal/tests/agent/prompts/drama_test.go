@@ -56,6 +56,15 @@ func TestSystem_TeachesRoleFilingEntry(t *testing.T) {
 	}
 }
 
+// 小镜改片段原稿时要守住时间轴写法，H3 转写才能逐镜核对。
+func TestSystem_TeachesDramaTimeline(t *testing.T) {
+	for _, word := range []string{"【时间轴】", "一镜一行和连续切点"} {
+		if !strings.Contains(prompts.System("drama"), word) {
+			t.Errorf("短剧片段编辑说明缺少 %q", word)
+		}
+	}
+}
+
 func TestSystem_TeachesCharacterCards(t *testing.T) {
 	base := prompts.System("all")
 	for _, word := range []string{"人物用角色卡", "kind 为 character", "data.character", "先看画布上有没有这个角色的卡", "每个角色一张角色卡", "绑定人物音色", "参考音频", "voicePrompt"} {

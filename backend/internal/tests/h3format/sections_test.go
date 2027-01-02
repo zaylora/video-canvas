@@ -61,6 +61,29 @@ func TestCheckReference(t *testing.T) {
 	}
 }
 
+// 残缺的标签视频模型认不出，对应的参考图就没人指认；画面文字里恰好同前缀的单词不算标签。
+func TestRejectMalformedReferenceLabels(t *testing.T) {
+	text := "integrated_multimodal_description: [Shot 1] A cat.\n\noverall_soundscape: N/A\n\nnon_diegetic_music: N/A"
+	for _, label := range []string{"<Subject5_placeholder>", "<Subject3-placeholder>", "<Subject 1_placeholder>", "<Subject N>", "<Subject 0>", "<Subject 01>", "<subject 1>", "<Picture2>", "<Video ?>", "<Audio_2>", "<Subject 1"} {
+		t.Run(label, func(t *testing.T) {
+			bad := strings.Replace(sample, "A cat.", "A cat "+label, 1)
+			if err := h3format.CheckReference(bad); err == nil || !strings.Contains(err.Error(), label) {
+				t.Errorf("全参考应指出残留标签 %s，实际 %v", label, err)
+			}
+			if err := h3format.CheckText(text + "\n" + label); err == nil {
+				t.Errorf("文生应拒绝残留标签 %s", label)
+			}
+		})
+	}
+	good := sample + "\n<d>[Chinese] 这段文字有 placeholder 和 Subject。</d><scenetrans><cutoff> <Picture 2> <Video 1> <Audio 1>"
+	if err := h3format.CheckReference(good); err != nil {
+		t.Fatal(err)
+	}
+	if err := h3format.CheckText(text + "\n<d>[English] Subjective, audio and video.</d> The sign reads \"<AudioBook>\"."); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // CheckText 是文生写法：三个字段齐全，不出现全参考写法的标签。
 func TestCheckText(t *testing.T) {
 	ok := "integrated_multimodal_description: [Shot 1] A cat yawns.\n\noverall_soundscape: Birdsong.\n\nnon_diegetic_music: N/A"

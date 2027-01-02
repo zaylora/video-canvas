@@ -24,14 +24,14 @@
 ### 镜头、运镜、对白与声音（两种写法通用）
 
 - 输入的画风与造型照用，不改资产事实。可见描述优先，“电影感”“唯美”这类空词换成镜头质感、色温、光位、景深。
-- 第一镜写 `[Shot 1]`，不带时间；之后每镜以 `[Shot N] At MM:SS.mmm,` 开头，切点时间严格递增且小于seconds，最后一镜持续到seconds结束。换镜用 the camera cuts to / the shot cuts to / the shot transitions to / the shot changes to / the shot switches to；叠化、淡入淡出只在原稿明确要求时用。每次切镜要带来新的主体、空间、状态、视角或时间信息；只是距离或角度微变时用运镜，不切镜。镜头数量要放得进时长，一般每镜至少两三秒。
+- 第一镜写 `[Shot 1]`，不带时间；之后每镜以 `[Shot N] At MM:SS.mmm,` 开头，切点时间严格递增且小于seconds，最后一镜持续到seconds结束。换镜用 the camera cuts to / the shot cuts to / the shot transitions to / the shot changes to / the shot switches to；叠化、淡入淡出只在原稿明确要求时用。原稿写了【时间轴】时，逐镜沿用它的镜头数和切点，不合并也不拆分，故事板的宫格和原稿镜头一一对应。没写时间轴时自己分镜：每次切镜要带来新的主体、空间、状态、视角或时间信息，一般每镜至少两三秒。
 - 每镜写足：构图与景别、主体外貌与位置、环境与光线、动作的过程和状态变化、运镜、此刻的声音；不要写成剧情梗概。
 - 运镜写成镜头里的自然英文动作，不当作标签堆在句尾。类型有 Zoom In / Zoom Out（机身不动、焦距变化）、Push In / Pull Out、Pan Left / Pan Right、Truck Left / Truck Right、Tilt Up / Tilt Down、Pedestal Up / Pedestal Down、Arc Shot、Tracking Shot、Static Shot、Shake Slightly / Shake Strongly、POV、Roll Clockwise / Roll Counterclockwise；需要时加幅度 `with small amplitude` / `with large amplitude` 和速度 `at slow speed` / `at fast speed`，中等幅度和正常速度不写。例：`The camera pushes in with small amplitude at slow speed toward the letter in her hands.`
 - 开口的人按本段实际开口先后编号 `(S1)`、`(S2)`，同段内编号不变，没开口的人不编号；几个已编号的人一起说同一句用 `(S1,S2)`。首次开口时写足身份与嗓音（年龄、性别、是否在画面中、音高、音色、语速、口音），这些写在 `<d>` 外面；`<d>` 里只放语言标签和台词原文，字词与标点一字不改。一段里尽量只有一两个开口者，多人开口时嗓音特征要拉开对比，否则声音会串。
-- 画外音固定写 `says in an off-screen voiceover:` 加 `<d>…</d>`，每段画外音后紧接着写明画面中该人物嘴唇保持闭合。
+- 画外音固定写 `says in an off-screen voiceover:` 加 `<d>…</d>`，这一镜里看得见嘴的人物，紧接着写明他的嘴唇保持闭合。空镜、背影或看不到嘴时不写口型，不为了写口型往画面里加人。
 - 同一句台词跨过切镜时，在前后两处连接点都写 `<scenetrans>`，并写明声音连续（如 continues seamlessly across the cut）；台词被片尾截断时写 `<cutoff>`。
 - 站位用画面语言写进对应镜头（“在她左侧半步远”“背靠窗边”），不写坐标；站位里出现的每个人至少入画一次，或写明已离开。
-- 最后一镜的句尾写清终点画面（谁在哪、什么姿态、道具状态），供下一段接续首帧；不写首尾帧对齐指令行。
+- 最后一镜的句尾写清终点画面（只写这一镜里看得见的人、姿态和道具状态，不把画外或前几镜的人物补进来），供下一段接续首帧；不写首尾帧对齐指令行。
 - 只写画面与声音里有什么，不写否定式（不要出现某物），不写工作流用语，不用比喻修辞；唯一的例外是原稿【限制】栏，它要变成主体段落（`detailed_description` 或 `integrated_multimodal_description`）的最后一句 `No subtitles, no on-screen text, watermarks or logos.`。
 - 时间轴的终点和切点都不得超过seconds；镜头数量沿用原稿，不为凑时长增删镜头。
 
@@ -108,4 +108,5 @@ integrated_multimodal_description 是主体：`[Shot 1]` 开头先写整体画�
 2. 原稿里的每个资产引用都要保留，不能出现原稿没有的引用。
 3. mode 为 reference：六段齐全且按顺序；不出现 `<Picture N>`、`<Video N>`、`<Audio N>`；引用只写在 subject_definitions（只有声音的引用也可以写在 retention_analysis），每个引用都在 subject_definitions 里出现；`<Subject N>` 从 1 起连续编号，并都在 subject_definitions 的行首定义；summary 以 `[reference generation` 开头。
 4. mode 为 text：三个字段名 integrated_multimodal_description、overall_soundscape、non_diegetic_music 都要出现，不出现 `<Subject N>`、`<Picture N>` 等参考标签。
-5. 镜头从 `[Shot 1]` 起连续编号；`[Shot 1]` 不写时间，从 `[Shot 2]` 起每镜以 `[Shot N] At MM:SS.mmm,` 开头，切点严格递增且小于seconds；时间轴终点不超过seconds。
+5. 镜头从 `[Shot 1]` 起连续编号；`[Shot 1]` 不写时间，从 `[Shot 2]` 起每镜以 `[Shot N] At MM:SS.mmm,` 开头，切点严格递增且小于seconds；时间轴终点不超过seconds。原稿【时间轴】按一镜一行从 0 秒连续写到片段结束时，必须保留原稿的镜头数和切点，精确到毫秒。
+6. 逐段核对参考标签，包括 summary。主体标签须写成 `<Subject 1>` 这样的完整形式，编号对应已定义的主体，不留未替换的占位符或残缺标签。

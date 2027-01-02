@@ -875,7 +875,7 @@
   },
   {
     "name": "drama_update_segment",
-    "description": "申请修改当前短剧片段的提示词或秒数，必须审批。segment_id 使用 drama_read 返回的十六进制 ID。",
+    "description": "申请修改当前短剧片段的提示词或秒数，必须审批。保留原稿的视觉引用和镜头切点。segment_id 使用 drama_read 返回的十六进制 ID。",
     "parameters": {"type":"object","required":["segment_id"],"additionalProperties":false,"properties":{"reason":{"type":"string","maxLength":500},"segment_id":{"type":"string"},"prompt":{"type":"string"},"seconds":{"type":"integer","minimum":1}}}
   },
   {

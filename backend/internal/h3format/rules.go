@@ -12,10 +12,12 @@ import (
 var TextFields = []string{"integrated_multimodal_description:", "overall_soundscape:", "non_diegetic_music:"}
 
 var (
-	// anyLabel 是全参考写法的全部标签，文生写法里一个都不该有
-	anyLabel   = regexp.MustCompile(`<(Subject|Picture|Video|Audio) \d+>`)
-	subject    = regexp.MustCompile(`<Subject (\d+)>`)
-	subjectDef = regexp.MustCompile(`(?m)^\s*<Subject (\d+)>`)
+	// 先找可能的素材标签，再校验完整格式，防止残缺的编号被当成正文跳过。
+	// 标签名后接编号、分隔符或占位符，保留画面文字中恰好同前缀的单词，如 <AudioBook>。
+	labelCandidate = regexp.MustCompile(`(?im)<[ \t]*(?:subject|picture|video|audio)(?:[^a-z<>\r\n][^<>\r\n]*>?|n>|>|$)`)
+	validLabel     = regexp.MustCompile(`^<(?:Subject|Picture|Video|Audio) [1-9]\d*>$`)
+	subject        = regexp.MustCompile(`<Subject (\d+)>`)
+	subjectDef     = regexp.MustCompile(`(?m)^\s*<Subject (\d+)>`)
 )
 
 // CheckText 检查文生写法：三个字段齐全，不出现全参考写法的标签（人物和场景直接写外貌）。
@@ -25,8 +27,8 @@ func CheckText(out string) error {
 			return fmt.Errorf("缺少字段 %s", strings.TrimSuffix(field, ":"))
 		}
 	}
-	if m := anyLabel.FindString(out); m != "" {
-		return fmt.Errorf("文生写法不使用 %s 这类参考标签，人物和场景直接写外貌", m)
+	if m := labelCandidate.FindString(out); m != "" {
+		return fmt.Errorf("文生写法不使用 %.64s 这类参考标签，人物和场景直接写外貌", m)
 	}
 	return nil
 }
@@ -37,6 +39,11 @@ func CheckText(out string) error {
 func CheckReference(out string) error {
 	if err := Check(out); err != nil {
 		return err
+	}
+	for _, label := range labelCandidate.FindAllString(out, -1) {
+		if !validLabel.MatchString(label) {
+			return fmt.Errorf("参考标签 %.64q 格式错误，请去掉占位符并使用标签名、一个空格和正整数编号，如 <Subject 1>", label)
+		}
 	}
 	defStart, defEnd := Span(out, "subject_definitions")
 	defs := map[int]bool{}

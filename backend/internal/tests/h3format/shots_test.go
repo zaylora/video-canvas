@@ -29,13 +29,13 @@ func TestCheckShotTimes(t *testing.T) {
 		{"镜头编号重新从 1 开始", head + "\n[Shot 2] At 00:03.000, the shot cuts.\n[Shot 1] A wide shot again.", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := h3format.CheckShotTimes(tc.out, 9)
+			err := h3format.CheckShotTimes(tc.out, 9, nil)
 			if (err == nil) != tc.ok {
 				t.Fatalf("err=%v", err)
 			}
 		})
 	}
-	err := h3format.CheckShotTimes(head+" [Shot 2] The camera cuts.", 9)
+	err := h3format.CheckShotTimes(head+" [Shot 2] The camera cuts.", 9, nil)
 	if err == nil || !strings.Contains(err.Error(), "[Shot 2]") || !strings.Contains(err.Error(), "At MM:SS.mmm") {
 		t.Fatalf("报错要指出哪一镜、该怎么写：%v", err)
 	}

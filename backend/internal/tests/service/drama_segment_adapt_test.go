@@ -204,6 +204,30 @@ func TestDramaSegmentUpdate_EditAdaptation(t *testing.T) {
 	}
 }
 
+func TestDramaAdaptRetriesUnresolvedSubject(t *testing.T) {
+	const good = `{"prompt":"subject_definitions:\n<Subject 1> is the person in @[林阳](n_lin).\n\nsummary:\n[reference generation] <Subject 1> enters.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - appearance.\n\ndetailed_description:\n[Shot 1] <Subject 1> enters.\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"}`
+	bad := strings.Replace(good, "<Subject 1> enters.", "<Subject5_placeholder> enters.", 1)
+	e := &dramaTextStreamer{outputs: []string{bad, good}}
+	r := newDramaMemory()
+	s, _ := dramaTestService(r, e, nil)
+	out, _, _, err := s.AdaptSegment(context.Background(), &r.project, "h3", drama.AdaptInput{Source: adaptOrigin, Seconds: 5})
+	if err != nil || len(e.prompts) != 2 || !strings.Contains(e.prompts[1], "validation_error") || !strings.Contains(e.prompts[1], "Subject5_placeholder") || strings.Contains(out, "placeholder") {
+		t.Fatalf("未按标签错误重试 calls=%d err=%v", len(e.prompts), err)
+	}
+}
+
+func TestDramaAdaptRetryOnChangedCut(t *testing.T) {
+	in := drama.AdaptInput{Source: "【时间轴】\n0-2秒：她进门。\n2-6秒：她落座。", Seconds: 6, Mode: drama.AdaptModeText}
+	good := `{"prompt":"integrated_multimodal_description: [Shot 1] She enters. [Shot 2] At 00:02.000, she sits.\n\noverall_soundscape: hum.\n\nnon_diegetic_music: N/A"}`
+	e := &dramaTextStreamer{outputs: []string{strings.Replace(good, "00:02.000", "00:03.000", 1), good}}
+	r := newDramaMemory()
+	s, _ := dramaTestService(r, e, nil)
+	out, _, _, err := s.AdaptSegment(context.Background(), &r.project, "h3", in)
+	if err != nil || len(e.prompts) != 2 || !strings.Contains(e.prompts[1], "[Shot 2]") || !strings.Contains(e.prompts[1], "validation_error") || !strings.Contains(out, "00:02.000") {
+		t.Fatalf("切点未按原稿重试 calls=%d out=%q err=%v", len(e.prompts), out, err)
+	}
+}
+
 func TestDramaServiceAdaptSegment(t *testing.T) {
 	ctx := context.Background()
 	source := "@[林阳](n_lin) 0-5秒：中景，按住石碑。"
