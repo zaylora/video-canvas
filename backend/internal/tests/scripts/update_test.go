@@ -73,6 +73,8 @@ esac
 exit 0
 `
 
+const unifiedHealth = "backend healthy\nagent healthy\nplugin-runner healthy\npostgres healthy\nredis healthy\n"
+
 const sqliteDump = "SQLite format 3\x00fake-agent-data"
 
 type env struct {
@@ -96,7 +98,7 @@ func newEnv(t *testing.T) *env {
 	write(filepath.Join(e.root, ".env"), envFile, 0o644)
 	write(filepath.Join(e.root, "docker-compose.yml"), "legacy\n", 0o644)
 	e.set("services", "backend\nagent\nplugin-runner\npostgres\nredis\n")
-	e.set("health", "backend healthy\nagent healthy\nweb\n")
+	e.set("health", unifiedHealth+"web\n")
 	e.set("running", "backend\nweb\nagent\nplugin-runner\npostgres\nredis\n")
 	e.set("containers", "")
 	e.set("refs", "ghcr.io/team/video-canvas-backend:1.1.0\npostgres:16-alpine\n")
@@ -472,7 +474,7 @@ func TestUpdate_UnifiedImageMigration(t *testing.T) {
 	e := newEnv(t)
 	e.fetchCompose("unified")
 	e.set("running", "backend\nagent\nplugin-runner\npostgres\nredis\n")
-	e.set("health", "backend healthy\nagent healthy\nplugin-runner healthy\n")
+	e.set("health", unifiedHealth)
 	e.set("refs", "ghcr.io/team/video-canvas:1.1.0\n")
 	e.set("images", strings.ReplaceAll(projectImages, "video-canvas-backend", "video-canvas"))
 	e.set("containers", "stopped\n")
@@ -511,9 +513,23 @@ func TestUpdate_UnifiedStartupFailureRestoresLegacyWeb(t *testing.T) {
 
 func TestUpdate_DoesNotIgnoreMissingLegacyWeb(t *testing.T) {
 	e := newEnv(t)
+	e.set("health", unifiedHealth)
 	e.set("running", "backend\nagent\nplugin-runner\npostgres\nredis\n")
 	out, code, st := e.run("--tag", "1.1.0", "--timeout", "1")
 	if code == 0 || st["state"] == "succeeded" {
 		t.Fatalf("旧版缺少 web 不能算就绪：%s", out)
+	}
+}
+
+// 不能在 Agent 已退出的情况下把迁移标为成功并丢弃旧的 Compose 备份。
+func TestUpdate_UnifiedMissingAgent(t *testing.T) {
+	e := newEnv(t)
+	e.fetchCompose("unified")
+	e.set("running", "backend\nplugin-runner\npostgres\nredis\n")
+	e.set("health", "backend healthy\nplugin-runner healthy\npostgres healthy\nredis healthy\n")
+	out, code, st := e.run("--tag", "1.1.0", "--timeout", "0")
+	if code == 0 || st["state"] == "succeeded" || e.envValue("IMAGE_TAG") != "1.0.0" ||
+		mustRead(t, filepath.Join(e.root, "docker-compose.yml")) != "legacy\n" {
+		t.Fatalf("缺少 agent 时应恢复原来的版本和配置：%v\n%s", st, out)
 	}
 }

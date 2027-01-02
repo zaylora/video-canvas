@@ -19,7 +19,7 @@ func TestDeploy_MatchesComposeEntry(t *testing.T) {
 			e.fetchCompose(layout)
 			if layout == "unified" {
 				e.set("running", "backend\nagent\nplugin-runner\npostgres\nredis\n")
-				e.set("health", "backend healthy\nagent healthy\nplugin-runner healthy\n")
+				e.set("health", unifiedHealth)
 			}
 			out, err := e.deploy("--tag", "1.0.0", "--port", "18080")
 			if err != nil || !strings.Contains(out, "部署完成：http://localhost:18080") {
@@ -67,4 +67,18 @@ func (e *env) deploy(args ...string) (string, error) {
 	cmd.Env = []string{"PATH=" + e.bin + ":" + os.Getenv("PATH"), "FAKE_DIR=" + e.fake, "HOME=" + e.root}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// Compose 默认不列出已退出的容器，剩余服务都健康也不能判为成功。
+func TestDeploy_MissingAgent(t *testing.T) {
+	e := newEnv(t)
+	if err := os.Remove(filepath.Join(e.root, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	e.fetchCompose("unified")
+	e.set("running", "backend\nplugin-runner\npostgres\nredis\n")
+	e.set("health", "backend healthy\nplugin-runner healthy\npostgres healthy\nredis healthy\n")
+	if out, err := e.deploy("--tag", "1.1.0"); err == nil || strings.Contains(out, "部署完成") {
+		t.Fatalf("Agent 不在运行列表时不能报告部署成功：%s", out)
+	}
 }

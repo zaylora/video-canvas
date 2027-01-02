@@ -103,10 +103,18 @@ if ! grep -qE '^AGENT_SERVICE_TOKEN=.{32,}' .env; then
   echo "==> 已在 .env 里补上 AGENT_SERVICE_TOKEN"
 fi
 
-# 指定旧版时入口仍是独立的 web，统一镜像从 backend 对外提供页面。
+# 两个脚本均可独立下载。只核对本次 Compose 启用的服务，已退出的容器不会出现在 ps 里。
+services_ready() {
+  docker compose ps --status running --format '{{.Service}} {{.Health}}' | EXPECTED_SERVICES="$1" awk '
+    BEGIN { n = split(ENVIRON["EXPECTED_SERVICES"], services, "\n") }
+    $2 == "" || $2 == "healthy" { ready[$1] = 1 }
+    END {
+      if (!n) exit 1
+      for (i = 1; i <= n; i++) if (!ready[services[i]]) exit 1
+    }'
+}
+
 services="$(docker compose config --services)"
-entry=backend
-if grep -Fxq web <<< "$services"; then entry=web; fi
 
 echo "==> 拉取镜像并启动"
 docker compose pull
@@ -114,8 +122,7 @@ docker compose up -d --remove-orphans
 
 echo "==> 等待服务就绪"
 for _ in $(seq 1 60); do
-  bad="$(docker compose ps --format '{{.Service}} {{.Health}}' | awk '$2 != "" && $2 != "healthy" {print $1}')"
-  if [ -z "$bad" ] && docker compose ps --status running --services | grep -qx "$entry"; then
+  if services_ready "$services"; then
     echo
     port="$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)"
     echo "部署完成：http://localhost:${WEB_PORT:-${port:-38080}}"
@@ -125,6 +132,6 @@ for _ in $(seq 1 60); do
   sleep 3
 done
 
-echo "[错误] 3 分钟内服务未全部就绪：cd $DIR && docker compose logs --tail=100 backend plugin-runner" >&2
+echo "[错误] 3 分钟内服务未全部就绪：cd $DIR && docker compose logs --tail=100 backend plugin-runner agent" >&2
 docker compose ps >&2
 exit 1

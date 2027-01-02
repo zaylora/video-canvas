@@ -289,16 +289,24 @@ health_version() {
     | grep -o '"version":"[^"]*"' | head -n1 | cut -d'"' -f4 || true
 }
 
-# wait_ready <版本>：每次按当前配置判断入口，回退时也能识别独立 web。
+# 两个脚本均可独立下载。只核对本次 Compose 启用的服务，已退出的容器不会出现在 ps 里。
+services_ready() {
+  docker compose ps --status running --format '{{.Service}} {{.Health}}' | EXPECTED_SERVICES="$1" awk '
+    BEGIN { n = split(ENVIRON["EXPECTED_SERVICES"], services, "\n") }
+    $2 == "" || $2 == "healthy" { ready[$1] = 1 }
+    END {
+      if (!n) exit 1
+      for (i = 1; i <= n; i++) if (!ready[services[i]]) exit 1
+    }'
+}
+
+# 每次按当前配置判断服务，回退时也能识别独立 web。
 wait_ready() {
   local want="$1" deadline=$(( $(date +%s) + TIMEOUT ))
-  local services entry=backend unhealthy running ver
+  local services ver
   services="$(docker compose config --services)" || return 1
-  if grep -Fxq web <<< "$services"; then entry=web; fi
   while true; do
-    unhealthy="$(docker compose ps --format '{{.Service}} {{.Health}}' | awk '$2 != "" && $2 != "healthy" {print $1}')"
-    running="$(docker compose ps --status running --services)" || return 1
-    if [ -z "$unhealthy" ] && grep -Fxq "$entry" <<< "$running"; then
+    if services_ready "$services"; then
       ver="$(health_version)"
       if [ "$want" = "latest" ] || [ "${ver#v}" = "$want" ]; then
         return 0
