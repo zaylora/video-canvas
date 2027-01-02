@@ -51,7 +51,7 @@ metadata:
 6. 用户确认后写入 `CHANGELOG.md`：在 `## [Unreleased]` 下方插入 `## [<version>] - YYYY-MM-DD` 和确认后的条目，清空 `[Unreleased]` 里原有的条目（已并入新版本）；不写 `Update changelog` 等维护记录；保留已有历史版本，不改写历史事实；更新底部版本比较链接（如果文件使用比较链接）。
 7. 检查 `CHANGELOG.md` 中目标版本存在且至少有一条用户可见变更、小节名只用上面六种、条目以 `- ` 开头、顶部 `[Unreleased]` 为空。同时把 `VERSION` 改为目标版本，与 `CHANGELOG.md` 一起提交：`docs: update changelog for v<version>`。CI 不再回写 `VERSION`，只会校验它与标签一致，所以必须在打标签前提交。
 8. 创建带说明的标签：`git tag -a v<version> -m "Release v<version>"`，然后推送：`git push origin v<version>`。
-9. 通过 `gh run list` 等待并核对 `Release Docker images`（其中 `validate` 作业先校验标签、`VERSION` 与 CHANGELOG，`release` 作业在镜像推送成功后才创建 Release）：发布说明应来自已确认的 `CHANGELOG.md`，`VERSION` 校验、质量检查和镜像发布都成功后才算完成。若任务只要求创建标签，可在标签推送成功后返回标签地址，并说明工作流状态。
+9. 通过 `gh run list --workflow release-docker.yml` 等待并核对 `Release Docker image`（其中 `validate` 作业先校验标签、`VERSION` 与 CHANGELOG，`release` 作业在镜像推送成功后才创建 Release）：发布说明应来自已确认的 `CHANGELOG.md`，`VERSION` 校验、质量检查和镜像发布都成功后才算完成。若任务只要求创建标签，可在标签推送成功后返回标签地址，并说明工作流状态。
 10. 最终报告目标版本、标签、Release 地址、工作流地址和每项验证结果。不要把密钥、令牌或运行时数据写入仓库。
 
 ## 本仓库发布约定
@@ -59,6 +59,6 @@ metadata:
 推送 `v*` 标签会触发：
 
 - `.github/workflows/release-docker.yml` 的 `release` 作业：镜像推送成功后，校验 `VERSION` 与标签一致，并生成 GitHub Release；不会再向 `master` 推送提交，因此本地不会因发版而分叉。
-- `.github/workflows/release-docker.yml`：执行质量检查并构建、推送 backend/web 镜像。
+- `.github/workflows/release-docker.yml`：执行质量检查，构建并推送同时支持 linux/amd64 与 linux/arm64 的统一镜像 `ghcr.io/<owner>/video-canvas`。首次公开分发时，按 [生产部署文档](../../../docs/docker-production.zh-CN.md#发布) 核对新包的匿名拉取权限和两个平台的清单。
 
 标签格式必须是 `vMAJOR.MINOR.PATCH`，例如 `v0.1.7`。

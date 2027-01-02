@@ -17,6 +17,8 @@ git push origin v1.0.0
 
 发布完成后，镜像会有 `1.0.0`、`1.0` 和 `latest` 标签。
 
+**首次公开分发统一镜像时**，请单独检查 `video-canvas` 包的可见性。GitHub 容器注册表的[新包默认私有](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)。若要支持免登录安装，发布者应先确认新包允许公开访问，再在未登录 GHCR 的环境中运行 `docker buildx imagetools inspect ghcr.io/zaylora/video-canvas:1.0.0`，核对 `linux/amd64` 和 `linux/arm64`。请替换为实际的所有者和版本号。保留旧包供旧版用户回退。
+
 ## 启动
 
 在部署机器上准备环境变量（建议放在 Compose 同目录的 `.env`，不要提交）：
@@ -32,7 +34,7 @@ APP_SERVER_ALLOWED_ORIGINS=https://canvas.example.com
 WEB_PORT=38080
 ```
 
-登录 GHCR 后启动：
+私有镜像需要先登录 GHCR。公开镜像可以直接从 `docker compose pull` 开始。
 
 ```bash
 docker login ghcr.io

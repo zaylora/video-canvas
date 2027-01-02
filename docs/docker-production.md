@@ -17,7 +17,9 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-Once the release finishes, the images are tagged `1.0.0`, `1.0` and `latest`.
+The release tags the image with `1.0.0`, `1.0` and `latest`.
+
+**Before distributing the unified image publicly**, check the visibility of the new `video-canvas` package. GitHub Container Registry [defaults new packages to private](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images). For installations without a login, confirm public access and run `docker buildx imagetools inspect ghcr.io/zaylora/video-canvas:1.0.0` from a machine signed out of GHCR. Substitute the actual owner and version and check for both `linux/amd64` and `linux/arm64`. Retain the old packages for rollbacks.
 
 ## Start
 
@@ -34,7 +36,7 @@ APP_SERVER_ALLOWED_ORIGINS=https://canvas.example.com
 WEB_PORT=38080
 ```
 
-Log in to GHCR and start:
+Sign in to GHCR for private images. For public images, start with `docker compose pull`.
 
 ```bash
 docker login ghcr.io
