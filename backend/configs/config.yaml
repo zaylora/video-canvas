@@ -98,5 +98,11 @@ update:
   # 一键升级（可选）：updater 容器监听的 socket；token 用环境变量 APP_UPDATE_UPDATER_TOKEN 提供，为空表示没启用
   updater_socket: /run/updater/updater.sock
 
+# 可选：营销工作室把 TikTok / Instagram Reels 成片发布出去（Upload-Post，https://www.upload-post.com）。
+# 不配就没有发布入口，其他功能不受影响。整个站点共用一个 Upload-Post 账号，所以只有管理员能发布。
+# upload_post:
+#   user: "" # Upload-Post 里的 profile 名（连着 TikTok / Instagram 账号），也可用 APP_UPLOAD_POST_USER
+#   # api_key 只用环境变量 APP_UPLOAD_POST_API_KEY 提供，不要写进这个文件
+
 # 所有配置项都可以用环境变量覆盖，规则：APP_ + 大写路径，点换成下划线
 # 例如 APP_SERVER_PORT=9000、APP_DATABASE_DSN=...、APP_JWT_SECRET=...

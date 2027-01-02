@@ -339,3 +339,30 @@ func created(c *gin.Context, v any, err error) {
 	}
 	response.Created(c, v)
 }
+
+// Publish 把一条成片发布到脚本所在的平台（POST /marketing-scripts/:id/publish，仅管理员，走 Upload-Post）。
+func (h *MarketingHandler) Publish(c *gin.Context) {
+	id, ok := CanvasPathID(c)
+	if !ok {
+		return
+	}
+	var req model.PublishMarketingTakeReq
+	if !BindJSON(c, &req) {
+		return
+	}
+	v, err := h.svc.PublishTake(c.Request.Context(), currentUserID(c), id, &req)
+	reply(c, v, err)
+}
+
+// PublishStatus 查询一次成片发布的状态（GET /marketing-publish/status?request_id=&platform=，仅管理员）。
+func (h *MarketingHandler) PublishStatus(c *gin.Context) {
+	var req struct {
+		RequestID string `form:"request_id" binding:"required,max=100" label:"发布编号"`
+		Platform  string `form:"platform" binding:"required,oneof=tiktok reels" label:"平台"`
+	}
+	if !BindQuery(c, &req) {
+		return
+	}
+	v, err := h.svc.PublishStatus(c.Request.Context(), req.RequestID, req.Platform)
+	reply(c, v, err)
+}
