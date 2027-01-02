@@ -8,6 +8,8 @@ On a `v*` tag, GitHub Actions runs the checks and publishes one application imag
 
 Compose starts five containers by default. The Go service with the embedded UI (`backend`), the Node.js service (`agent`) and the network-isolated `plugin-runner` share the application image. PostgreSQL and Redis use their own images. The optional `updater` also uses the application image and is the only service with root access to the Docker socket.
 
+The bundled frontend uses `/api/v1` on the same origin by default. For a custom API gateway, build with `docker build --build-arg VITE_API_BASE_URL=/gateway/api/v1 -t video-canvas .`. The URL is compiled into the frontend, so changes require a rebuild. Configure the gateway to forward WebSocket connections as well.
+
 ## Release
 
 ```bash

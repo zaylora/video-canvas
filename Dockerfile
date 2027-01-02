@@ -5,7 +5,8 @@ COPY web/package.json web/bun.lock ./
 COPY web/patches ./patches
 RUN bun install --frozen-lockfile
 COPY web/ ./
-ENV VITE_API_BASE_URL=/api/v1
+ARG VITE_API_BASE_URL=/api/v1
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 # 发布前 quality 已单独跑过 bun run typecheck，避免与 Go、Agent 并行构建时重复占用内存。
 RUN bun run vite build && test -s dist/index.html
 

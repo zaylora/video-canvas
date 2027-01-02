@@ -6,6 +6,8 @@
 
 默认启动 5 个容器。三个应用服务使用同一镜像，分别运行内嵌前端的 Go 服务 `backend`、独立的 Node.js 服务 `agent` 和断网的 `plugin-runner`。PostgreSQL 与 Redis 继续使用各自的镜像。可选的 `updater` 也复用应用镜像，只有它以 root 身份挂载 Docker Socket。
 
+自构建时，前端默认通过同源的 `/api/v1` 访问 API。若 API 由网关提供，可使用 `docker build --build-arg VITE_API_BASE_URL=/gateway/api/v1 -t video-canvas .`。该地址会写入前端产物，修改后需要重新构建，网关也需转发 WebSocket。
+
 ## 发布
 
 ```bash

@@ -81,4 +81,11 @@ for dev in (False, True):
     for service in custom.values():
         assert service["logging"]["options"] == {"max-size": "12m", "max-file": "2"}
 
-print("Docker 开发和生产 Compose 资源配置测试通过")
+# Vite 编译时读取 API 地址。合并镜像后仍需保留旧 web 构建参数及同源默认值。
+dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+web_stage = dockerfile.split(" AS web\n", 1)[1].split("\nFROM ", 1)[0]
+before_build, build, _ = web_stage.partition("RUN bun run vite build")
+assert build
+assert "ARG VITE_API_BASE_URL=/api/v1" in before_build.splitlines()
+assert "ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}" in before_build.splitlines()
+print("Docker 开发、生产 Compose 和前端构建参数测试通过")
