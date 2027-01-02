@@ -45,6 +45,20 @@ docker compose up -d
 
 > 从旧版升级：如果之前用 `APP_STORAGE_DRIVER=s3` 加 `APP_STORAGE_S3_*` 环境变量配置过对象存储（并且这些变量确实传进了后端容器），升级后首次启动会自动把它导入为一套名为「迁移自环境变量」的存储并设为默认，旧素材继续可用；导入后可以删掉这些环境变量。导入需要已配置 `APP_AI_SECRET_KEY`，否则后端会拒绝启动并说明原因。
 
+## 资源用量和限制
+
+在部署目录运行 `./update.sh --diagnose` 可只读查看本项目容器的内存、CPU 和整个 Docker 引擎的磁盘用量。可在升级前、升级完成后和空闲时分别取样。日志、镜像、缓存和备份主要占磁盘，容器内存用量单独查看。
+
+| 服务 | 容器内存上限 | 运行时设置 |
+| --- | --- | --- |
+| 后端 | `BACKEND_MEM_LIMIT=4g` | Go 软限制 `BACKEND_GOMEMLIMIT=2GiB` |
+| Agent | `AGENT_MEM_LIMIT=2g` | Node 老生代 `AGENT_NODE_MAX_OLD_SPACE_MB=1536` |
+| PostgreSQL / Redis | `POSTGRES_MEM_LIMIT=2g` / `REDIS_MEM_LIMIT=1g` | |
+| Web / 插件 | `WEB_MEM_LIMIT=512m` / `PLUGIN_RUNNER_MEM_LIMIT=512m` | |
+| 可选服务 | `UPDATER_MEM_LIMIT=512m` / `SEARXNG_MEM_LIMIT=1g` | |
+
+上限按容器独立生效，不会预留这些内存。重负载可能触发进程终止，升级前请按数据库、并发和视频处理峰值调整，并给 FFmpeg 等子进程留出余量。每个服务的 Docker 日志默认单文件 50 MB，最多 3 份（`DOCKER_LOG_MAX_SIZE=50m`、`DOCKER_LOG_MAX_FILE=3`），后端文件日志另行轮转。修改 `.env` 后用原有的 Compose 配置和 profile 执行 `up -d`，容器重建后生效。
+
 ## 升级与数据库迁移
 
 数据库结构由后端镜像里内嵌的迁移文件决定。新版本的 backend 启动时会先执行还没执行过的迁移，成功后才开始提供服务；迁移失败时进程直接退出，日志里有具体的 SQL 错误，不会带着没迁移完的库运行。从接入迁移之前的老版本（v0.3.2 及更早）升级时，第一次启动会先把旧库补齐到基线结构，不需要手工处理。
@@ -56,7 +70,11 @@ docker compose up -d
 ./update.sh --tag 0.4.0   # 升级或回退到指定版本
 ```
 
-它依次执行：改 `IMAGE_TAG` → 取目标版本的 compose 文件 → 拉镜像 → **备份数据库**到 `backups/`（保留最近 3 份）→ 重建 → 等 `/health` 报告目标版本。任何一步失败都会自动退回原来的版本；`./update.sh --help` 查看全部选项。`IMAGE_TAG=latest` 的部署无法确认版本、也无法自动回退，建议改成具体版本号。
+脚本更新 `IMAGE_TAG` 和 Compose 文件，拉取镜像并备份 PostgreSQL 和 Agent 数据，最后重建服务并核对健康状态和版本。两类备份各保留最近 3 份，按时间轮转，始终保留本次备份。新服务启动失败时会尝试回退。使用 `IMAGE_TAG=latest` 时无法可靠确认版本或自动回退，建议固定版本号。
+
+**旧镜像清理**仅在确认从一个正式版升级到更高的正式版且新服务就绪后执行。脚本按 Compose 中的完整仓库路径匹配项目镜像，保留当前版、回退版和所有更新的版本，跳过非正式版标签和任何容器引用的镜像（含已停止的容器）。`--keep-images 4` 可额外保留回退版之前的两个版本。使用 `--no-prune` 跳过本次清理，或在部署目录的 `.env` 设置 `UPDATE_PRUNE_OLD_IMAGES=false` 持续关闭，命令行 `--prune` 可覆盖。清理失败只提示，不回退已成功的升级。
+
+已有部署需先更新部署目录的 `update.sh`。后台一键升级使用 updater 镜像内的脚本，需按下文单独更新 updater 才会生效。
 
 不用脚本时，先手动备份（迁移只向前，没有自动回滚），再把 `.env` 里的 `IMAGE_TAG` 改成目标版本，执行 `docker compose pull && docker compose up -d`：
 
@@ -130,7 +148,9 @@ docker compose run --rm --no-deps -T --entrypoint sh agent -c \
 
 **从旧版本升级后回退到旧版本**：用 `update.sh --tag <旧版本>` 回退镜像即可，旧版本的 Agent 跑在 backend 容器里，看到的是 backend 数据库里的旧会话；agent 服务里的新会话留在 `agent_data` 卷里（再升级回来还在）。**没跑完的新运行在退回时不会自动续跑**，退回前先等它们结束。想彻底清掉 agent 的数据：`docker compose down` 后 `docker volume rm <项目名>_agent_data`（先确认已备份）。
 
-**已知限制**：agent 的事件和会话目前没有保留期清理，数据只增不减，按用量规划 `agent_data` 卷的大小；备份文件也会随之变大。
+**数据和缓存**。Agent 运行结束后释放文字订阅和内存中的请求绑定，重新启动时按需读取本轮的恢复事件。网页临时目录随联网进程回收，服务重启时会尝试清理上次残留的网页缓存。SQLite 里的会话和事件默认长期保留，请按业务量规划 `agent_data` 卷与备份空间。
+
+**可选的事件清理默认关闭**（`AGENT_DELETED_EVENT_RETENTION_DAYS=0`）。需要清理时先备份。在部署目录的 `.env` 设为正整数（如 `AGENT_DELETED_EVENT_RETENTION_DAYS=90`）并执行 `docker compose up -d agent`。服务从启动时开始，每批最多永久删除 256 条事件。会话已被用户删除超过指定天数、事件也已过期且会话没有活跃运行时才会清理。历史导出会缺少这些明细。运行、审批、未删除会话和 Pi 对话数据均保留。SQLite 可复用释放的空间，数据库文件不一定立即缩小。
 
 ### 联网工具与搜索（可选）
 

@@ -13,6 +13,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  docker:
+    name: Docker Compose and startup scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check.sh docker
+
   backend:
     name: Backend (lint + test)
     runs-on: ubuntu-latest

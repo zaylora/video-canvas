@@ -2,9 +2,9 @@
 # 本地跑一遍和 .github/workflows/ci.yml 相同的检查，只跑改动涉及的部分（相对 master 的提交 + 工作区未提交改动）。
 #
 # 用法：
-#   bash scripts/check.sh            # 按改动自动选 web / backend / agent / cli
+#   bash scripts/check.sh            # 按改动自动选 web / backend / agent / cli / docker
 #   bash scripts/check.sh --fix      # 先自动格式化（web/agent/cli 用 oxfmt，backend 用 golangci-lint fmt）再检查
-#   bash scripts/check.sh --all      # 不看改动，四端全跑
+#   bash scripts/check.sh --all      # 不看改动，运行全部检查
 #   bash scripts/check.sh web agent  # 只跑指定部分
 #   SKIP_TESTS=1 bash scripts/check.sh  # 只跑格式 / 类型 / lint / 构建，跳过测试
 #
@@ -22,21 +22,22 @@ for arg in "$@"; do
   case "$arg" in
     --fix) FIX=1 ;;
     --all) ALL=1 ;;
-    web | backend | agent | cli) TARGETS+=("$arg") ;;
+    web | backend | agent | cli | docker) TARGETS+=("$arg") ;;
     *) echo "未知参数：$arg" >&2; exit 2 ;;
   esac
 done
 
 if [ ${#TARGETS[@]} -eq 0 ]; then
   if [ "$ALL" -eq 1 ]; then
-    TARGETS=(web backend agent cli)
+    TARGETS=(web backend agent cli docker)
   else
     base="$(git merge-base HEAD master 2>/dev/null || git merge-base HEAD origin/master 2>/dev/null || echo HEAD)"
     changed="$( { git diff --name-only "$base"; git diff --name-only; git ls-files --others --exclude-standard; } | sort -u)"
     for t in web backend agent cli; do
       grep -q "^$t/" <<<"$changed" && TARGETS+=("$t")
     done
-    if [ ${#TARGETS[@]} -eq 0 ]; then echo "没有 web/ backend/ agent/ cli/ 的改动，无需检查。"; exit 0; fi
+    grep -qE '^(docker-compose.*\.yml|scripts/(check\.sh|docker-maintenance\.test\.sh|docker-compose\.test\.py|start-docker\.(sh|bat)|update\.sh)|docs/docker-(development|production)(\.zh-CN)?\.md)$' <<<"$changed" && TARGETS+=(docker)
+    if [ ${#TARGETS[@]} -eq 0 ]; then echo "没有涉及检查目标的改动。"; exit 0; fi
   fi
 fi
 
@@ -86,6 +87,13 @@ for t in "${TARGETS[@]}"; do
       step "cli 类型检查" cli npm run typecheck
       want_tests && step "cli 测试" cli npm test
       step "cli 构建" cli npm run build
+      ;;
+    docker)
+      step "Docker 开发 Compose 配置" . docker compose -f docker-compose.dev.yml config --quiet
+      step "Docker 生产 Compose 配置" . env POSTGRES_PASSWORD=test APP_JWT_SECRET=test APP_AI_SECRET_KEY=test \
+        docker compose -f docker-compose.yml --profile updater --profile search config --quiet
+      want_tests && step "Docker 资源配置测试" . python3 scripts/docker-compose.test.py
+      want_tests && step "Docker 运维脚本测试" . bash scripts/docker-maintenance.test.sh
       ;;
   esac
 done

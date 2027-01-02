@@ -1,8 +1,16 @@
 name: video-canvas-dev
 
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${DOCKER_LOG_MAX_SIZE:-50m}
+    max-file: "${DOCKER_LOG_MAX_FILE:-3}"
+
 services:
   postgres:
+    mem_limit: ${POSTGRES_MEM_LIMIT:-2g}
     image: postgres:16-alpine
+    logging: *default-logging
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: root
@@ -18,7 +26,9 @@ services:
       retries: 12
 
   redis:
+    mem_limit: ${REDIS_MEM_LIMIT:-1g}
     image: redis:7-alpine
+    logging: *default-logging
     ports:
       - "16379:6379"
     volumes:
@@ -30,13 +40,19 @@ services:
       retries: 12
 
   backend:
+    mem_limit: ${BACKEND_MEM_LIMIT:-6g}
+    logging: *default-logging
     build:
       context: ./backend
       dockerfile: Dockerfile.dev
+      labels:
+        io.video-canvas.dev: "true"
     working_dir: /app
     # 依赖缓存卷会跨容器保留，因此每次启动先按 go.mod/go.sum 同步模块。
     command: ["sh", "-c", "go mod download && exec air -c .air.toml"]
     environment:
+      # Go 软限制给视频处理子进程和其他内存开销留出余量。
+      GOMEMLIMIT: ${BACKEND_GOMEMLIMIT:-2GiB}
       APP_DATABASE_DSN: "host=postgres user=postgres password=root dbname=video_canvas port=5432 sslmode=disable TimeZone=Asia/Shanghai"
       APP_DATABASE_ALLOW_NEWER_SCHEMA: ${APP_DATABASE_ALLOW_NEWER_SCHEMA:-false}
       APP_CANVAS_COLLABORATION_ENABLED: ${APP_CANVAS_COLLABORATION_ENABLED:-true}
@@ -75,13 +91,18 @@ services:
   # Agent 服务：直接跑仓库里的 TypeScript 源码（Node 22.19+ 的类型剥离），不用构建；用宿主机上 agent/ 里 npm ci 装好的依赖。
   # 改了 agent/src 后 docker compose -f docker-compose.dev.yml restart agent
   agent:
+    mem_limit: ${AGENT_MEM_LIMIT:-2g}
     image: node:22-alpine
+    logging: *default-logging
     working_dir: /agent
     command: ["npm", "run", "serve"]
     environment:
       AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:-dev-agent-service-token-0123456789abcdef0123456789}
       AGENT_LISTEN: 0.0.0.0:8090
       AGENT_DB_PATH: /data/agent.sqlite
+      NODE_OPTIONS: --max-old-space-size=${AGENT_NODE_MAX_OLD_SPACE_MB:-1536}
+      # 仅清理已删除会话的过期事件。默认关闭，启用前请备份。
+      AGENT_DELETED_EVENT_RETENTION_DAYS: ${AGENT_DELETED_EVENT_RETENTION_DAYS:-0}
       AGENT_BRIDGE_URL: http://backend:47001
       # 对外 ID 的编码密钥：要和 backend 的一致（backend 默认用配置文件里的 id_key）
       AGENT_ID_KEY: ${AGENT_ID_KEY:-id_key}
@@ -105,13 +126,18 @@ services:
       start_period: 5s
 
   web:
+    mem_limit: ${WEB_MEM_LIMIT:-4g}
+    logging: *default-logging
     build:
       context: ./web
       dockerfile: Dockerfile.dev
+      labels:
+        io.video-canvas.dev: "true"
     working_dir: /app
     # node_modules 是命名卷，启动时同步可确保新增依赖立即生效。
     command: ["sh", "-c", "bun install --frozen-lockfile && exec npm run dev -- --host 0.0.0.0"]
     environment:
+      NODE_OPTIONS: --max-old-space-size=${WEB_NODE_MAX_OLD_SPACE_MB:-3072}
       VITE_PROXY_TARGET: "http://backend:8080"
       VITE_API_BASE_URL: "/api/v1"
       CHOKIDAR_USEPOLLING: "true"

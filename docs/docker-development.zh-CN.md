@@ -7,7 +7,7 @@
 ## 启动
 
 ```bash
-docker compose -f docker-compose.dev.yml up --build
+docker compose -f docker-compose.dev.yml up
 ```
 
 也可以直接运行根目录脚本：
@@ -36,12 +36,21 @@ scripts/start-docker.bat --detach
 
 前端容器里的 Vite 代理通过 `http://backend:8080` 访问后端；浏览器仍然使用同源的 `/api/v1` 和 WebSocket 地址。后端通过 `APP_DATABASE_DSN`、`APP_REDIS_ADDR` 等环境变量连接 Compose 服务名，不要在容器配置里使用 `127.0.0.1`。
 
-启动脚本会在每次启动时清理悬空镜像。后端和前端容器启动时分别执行 `go mod download`、`bun install --frozen-lockfile`，所以修改 `go.mod`、`go.sum`、`package.json` 或 `bun.lock` 后，重新运行脚本即可同步新增依赖；依赖缓存卷仍会保留，不需要每次重新下载全部依赖。
+启动脚本默认复用已有开发镜像，缺少镜像时由 Compose 构建。修改 `Dockerfile.dev` 或系统依赖后加 `--build`，明确禁止构建时加 `--no-build`。后端和前端容器启动时会执行 `go mod download` 和 `bun install --frozen-lockfile`。改了依赖文件后，运行 `docker compose -f docker-compose.dev.yml restart backend web` 同步依赖。
+
+### 资源用量和清理
+
+- `./scripts/start-docker.sh --diagnose` 只显示本项目运行中的容器资源和整个 Docker 引擎的磁盘用量。Windows 使用 `scripts/start-docker.bat --diagnose`。
+- 脚本在后台启动成功或前台正常退出后，只清理带 `io.video-canvas.dev=true` 标签的悬空镜像。老镜像可能没有标签。Go 编译、模块、前端依赖和业务数据卷都保留。
+- 默认保留 BuildKit 缓存。加 `--prune-build-cache` 会清理 7 天未使用的悬空构建缓存，可能影响同一 Docker 引擎上的其他项目。可先用 `docker buildx du` 查看用量。
+- 各容器的默认上限是后端 `BACKEND_MEM_LIMIT=6g`、Vite `WEB_MEM_LIMIT=4g`、Agent `AGENT_MEM_LIMIT=2g`、Postgres `POSTGRES_MEM_LIMIT=2g`、Redis `REDIS_MEM_LIMIT=1g`。Go 软限制是 `BACKEND_GOMEMLIMIT=2GiB`，Node 老生代上限是 `WEB_NODE_MAX_OLD_SPACE_MB=3072` 和 `AGENT_NODE_MAX_OLD_SPACE_MB=1536`。
+- 每个容器的 Docker 日志默认单文件 50 MB，最多 3 份。在 `.env` 调整 `DOCKER_LOG_MAX_SIZE`、`DOCKER_LOG_MAX_FILE` 和上述内存参数后重新运行启动脚本。大项目编译或视频合成时若容器被系统终止，请检查峰值并提高相应上限。
+- 已删除会话的过期事件清理默认关闭，详见[生产部署的 Agent 服务](docker-production.zh-CN.md#agent-服务)。
 
 ### 画布实时协作测试
 
 ```bash
-docker compose -f docker-compose.dev.yml up --build --wait
+docker compose -f docker-compose.dev.yml up --wait
 ```
 
 站点默认允许开启实时协作。用所有者账号进入一张普通画布，在左上角画布菜单选择「开启实时协作」，再分别邀请编辑成员和仅查看者。若要测试站点关闭协作入口，可在 `.env` 中设置 `APP_CANVAS_COLLABORATION_ENABLED=false`。若已有开发实例占用端口，沿用该实例的 Compose 项目与端口配置。
@@ -50,7 +59,7 @@ docker compose -f docker-compose.dev.yml up --build --wait
 
 ```bash
 # 后台启动
-docker compose -f docker-compose.dev.yml up -d --build
+docker compose -f docker-compose.dev.yml up -d
 
 # 查看日志
 docker compose -f docker-compose.dev.yml logs -f backend web
