@@ -68,6 +68,15 @@ func TestSystem_TeachesCharacterCards(t *testing.T) {
 	}
 }
 
+// 人物传记里的称呼会进入别名，短剧助手要知道哪些别名能用来认人。
+func TestSystem_TeachesDramaCharacterNames(t *testing.T) {
+	for _, word := range []string{"正式名和专属别名", "共用称呼不作为合并依据"} {
+		if !strings.Contains(prompts.System("drama"), word) {
+			t.Errorf("短剧角色命名说明缺少 %q", word)
+		}
+	}
+}
+
 func TestSystem_TeachesIndependentDramaImports(t *testing.T) {
 	base := prompts.System("all")
 	for _, word := range []string{"独立项目", "importedOutputs", "未采用", "followNodeId", "固定版本片段不随节点切换"} {

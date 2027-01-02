@@ -8,6 +8,96 @@ import (
 	"video-canvas/internal/agent/canvasgraph"
 )
 
+// 几个角色共用的自称、敬称不能当作同一个人：至少一方要用正式名对上，对应不唯一时各建一张卡。
+func TestMergeDramaSharedCharacterAlias(t *testing.T) {
+	g, err := canvasgraph.Parse([]byte(`{"nodes":[],"edges":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := []canvasgraph.DramaAsset{
+		{Type: "character", Name: "沈皇后", Aliases: []string{"本宫", "沈姐姐"}, Episodes: []int{1}},
+		{Type: "character", Name: "林贵妃", Aliases: []string{" 本宫 ", "林昭仪"}, Episodes: []int{1}},
+	}
+	first, err := canvasgraph.MergeDrama(g, roles, canvasgraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Created) != 2 {
+		t.Fatalf("仅共用自称的两个角色必须分别建卡，得到 %d 张", len(first.Created))
+	}
+	for _, tc := range []struct {
+		name    string
+		aliases []string
+		want    string
+	}{
+		{"本宫", nil, ""},
+		{"中宫", []string{"本宫"}, ""},
+		{"沈姐姐", nil, "沈皇后"},
+		{"林昭仪", nil, "林贵妃"},
+		{"贵妃", []string{"本宫", "林贵妃"}, "林贵妃"},
+		{"林贵妃", []string{"沈皇后"}, "林贵妃"},
+		{"新称呼", []string{"沈皇后", "林贵妃"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := canvasgraph.DramaAsset{Type: "character", Name: tc.name, Aliases: tc.aliases, Episodes: []int{2}}
+			next, err := canvasgraph.MergeDrama(first.Graph, []canvasgraph.DramaAsset{in}, canvasgraph.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (tc.want == "") != (len(next.Created) == 1) {
+				t.Fatalf("新建=%v，预期复用 %q", next.Created, tc.want)
+			}
+			for _, old := range first.Created {
+				d := next.Graph.Node(old.NodeID).Data()["drama"].(map[string]any)
+				if (len(d["episodes"].([]any)) == 2) != (d["name"] == tc.want) {
+					t.Fatalf("错误合并 %+v", d)
+				}
+			}
+		})
+	}
+}
+
+// 跨批拆解时正式名优先于别人的别名；场景、道具仍按原规则命中别名就合并。
+func TestMergeDramaCharacterNamePrecedenceAcrossBatches(t *testing.T) {
+	g, err := canvasgraph.Parse([]byte(`{"nodes":[],"edges":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := canvasgraph.MergeDrama(g, []canvasgraph.DramaAsset{
+		{Type: "character", Name: "林言", Episodes: []int{1}, Aliases: []string{"老师", "林老师"}},
+		{Type: "scene", Name: "教室", Episodes: []int{1}, Aliases: []string{"一班"}},
+	}, canvasgraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := canvasgraph.MergeDrama(first.Graph, []canvasgraph.DramaAsset{
+		{Type: "character", Name: "程青", Episodes: []int{2}, Aliases: []string{"老师", "程老师"}},
+		{Type: "character", Name: "林老师", Episodes: []int{2}},
+		{Type: "character", Name: "程老师", Episodes: []int{3}},
+		{Type: "scene", Name: "一年级教室", Episodes: []int{2}, Aliases: []string{"一班"}},
+	}, canvasgraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Created) != 1 || second.Created[0].AssetIndex != 0 {
+		t.Fatalf("应仅新建程青，得到 %+v", second.Created)
+	}
+	want := map[string][]int{"林言": {1, 2}, "程青": {2, 3}, "教室": {1, 2}}
+	for _, n := range second.Graph.Nodes {
+		var a canvasgraph.DramaAsset
+		raw, err := json.Marshal(n.Data()["drama"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(a.Episodes, want[a.Name]) {
+			t.Errorf("%s 集数 %v，期望 %v", a.Name, a.Episodes, want[a.Name])
+		}
+	}
+}
+
 func TestMergeDramaPersistsAliasesForLaterBatches(t *testing.T) {
 	g, err := canvasgraph.Parse([]byte(`{"nodes":[],"edges":[]}`))
 	if err != nil {

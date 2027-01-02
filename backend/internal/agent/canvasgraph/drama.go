@@ -39,7 +39,7 @@ func MergeDrama(g *Graph, assets []DramaAsset, opt Options) (*DramaResult, error
 	after := g.Clone()
 	created := []DramaNode{}
 	// 索引已有身份与本批别名；每个已有节点只解析一次，不在资产匹配循环中反复序列化 JSON。
-	index := make(map[dramaIdentity]Node, len(after.Nodes)+len(assets))
+	index := make(dramaIndex, len(after.Nodes)+len(assets))
 	for _, n := range after.Nodes {
 		if meta, ok := dramaMeta(n); ok {
 			indexDramaNames(index, meta, n)
@@ -56,8 +56,9 @@ func MergeDrama(g *Graph, assets []DramaAsset, opt Options) (*DramaResult, error
 			// 合并集号与新别名，保留用户确认的正式名、描述和提示词。
 			d := found.Data()["drama"].(map[string]any)
 			d["episodes"] = episodeValues(meta.Episodes)
-			d["aliases"] = dramaAliasValues(mergedDramaAliases(meta, asset))
-			indexDramaNames(index, asset, found)
+			meta.Aliases = mergedDramaAliases(meta, asset)
+			d["aliases"] = dramaAliasValues(meta.Aliases)
+			indexDramaNames(index, meta, found)
 			continue
 		}
 		n := newDramaNode(opt, asset)
@@ -78,16 +79,32 @@ func dramaKey(v string) string { return strings.ToLower(strings.TrimSpace(v)) }
 // dramaIdentity 是类型和造型范围内的规范名称，结构体键避免拼接身份字符串。
 type dramaIdentity struct{ kind, look, name string }
 
-// indexDramaNames 记录名称和别名，已有冲突身份保持最早节点，不能删除或覆盖用户已有资产。
-func indexDramaNames(index map[dramaIdentity]Node, a DramaAsset, n Node) {
+// dramaMatch 区分正式名与别名。多个角色共用的称呼不能用来认人。
+type dramaMatch struct {
+	node   Node
+	alias  bool
+	shared bool
+}
+
+type dramaIndex map[dramaIdentity]dramaMatch
+
+// indexDramaNames 角色正式名优先，其他资产沿用先到先得。索引冲突不修改原节点。
+func indexDramaNames(index dramaIndex, a DramaAsset, n Node) {
 	key := dramaIdentity{kind: a.Type, look: dramaKey(a.Look), name: dramaKey(a.Name)}
-	if index[key] == nil {
-		index[key] = n
+	if hit := index[key]; hit.node == nil || (key.kind == "character" && hit.alias) {
+		index[key] = dramaMatch{node: n}
 	}
 	for _, alias := range a.Aliases {
 		key.name = dramaKey(alias)
-		if key.name != "" && index[key] == nil {
-			index[key] = n
+		if key.name == "" {
+			continue
+		}
+		hit := index[key]
+		if hit.node == nil {
+			index[key] = dramaMatch{node: n, alias: true}
+		} else if key.kind == "character" && hit.alias && hit.node.ID() != n.ID() {
+			hit.shared = true
+			index[key] = hit
 		}
 	}
 }
@@ -274,19 +291,35 @@ func checkDramaAsset(asset DramaAsset, i int) error {
 	return nil
 }
 
-// findDramaNode 先按名称、再按别名查已有节点；找不到返回 nil。
-func findDramaNode(index map[dramaIdentity]Node, asset DramaAsset) Node {
+// findDramaNode 角色必须至少有一方的正式名参与匹配。仅别名相交或候选不唯一时保留独立角色。
+func findDramaNode(index dramaIndex, asset DramaAsset) Node {
 	key := dramaIdentity{kind: asset.Type, look: dramaKey(asset.Look), name: dramaKey(asset.Name)}
-	if found := index[key]; found != nil {
-		return found
+	hit := index[key]
+	if hit.node != nil && (key.kind != "character" || !hit.alias) {
+		return hit.node
+	}
+	var candidate Node
+	if !hit.shared {
+		candidate = hit.node
 	}
 	for _, alias := range asset.Aliases {
 		key.name = dramaKey(alias)
-		if found := index[key]; found != nil {
-			return found
+		match := index[key]
+		if match.node == nil {
+			continue
 		}
+		if key.kind != "character" {
+			return match.node
+		}
+		if match.alias {
+			continue
+		}
+		if candidate != nil && candidate.ID() != match.node.ID() {
+			return nil
+		}
+		candidate = match.node
 	}
-	return nil
+	return candidate
 }
 
 // newDramaNode 按契约 §4 构造新资产节点（位置由调用方设置）。

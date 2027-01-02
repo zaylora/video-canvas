@@ -880,7 +880,7 @@
   },
   {
     "name": "drama_run_job",
-    "description": "申请运行短剧任务。先估价显示积分并审批，批准后提交，不等待任务结束；同项目同时只能有一个进行中任务（67004）。compose 合成一集采用视频，免费。",
+    "description": "申请运行短剧任务。先估价显示积分并审批，批准后提交，不等待任务结束；同项目同时只能有一个进行中任务（67004）。breakdown 按角色正式名和专属别名复用同造型角色，仅共用称呼不会合并。compose 合成一集采用视频，免费。",
     "parameters": {"type":"object","required":["step","episodes"],"additionalProperties":false,"properties":{"reason":{"type":"string","maxLength":500},"step":{"type":"string","enum":["scripts","breakdown","asset_prompts","storyboard","compose"]},"episodes":{"type":"array","maxItems":200,"items":{"type":"integer","minimum":1,"maximum":100000}},"ratio":{"type":"string","enum":["9:16","16:9","21:9","3:4","4:3","1:1"]},"max_seconds":{"type":"integer","minimum":4,"maximum":60}}}
   },
 {

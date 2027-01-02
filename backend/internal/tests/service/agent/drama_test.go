@@ -296,3 +296,12 @@ func TestDrama_BoundariesAndServiceErrors(t *testing.T) {
 		t.Fatal("普通画布执行短剧审批")
 	}
 }
+
+func TestDramaBreakdownToolCharacterNames(t *testing.T) {
+	for _, tool := range AgentToolDecls("drama", false, false) {
+		if tool.Name == "drama_run_job" && strings.Contains(tool.Description, "专属别名") {
+			return
+		}
+	}
+	t.Fatal("资产拆解工具缺少角色别名的用法")
+}
