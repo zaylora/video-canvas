@@ -102,7 +102,7 @@ docker compose --profile updater up -d    # 启动 updater
 
 - updater 必须在宿主机的部署目录里启动：它把当前目录挂载为 `/deploy`。
 - 一键升级只能升到后台检查到的最新正式版本；回退只能退到最近一次一键升级之前的版本。部署用 `IMAGE_TAG=latest` 时不能一键升级。
-- 升级时 updater 自己不会被重建；要升级 updater 本身，在部署目录再执行一次 `docker compose --profile updater up -d`。
+- 即使在 `.env` 设置了 `COMPOSE_PROFILES=updater`，升级和自动回退时也会保留正在运行的升级器。升级完成后，可单独执行 `docker compose --profile updater up -d --no-deps updater` 更新它。
 - 停用：`docker compose --profile updater rm -sf updater`。
 
 ### 画布实时协作（内测）

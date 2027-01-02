@@ -104,7 +104,7 @@ docker compose --profile updater up -d    # Start the updater
 
 - Start the updater from the deployment directory on the host: it mounts the current directory as `/deploy`.
 - One-click upgrades only go to the latest release the console has found, and rollbacks only go back to the version before the most recent one-click upgrade. One-click upgrades are unavailable when the deployment uses `IMAGE_TAG=latest`.
-- The updater does not recreate itself during an upgrade. To upgrade the updater itself, run `docker compose --profile updater up -d` again in the deployment directory.
+- Upgrades and automatic rollbacks leave the running updater in place even when `.env` sets `COMPOSE_PROFILES=updater`. After the upgrade finishes, run `docker compose --profile updater up -d --no-deps updater` to update it separately.
 - To disable it: `docker compose --profile updater rm -sf updater`.
 
 ### Real-time canvas collaboration (beta)

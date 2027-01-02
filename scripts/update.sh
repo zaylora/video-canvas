@@ -300,11 +300,26 @@ services_ready() {
     }'
 }
 
-# 每次按当前配置判断服务，回退时也能识别独立 web。
+# 只重建应用及其依赖。即使 .env 持续启用了 updater profile，也不能在执行脚本时替换升级器自己。
+# 保留其他启用的 profile（如 search），回退时使用旧 Compose 的服务清单。
+application_services() {
+  docker compose config --services | awk 'NF && $0 != "updater"'
+}
+
+recreate_services() {
+  local service
+  local -a names=()
+  while IFS= read -r service; do
+    [ -n "$service" ] && names+=("$service")
+  done <<< "$1"
+  [ "${#names[@]}" -gt 0 ] || return 1
+  docker compose up -d $ORPHANS "${names[@]}"
+}
+
+# 只检查本次重建的服务，回退时也能识别独立 web。
 wait_ready() {
   local want="$1" deadline=$(( $(date +%s) + TIMEOUT ))
-  local services ver
-  services="$(docker compose config --services)" || return 1
+  local services="$2" ver
   while true; do
     if services_ready "$services"; then
       ver="$(health_version)"
@@ -335,8 +350,8 @@ rollback() {
     docker compose rm -sf web || true
   fi
   restore_files
-  docker compose up -d $ORPHANS || true
-  if wait_ready "$OLD_TAG"; then
+  recreate_services "$previous_services" || true
+  if wait_ready "$OLD_TAG" "$previous_services"; then
     fail failed_rolled_back "$reason；已退回 $OLD_TAG，服务正常"
   fi
   if docker compose logs --tail=50 backend 2>&1 | grep -q "数据库已执行过本程序没有的迁移"; then
@@ -358,7 +373,9 @@ fi
 
 # ---------- 1. 改 tag、取目标版本的 compose 文件 ----------
 
-previous_services="$(docker compose config --services)" || fail failed "无法读取当前 Compose 服务列表"
+if ! previous_services="$(application_services)" || ! grep -Fxq backend <<< "$previous_services"; then
+  fail failed "无法读取当前 Compose 服务列表"
+fi
 
 [ "$NEW_TAG" != "$OLD_TAG" ] && set_tag "$NEW_TAG"
 
@@ -399,7 +416,7 @@ ensure_agent_token
 
 # ---------- 2. 拉镜像（失败时服务一直没动） ----------
 
-if ! target_services="$(docker compose config --services)" || ! grep -Fxq backend <<< "$target_services"; then
+if ! target_services="$(application_services)" || ! grep -Fxq backend <<< "$target_services"; then
   restore_files
   fail failed "目标 Compose 配置无效，未改动运行中的服务"
 fi
@@ -470,12 +487,12 @@ if grep -Fxq web <<< "$previous_services" && ! grep -Fxq web <<< "$target_servic
   docker compose -f "$COMPOSE_FILE.bak" rm -sf web || rollback "无法释放旧 web 端口"
 fi
 # 新版本起不来时 up -d 本身就会失败，不能让 set -e 直接退出，要走回退
-if ! docker compose up -d $ORPHANS; then
+if ! recreate_services "$target_services"; then
   rollback "新版本启动失败"
 fi
 
 status health running "等待 $NEW_TAG 就绪（最多 $TIMEOUT 秒）"
-if ! wait_ready "$NEW_TAG"; then
+if ! wait_ready "$NEW_TAG" "$target_services"; then
   rollback "新版本在 $TIMEOUT 秒内没有就绪"
 fi
 
