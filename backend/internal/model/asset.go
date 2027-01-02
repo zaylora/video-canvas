@@ -13,7 +13,7 @@ const (
 type Asset struct {
 	ID           uint64  `gorm:"primaryKey;index:idx_assets_user_source_kind_created,priority:5,sort:desc" json:"id"` // 素材 ID
 	UserID       uint64  `gorm:"not null;index;index:idx_assets_user_source_kind_created,priority:1" json:"user_id"`  // 所属用户；后一个索引给生成历史按用户翻页
-	Kind         string  `gorm:"size:16;not null;index:idx_assets_user_source_kind_created,priority:3" json:"kind"`   // image / video / audio
+	Kind         string  `gorm:"size:16;not null;index:idx_assets_user_source_kind_created,priority:3" json:"kind"`   // image / video / audio / document / model3d
 	StorageID    uint64  `gorm:"not null;default:0;index" json:"-"`                                                   // 所在存储（storage_configs.id）；读取、签名、删除都按它找存储
 	StorageKey   string  `gorm:"size:512;not null;uniqueIndex" json:"-"`                                              // 存储内的对象 key，全局唯一（/files/<key> 靠它反查素材）
 	MimeType     string  `gorm:"size:128;not null" json:"mime_type"`                                                  // MIME 类型
@@ -43,7 +43,7 @@ func (Asset) TableName() string { return "assets" }
 // AssetView 返回给前端的素材信息，URL 由存储实现生成（可能是带过期时间的签名地址）。
 type AssetView struct {
 	ID           uint64 `json:"id"`               // 素材 ID
-	Kind         string `json:"kind"`             // image / video / audio
+	Kind         string `json:"kind"`             // image / video / audio / document / model3d
 	Source       string `json:"source,omitempty"` // upload / generated / official
 	URL          string `json:"url"`              // 访问地址
 	MimeType     string `json:"mime_type"`        // MIME 类型

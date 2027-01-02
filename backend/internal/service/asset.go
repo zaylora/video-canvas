@@ -505,53 +505,22 @@ func (s *AssetService) ingest(ctx context.Context, p assetIngest) (*model.Asset,
 	sum := hex.EncodeToString(hasher.Sum(nil))
 
 	// 3. 按 magic bytes 嗅探真实类型，忽略客户端声称的 Content-Type / 扩展名（防止伪装类型）
-	head := make([]byte, assetHeadLen)
-	hn, _ := f.ReadAt(head, 0)
-	mime, ok := sniffAssetMime(head[:hn])
-	if !ok && p.Source == model.AssetSourceUpload {
-		// 用户上传的 .txt / .md：整份读出来按文本判断（上限 20 万字节，不会占多少内存）
-		if _, isDoc := documentMimeOfName(p.FileName); isDoc {
-			if n > maxDocumentBytes {
-				return nil, "", errcode.ErrAssetInvalid.WithText("errors.asset.documentTooLarge", msgDocumentTooLarge, nil)
-			}
-			whole := make([]byte, n)
-			if _, err := f.ReadAt(whole, 0); err != nil && !errors.Is(err, io.EOF) {
-				return nil, "", fmt.Errorf("读取文本文件失败: %w", err)
-			}
-			mime, ok = sniffDocumentMime(p.FileName, whole)
-		}
-	}
-	if !ok && p.FallbackMime != "" {
-		// 仅生成产物：平台声明的类型在白名单内时兜底，内容仍是自己下载的，风险可接受
-		if _, allowed := assetMimeExt[p.FallbackMime]; allowed {
-			mime, ok = p.FallbackMime, true
-		}
-	}
-	if !ok {
-		return nil, "", errcode.ErrAssetInvalid.WithText("errors.asset.typeUnsupported", "不支持的文件类型，仅支持常见的图片、视频、音频格式，以及 .txt、.md 文本", nil)
+	mime, kind, err := identifyIngestedAsset(f, n, p)
+	if err != nil {
+		return nil, "", err
 	}
 
-	// 4. 确定种类：以内容为准；生成产物若与期望种类冲突则拒绝。
-	//    video 与 audio 允许互换，因为 mp4 / webm 容器既可能装视频也可能只装音频
-	kind := assetKindOfMime(mime)
-	if p.Kind != "" && p.Kind != kind {
-		if (p.Kind == "image") != (kind == "image") {
-			return nil, "", errcode.ErrAssetInvalid.WithText("errors.asset.typeMismatch", "产物类型 {{actual}} 与期望的 {{expected}} 不一致", map[string]any{"actual": mime, "expected": p.Kind})
-		}
-		kind = p.Kind
-	}
-
-	// 5. 探测元数据（宽高 / 时长）；探测失败不算错误，对应字段留 0
+	// 4. 探测元数据（宽高 / 时长）；探测失败不算错误，对应字段留 0
 	meta := probeAssetMeta(mime, f, n)
 
-	// 6. 取当前默认存储：本次写入、记录 storage_id、失败清理都用这一份，不会中途再取，
+	// 5. 取当前默认存储：本次写入、记录 storage_id、失败清理都用这一份，不会中途再取，
 	//    所以写入过程中管理员切换默认存储，也不会出现“文件在 A、记录指向 B”
 	h, err := s.stores.Default(ctx)
 	if err != nil {
 		return nil, "", fmt.Errorf("获取默认存储失败: %w", err)
 	}
 
-	// 7. 生成不可猜测的对象 key：{前缀}{用户ID}/{年月}/{随机uuid}{扩展名}
+	// 6. 生成不可猜测的对象 key：{前缀}{用户ID}/{年月}/{随机uuid}{扩展名}
 	//    扩展名取自嗅探结果而不是文件名，避免客户端塞入奇怪的后缀
 	key := fmt.Sprintf("%s%d/%s/%s%s", p.KeyPrefix, p.UserID, s.now().Format("200601"), newAssetUUID(), mimeExt(mime))
 

@@ -176,10 +176,10 @@ func TestSniffAssetMime(t *testing.T) {
 }
 
 func TestAssetMimeExtCoversKinds(t *testing.T) {
-	// 白名单里每个 mime 都必须属于 image / video / audio 三类之一
+	// 白名单里每个 mime 都必须属于 image / video / audio / model3d 之一
 	for mime := range AssetMimeExt {
 		switch AssetKindOfMime(mime) {
-		case "image", "video", "audio":
+		case "image", "video", "audio", "model3d":
 		default:
 			t.Errorf("%s 不属于允许的种类", mime)
 		}

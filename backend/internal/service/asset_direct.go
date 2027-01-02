@@ -75,6 +75,12 @@ func (s *AssetService) CreateUploadIntent(ctx context.Context, userID uint64, in
 		return nil, assetTooLarge(limit)
 	}
 	mimeType := in.MimeType
+	if mimeType == assetMimeGLB {
+		limit = min(limit, maxModel3DBytes)
+		if in.Size > limit {
+			return nil, assetTooLarge(limit)
+		}
+	}
 	ext, ok := assetMimeExt[mimeType]
 	if !ok {
 		// 文档（.txt / .md）：浏览器给 .md 的类型常常是空的或 octet-stream，按文件名补
@@ -84,7 +90,7 @@ func (s *AssetService) CreateUploadIntent(ctx context.Context, userID uint64, in
 			}
 		}
 		if ext, ok = documentMimeExt[mimeType]; !ok {
-			return nil, errcode.ErrAssetInvalid.WithText("errors.asset.typeUnsupported", "不支持的文件类型，仅支持常见的图片、视频、音频格式，以及 .txt、.md 文本", nil)
+			return nil, errcode.ErrAssetInvalid.WithText("errors.asset.typeUnsupported", "不支持的文件类型，仅支持常见的图片、视频、音频、GLB 模型格式，以及 .txt、.md 文本", nil)
 		}
 		if in.Size > maxDocumentBytes {
 			return nil, errcode.ErrAssetInvalid.WithText("errors.asset.documentTooLarge", msgDocumentTooLarge, nil)
@@ -174,21 +180,11 @@ func (s *AssetService) CompleteUpload(ctx context.Context, userID, intentID uint
 		return nil, errcode.ErrUploadSizeMismatch
 	}
 
-	// 6. 只读文件头：按内容嗅探真实类型（不信任客户端声明），探测宽高 / 时长
-	head, err := readHead(ctx, ranger, in.StorageKey, min(info.Size, directHeadLen))
+	// 6. 普通媒体只读文件头，GLB 需要完整校验容器及内嵌资源。
+	mime, meta, err := s.probeDirectUpload(ctx, h, ranger, in, info.Size)
 	if err != nil {
 		return nil, err
 	}
-	mime, ok := sniffAssetMime(head[:min(len(head), assetHeadLen)])
-	if !ok && assetKindOfMime(in.MimeType) == "document" && info.Size <= maxDocumentBytes {
-		// 申请时声明的是文档：整份内容（不超过上限，head 一定读全了）必须是合法的 UTF-8 文本
-		mime, ok = sniffDocumentMime(in.FileName, head)
-	}
-	if !ok {
-		s.discardUpload(ctx, h, in)
-		return nil, errcode.ErrAssetInvalid.WithText("errors.asset.typeUnsupported", "不支持的文件类型，仅支持常见的图片、视频、音频格式，以及 .txt、.md 文本", nil)
-	}
-	meta := probeAssetMeta(mime, bytes.NewReader(head), info.Size)
 
 	// 7. 插入素材行：失败时保留对象和意图，让客户端可以重试；
 	//    并发的重复登记会撞上 storage_key 唯一约束，此时直接返回已登记的那一份
@@ -303,4 +299,41 @@ func (s *AssetService) CleanupUploads(ctx context.Context, limit int) (int, erro
 		cleaned++
 	}
 	return cleaned, nil
+}
+
+// probeDirectUpload 校验直传对象。仅对确定无效的内容清理对象，网络读取失败仍允许重试。
+func (s *AssetService) probeDirectUpload(ctx context.Context, h *storage.Handle, ranger storage.RangeOpener, in *model.AssetUploadIntent, size int64) (string, assetMeta, error) {
+	readSize := min(size, directHeadLen)
+	if in.MimeType == assetMimeGLB {
+		if size > maxModel3DBytes {
+			s.discardUpload(ctx, h, in)
+			return "", assetMeta{}, assetTooLarge(maxModel3DBytes)
+		}
+		readSize = size
+	}
+	head, err := readHead(ctx, ranger, in.StorageKey, readSize)
+	if err != nil {
+		return "", assetMeta{}, err
+	}
+	if in.MimeType == assetMimeGLB && int64(len(head)) != size {
+		return "", assetMeta{}, fmt.Errorf("读取 GLB 对象失败: %w", io.ErrUnexpectedEOF)
+	}
+	mime, ok := sniffAssetMime(head[:min(len(head), assetHeadLen)])
+	if !ok && assetKindOfMime(in.MimeType) == "document" && size <= maxDocumentBytes {
+		// 申请时声明的是文档：整份内容（不超过上限，head 一定读全了）必须是合法的 UTF-8 文本
+		mime, ok = sniffDocumentMime(in.FileName, head)
+	}
+	if !ok {
+		s.discardUpload(ctx, h, in)
+		return "", assetMeta{}, errcode.ErrAssetInvalid.WithText("errors.asset.typeUnsupported", "不支持的文件类型，仅支持常见的图片、视频、音频、GLB 模型格式，以及 .txt、.md 文本", nil)
+	}
+	if (in.MimeType == assetMimeGLB) != (mime == assetMimeGLB) {
+		s.discardUpload(ctx, h, in)
+		return "", assetMeta{}, errcode.ErrAssetInvalid.WithText("errors.asset.glbMismatch", "上传内容与声明的 GLB 模型类型不一致", nil)
+	}
+	if mime == assetMimeGLB && validateGLB(bytes.NewReader(head), size) != nil {
+		s.discardUpload(ctx, h, in)
+		return "", assetMeta{}, errcode.ErrAssetInvalid.WithText("errors.asset.invalidGLB", msgInvalidGLB, nil)
+	}
+	return mime, probeAssetMeta(mime, bytes.NewReader(head), size), nil
 }

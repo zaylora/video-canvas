@@ -245,6 +245,13 @@ docker compose logs agent plugin-runner | grep '<编号>'
 | GET                 | /files/*                                              | 素材稳定地址，不鉴权（靠 key 不可猜测）：素材在本地存储则直接返回文件（支持 Range），在对象存储则现签名并 302 跳转                                                                                                                                                                                                                                                                 |
 | GET                 | /files/*?v=thumb\|poster                              | 素材缩略图 / 视频封面：素材所在存储有已发布的图片处理服务时 302 到厂商的处理地址；没有时读后端在素材入库后异步预生成的 512px JPEG（写在素材所属存储的 `_variants/v1/` 下，本地存储直出、对象存储 302 签名地址），还没生成好或生成失败时缩略图回退原图、封面 404；种类不匹配（图片请求 poster、视频请求 thumb、音频）404                                                                                                                                                                                                           |
 
+### 单文件 GLB 上传
+
+3D 模型仅支持自包含的 glTF 2.0 二进制文件（`.glb`）。请将缓冲区和贴图打包到文件的 BIN 块中。JSON 块的任何层级都不能含有 `uri` 字段，包括以 `data:` 开头的内联资源地址。单文件上限取 50 MiB 和站点上传上限中的较小值。登记成功后，素材的 `kind` 为 `model3d`，`mime_type` 为 `model/gltf-binary`。
+
+- 普通上传时，通过 `POST /api/v1/assets` 的 multipart 字段 `file` 提交文件。后端按实际内容识别格式并校验 GLB 结构。
+- 对象存储直传时，调用 `POST /api/v1/assets/upload-intents`，提供文件名 `file_name`、字节数 `size` 和 `mime_type=model/gltf-binary`。直传后调用 `POST /api/v1/assets/upload-intents/:id/complete`，后端复核大小并回读完整文件，校验类型和 GLB 结构。确认无效的对象会被清理，不登记素材。读取失败时可重试完成请求。
+
 ### AI 管理接口（admin / super_admin）
 
 角色：`user` / `admin`（运营，管模型）/ `super_admin`（运维，装插件、管渠道与 Key）。管理接口读与模型相关写要求 `admin` 或 `super_admin`；

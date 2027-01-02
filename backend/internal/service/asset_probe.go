@@ -36,6 +36,7 @@ var assetMimeExt = map[string]string{
 	"audio/ogg":       ".ogg",
 	"audio/flac":      ".flac",
 	"audio/aac":       ".aac",
+	assetMimeGLB:      ".glb",
 }
 
 // 文档（故事、剧本）：没有 magic bytes，只能按扩展名加「内容是合法 UTF-8 文本」判断，所以单独一张表，
@@ -86,10 +87,13 @@ func sniffDocumentMime(fileName string, content []byte) (string, bool) {
 	return mime, true
 }
 
-// assetKindOfMime 返回 mime 所属的素材种类（image / video / audio / document）。
+// assetKindOfMime 返回 mime 所属的素材种类（image / video / audio / model3d / document）。
 func assetKindOfMime(mime string) string {
 	if _, ok := documentMimeExt[mime]; ok {
 		return "document"
+	}
+	if mime == assetMimeGLB {
+		return assetKindModel3D
 	}
 	if i := strings.IndexByte(mime, '/'); i > 0 {
 		return mime[:i]
@@ -128,6 +132,9 @@ func sniffAssetMime(head []byte) (string, bool) {
 		return "audio/mpeg", true
 	case len(head) >= 12 && string(head[4:8]) == "ftyp":
 		return sniffFtypMime(string(head[8:12]))
+	case len(head) >= 12 && string(head[:4]) == "glTF" && binary.LittleEndian.Uint32(head[4:8]) == 2:
+		// 只放行 glTF 2.0 的二进制容器；完整结构与自包含校验由 validateGLB 完成
+		return assetMimeGLB, true
 	}
 	return "", false
 }
