@@ -56,7 +56,11 @@ docker compose up -d
 ./update.sh --tag 0.4.0   # 升级或回退到指定版本
 ```
 
-它依次执行：改 `IMAGE_TAG` → 取目标版本的 compose 文件 → 拉镜像 → **备份数据库**到 `backups/`（保留最近 3 份）→ 重建 → 等 `/health` 报告目标版本。任何一步失败都会自动退回原来的版本；`./update.sh --help` 查看全部选项。`IMAGE_TAG=latest` 的部署无法确认版本、也无法自动回退，建议改成具体版本号。
+脚本更新 `IMAGE_TAG` 和 Compose 文件，拉取镜像并备份 PostgreSQL 和 Agent 数据，最后重建服务并核对健康状态和版本。两类备份各保留最近 3 份，按时间轮转，始终保留本次备份。新服务启动失败时会尝试回退。使用 `IMAGE_TAG=latest` 时无法可靠确认版本或自动回退，建议固定版本号。
+
+**旧镜像清理**仅在确认从一个正式版升级到更高的正式版且新服务就绪后执行。脚本按 Compose 中的完整仓库路径匹配项目镜像，保留当前版、回退版和所有更新的版本，跳过非正式版标签和任何容器引用的镜像（含已停止的容器）。`--keep-images 4` 可额外保留回退版之前的两个版本。使用 `--no-prune` 跳过本次清理，或在部署目录的 `.env` 设置 `UPDATE_PRUNE_OLD_IMAGES=false` 持续关闭，命令行 `--prune` 可覆盖。清理失败只提示，不回退已成功的升级。
+
+已有部署需先更新部署目录的 `update.sh`。后台一键升级使用 updater 镜像内的脚本，需按下文单独更新 updater 才会生效。
 
 不用脚本时，先手动备份（迁移只向前，没有自动回滚），再把 `.env` 里的 `IMAGE_TAG` 改成目标版本，执行 `docker compose pull && docker compose up -d`：
 

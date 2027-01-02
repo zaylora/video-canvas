@@ -2,7 +2,7 @@
 # 生产环境更新脚本（Linux / macOS），无需克隆仓库，可直接通过管道运行：
 #   curl -fsSL https://raw.githubusercontent.com/zaylora/video-canvas/master/scripts/update.sh | bash
 #
-# 流程：改 IMAGE_TAG → 取目标版本的 compose 文件 → 确保有 Agent 服务令牌 → 拉镜像 → 备份数据库和 Agent 的数据（在线）→ 重建 → 等新版本健康
+# 流程：改 IMAGE_TAG → 取目标版本的 compose 文件 → 确保有 Agent 服务令牌 → 拉镜像 → 备份数据库和 Agent 的数据（在线）→ 重建 → 等新版本健康 → 清理旧项目镜像
 # 任何一步失败都会退回更新前的 IMAGE_TAG 和 compose 文件。后台「一键升级」（updater 容器）调用的也是这个脚本。
 set -euo pipefail
 
@@ -12,7 +12,8 @@ ROOT=""
 TAG=""
 BACKUP=true
 KEEP_BACKUPS=3
-PRUNE=false
+KEEP_IMAGES=2
+PRUNE=""
 TIMEOUT=600
 STATUS_FILE=""
 ORPHANS="--remove-orphans"
@@ -23,7 +24,7 @@ usage() {
 
 部署目录按以下顺序确定：--dir 指定 > 当前目录（含 .env）> 脚本所在目录（含 .env）> ./video-canvas
 
-拉取镜像并重建 backend / plugin-runner / web，数据卷（数据库、素材）保持不变。
+拉取镜像并重建 backend / plugin-runner / web / agent，数据卷（数据库、素材）保持不变。
 新版本 backend 启动时会自动执行数据库迁移；迁移只向前，所以重建前默认先备份数据库。
 任何一步失败都会自动退回更新前的版本。
 
@@ -37,7 +38,9 @@ usage() {
   --status-file PATH   每一步把进度写成 JSON（给后台一键升级读取）
   --keep-orphans       重建时不删除 compose 文件里已经没有的容器（后台一键升级用：回退到没有 updater 的旧版本时，
                        正在执行本脚本的 updater 容器不能被当成孤儿删掉）
-  --prune              完成后清理悬空镜像（会清掉本机所有项目的悬空镜像，默认不清）
+  --keep-images N      每个仓库至少保留 N 个正式版本（含本次与回退版本），默认 2，最少 2
+  --prune              完成后清理本项目未使用的旧版本镜像（默认）
+  --no-prune           跳过本次清理（在 .env 设置 UPDATE_PRUNE_OLD_IMAGES=false 可持续关闭）
   -h, --help           显示帮助
 
 备份位置：部署目录下的 backups/（pre-<版本>-<时间>.dump 是数据库；pre-<版本>-<时间>.agent.sqlite 是 Agent 服务的数据，
@@ -51,11 +54,12 @@ while [ $# -gt 0 ]; do
     --tag)          TAG="${2:?--tag 需要参数}"; shift 2 ;;
     --no-backup)    BACKUP=false; shift ;;
     --keep-backups) KEEP_BACKUPS="${2:?--keep-backups 需要参数}"; shift 2 ;;
+    --keep-images)  KEEP_IMAGES="${2:?--keep-images 需要参数}"; shift 2 ;;
     --timeout)      TIMEOUT="${2:?--timeout 需要参数}"; shift 2 ;;
     --status-file)  STATUS_FILE="${2:?--status-file 需要参数}"; shift 2 ;;
     --prune)        PRUNE=true; shift ;;
     --keep-orphans) ORPHANS=""; shift ;;
-    --no-prune)     PRUNE=false; shift ;; # 兼容旧参数，现在默认就不清理
+    --no-prune)     PRUNE=false; shift ;;
     -h|--help)      usage; exit 0 ;;
     *) echo "[错误] 不支持的参数：$1" >&2; usage >&2; exit 2 ;;
   esac
@@ -63,6 +67,10 @@ done
 TAG="${TAG#v}"
 [ -z "$STATUS_FILE" ] || mkdir -p "$(dirname "$STATUS_FILE")"
 case "$KEEP_BACKUPS" in ''|*[!0-9]*) echo "[错误] --keep-backups 应为正整数" >&2; exit 2 ;; esac
+if ! [[ "$KEEP_IMAGES" =~ ^[1-9][0-9]{0,8}$ ]] || [ "$KEEP_IMAGES" -lt 2 ]; then
+  echo "[错误] --keep-images 应为至少 2 的整数" >&2
+  exit 2
+fi
 case "$TIMEOUT" in ''|*[!0-9]*) echo "[错误] --timeout 应为秒数" >&2; exit 2 ;; esac
 [ "$KEEP_BACKUPS" -ge 1 ] || KEEP_BACKUPS=1
 
@@ -157,6 +165,82 @@ latest_release() {
     | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v?([^"]+)".*/\1/'
 }
 
+# 补齐每段后按字典序比较，避免把 0.10.0 排在 0.9.0 之前。v 前缀不影响版本计数。
+release_key() {
+  local major minor patch
+  [[ "${1#v}" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]] || return 1
+  IFS=. read -r major minor patch <<< "${1#v}"
+  printf '%09d%09d%09d' "$major" "$minor" "$patch"
+}
+
+# Compose 的完整仓库路径决定范围。只选回退版本之前的正式版，跳过预拉取和非版本标签。
+older_images() {
+  local refs="$1" cutoff="$2" repo tag id version
+  while read -r repo tag id; do
+    case "${repo##*/}" in
+      video-canvas-backend|video-canvas-web|video-canvas-agent|video-canvas-updater) ;;
+      *) continue ;;
+    esac
+    grep -Fxq -- "$repo:$NEW_TAG" <<< "$refs" || continue
+    version="$(release_key "$tag")" || continue
+    [[ "$version" < "$cutoff" && -n "$id" ]] || continue
+    printf '%s %s %s %s\n' "$repo" "$version" "$tag" "$id"
+  done
+}
+
+# 先查全所有容器（包括已停止的），任一步查询失败就放弃本轮清理。只按标签移除，不强制删镜像。
+prune_project_images() {
+  local refs rows containers used="" container image repo version tag id last_repo="" last_version="" count=0
+  local running_services service
+  running_services="$(docker compose ps --status running --services)" || return 1
+  for service in postgres redis backend plugin-runner web agent; do
+    grep -Fxq "$service" <<< "$running_services" || return 1
+  done
+  refs="$(docker compose --profile updater config --images)" || return 1
+  [ -n "$refs" ] || return 1
+  rows="$(docker image ls --no-trunc --format '{{.Repository}} {{.Tag}} {{.ID}}' \
+    | older_images "$refs" "$1" | LC_ALL=C sort -k1,1 -k2,2r)" || return 1
+  [ -n "$rows" ] || return 0
+  containers="$(docker container ls -aq --no-trunc)" || return 1
+  while IFS= read -r container; do
+    [ -n "$container" ] || continue
+    image="$(docker container inspect --format '{{.Image}}' "$container")" || return 1
+    [ -n "$image" ] || return 1
+    used+="$image"$'\n'
+  done <<< "$containers"
+
+  while read -r repo version tag id; do
+    if [ "$repo" != "$last_repo" ]; then
+      last_repo="$repo"
+      last_version=""
+      count=2
+    fi
+    if [ "$version" != "$last_version" ]; then
+      last_version="$version"
+      count=$((count + 1))
+    fi
+    [ "$count" -gt "$KEEP_IMAGES" ] || continue
+    grep -Fxq -- "$id" <<< "$used" && continue
+    # 列表生成后标签可能已被重新指向别的镜像。
+    image="$(docker image inspect --format '{{.Id}}' "$repo:$tag")" || return 1
+    [ "$image" = "$id" ] || continue
+    docker image rm --no-prune "$repo:$tag" || echo "[提示] 无法清理旧镜像 $repo:$tag，已继续。" >&2
+  done <<< "$rows"
+}
+
+# 版本号排在时间前面，不能直接按文件名排序。只轮转脚本的备份，并始终保留这次刚写好的文件。
+rotate_backups() {
+  local suffix="$1" newest="$2" file name
+  for file in "$ROOT"/backups/pre-*."$suffix"; do
+    [ -f "$file" ] && [ "$file" != "$newest" ] || continue
+    name="${file##*/}"
+    [[ "${name%."$suffix"}" =~ ^pre-[a-zA-Z0-9._-]+-([0-9]{14})$ ]] || continue
+    printf '%s %s\n' "${BASH_REMATCH[1]}" "$name"
+  done | LC_ALL=C sort -r | tail -n +"$KEEP_BACKUPS" | while read -r _ name; do
+    rm -f "$ROOT/backups/$name" || echo "[提示] 无法清理旧备份 $name" >&2
+  done
+}
+
 OLD_TAG="$(env_value IMAGE_TAG)"
 OLD_TAG="${OLD_TAG:-latest}"
 if [ -z "$TAG" ]; then
@@ -164,6 +248,8 @@ if [ -z "$TAG" ]; then
   [ -n "$TAG" ] || fail failed "无法从 GitHub 获取最新版本号，请用 --tag 指定，如 --tag 0.4.0"
 fi
 NEW_TAG="$TAG"
+PRUNE="${PRUNE:-${UPDATE_PRUNE_OLD_IMAGES:-$(env_value UPDATE_PRUNE_OLD_IMAGES)}}"
+PRUNE="${PRUNE:-true}"
 PG_USER="$(env_value POSTGRES_USER)"; PG_USER="${PG_USER:-postgres}"
 PG_DB="$(env_value POSTGRES_DB)"; PG_DB="${PG_DB:-video_canvas}"
 
@@ -235,6 +321,14 @@ rollback() {
   fail failed_needs_attention "$reason；退回 $OLD_TAG 后服务仍未就绪，请查看 docker compose logs backend agent 手动排查"
 }
 
+# 升级前确认真实运行版本，避免 .env 与正在运行的版本不一致时误清回退镜像。
+prune_before=""
+if [ "$PRUNE" = true ] && previous="$(release_key "$OLD_TAG")" && target="$(release_key "$NEW_TAG")" &&
+    [[ "$previous" < "$target" ]]; then
+  running="$(health_version)"
+  if [ "${running#v}" = "${OLD_TAG#v}" ]; then prune_before="$previous"; fi
+fi
+
 # ---------- 1. 改 tag、取目标版本的 compose 文件 ----------
 
 [ "$NEW_TAG" != "$OLD_TAG" ] && set_tag "$NEW_TAG"
@@ -294,10 +388,6 @@ if [ "$BACKUP" = true ]; then
     restore_files
     fail failed "备份数据库失败，已中止更新（服务未改动）；确认 postgres 容器在运行，或用 --no-backup 跳过备份"
   fi
-  # 只保留最近 KEEP_BACKUPS 份（文件名带时间，按名字排序即按时间）
-  ls -1 "$ROOT"/backups/pre-*.dump 2>/dev/null | sort -r | tail -n +"$((KEEP_BACKUPS + 1))" | while IFS= read -r old; do
-    rm -f "$old"
-  done
 else
   echo "[提示] 已跳过数据库备份（--no-backup）。" >&2
 fi
@@ -328,13 +418,14 @@ backup_agent() {
     fail failed "备份 Agent 数据失败，已中止更新（服务未改动）；目标版本的镜像里需要有备份命令（dist/backup-cli.js），或用 --no-backup 跳过备份"
   fi
   mv -f "$tmp" "$AGENT_BACKUP_FILE"
-  ls -1 "$ROOT"/backups/pre-*.agent.sqlite 2>/dev/null | sort -r | tail -n +"$((KEEP_BACKUPS + 1))" | while IFS= read -r old; do
-    rm -f "$old"
-  done
 }
 
 if [ "$BACKUP" = true ]; then
   backup_agent
+  rotate_backups dump "$BACKUP_FILE" || echo "[提示] 数据库旧备份清理未完成。" >&2
+  if [ -n "$AGENT_BACKUP_FILE" ]; then
+    rotate_backups agent.sqlite "$AGENT_BACKUP_FILE" || echo "[提示] Agent 旧备份清理未完成。" >&2
+  fi
 fi
 
 # ---------- 4. 重建并等新版本就绪 ----------
@@ -351,9 +442,11 @@ if ! wait_ready "$NEW_TAG"; then
 fi
 
 rm -f "$COMPOSE_FILE.bak"
-if [ "$PRUNE" = true ]; then
-  echo "==> 清理悬空镜像"
-  docker image prune --force >/dev/null
+if [ -n "$prune_before" ]; then
+  echo "==> 清理本项目旧镜像，保护当前版本 $NEW_TAG 和回退版本 $OLD_TAG"
+  prune_project_images "$prune_before" || echo "[提示] 无法核对镜像或容器，已停止清理。升级成功。" >&2
+elif [ "$PRUNE" != false ]; then
+  echo "[提示] 未确认正式版本向前升级或清理配置无效，跳过镜像清理。" >&2
 fi
 
 echo

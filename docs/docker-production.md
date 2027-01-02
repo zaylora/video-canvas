@@ -58,7 +58,11 @@ The recommended way to upgrade is the `update.sh` script in your deployment dire
 ./update.sh --tag 0.4.0   # Upgrade or roll back to a specific version
 ```
 
-It runs these steps in order: update `IMAGE_TAG` → fetch the Compose file for the target version → pull images → **back up the database** to `backups/` (keeping the latest 3) → recreate containers → wait until `/health` reports the target version. If any step fails, it rolls back to the original version automatically. Run `./update.sh --help` for all options. Deployments using `IMAGE_TAG=latest` cannot confirm the version or roll back automatically, so pin a specific version instead.
+The script updates `IMAGE_TAG` and the Compose file, pulls images, backs up PostgreSQL and Agent data, recreates the services and checks health and version. It keeps the three most recent backups of each kind by timestamp, protecting the new backup even on downgrade. If startup fails, it attempts a rollback. Pin a release because `latest` prevents reliable version checking and rollback.
+
+**Image cleanup** runs only after a verified upgrade between stable releases with healthy services. It matches the full project image repository paths in Compose and keeps the running version, the rollback version and all newer releases. It skips non-release tags and images referenced by any container, including stopped containers. Use `--keep-images 4` to retain two more releases before the rollback version. Use `--no-prune` once or set `UPDATE_PRUNE_OLD_IMAGES=false` in the deployment `.env` to disable cleanup until overridden with `--prune`. A cleanup failure produces a warning and the upgrade remains successful.
+
+For existing deployments, refresh the local `update.sh` first. One-click upgrades use the embedded script, so refresh the updater container separately as described below.
 
 Without the script, back up manually first (migrations only go forward and are never rolled back automatically), then change `IMAGE_TAG` in `.env` to the target version and run `docker compose pull && docker compose up -d`:
 
