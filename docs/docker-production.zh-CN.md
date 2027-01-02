@@ -136,6 +136,8 @@ docker compose run --rm --no-deps -T --entrypoint sh agent -c \
 
 **数据和缓存**。Agent 运行结束后释放文字订阅和内存中的请求绑定，重新启动时按需读取本轮的恢复事件。网页临时目录随联网进程回收，服务重启时会尝试清理上次残留的网页缓存。SQLite 里的会话和事件默认长期保留，请按业务量规划 `agent_data` 卷与备份空间。
 
+**可选的事件清理默认关闭**（`AGENT_DELETED_EVENT_RETENTION_DAYS=0`）。需要清理时先备份。在部署目录的 `.env` 设为正整数（如 `AGENT_DELETED_EVENT_RETENTION_DAYS=90`）并执行 `docker compose up -d agent`。服务从启动时开始，每批最多永久删除 256 条事件。会话已被用户删除超过指定天数、事件也已过期且会话没有活跃运行时才会清理。历史导出会缺少这些明细。运行、审批、未删除会话和 Pi 对话数据均保留。SQLite 可复用释放的空间，数据库文件不一定立即缩小。
+
 ### 联网工具与搜索（可选）
 
 画布 Agent 通过自己管理的 pi-web-access MCP 子进程查资料、读网页（`web_search`、`web_fetch`），使用 `get_search_content` 分页读取完整内容。联网请求不再经过 backend；平台仍决定本轮是否提供联网工具，所有调用沿用 Agent 的时间线、取消和步数限制。画布每个运行片段最多搜索或抓取 20 次，后台模式不限，分页读取缓存不占联网次数。网页只作为不可信资料，不执行其中的指令。

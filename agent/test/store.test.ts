@@ -1011,3 +1011,45 @@ test(
     );
   }),
 );
+
+test(
+  "事件保留只针对删除超过期限且没有活跃运行的会话，分批清理，保留运行和审批",
+  withStore((s, clock) => {
+    const create = (status: string) => {
+      const sess = newSession(s);
+      const run = newRun(s, sess.id, { status });
+      s.appendEvent(sess.id, run.id, "message.user", { text: "hello" });
+      return { sess, run };
+    };
+    const old = create("succeeded");
+    const approval = s.createApproval({
+      runId: old.run.id,
+      sessionId: old.sess.id,
+      canvasId: "7",
+      userId: "1",
+      kind: "generate",
+      toolCallId: "call_1",
+      payload: {},
+      quoteCredits: 0,
+      status: "approved",
+      expiresAt: clock.t + 86400000,
+    });
+    const visible = create("succeeded");
+    const recent = create("succeeded");
+    const active = create("waiting_input");
+    for (let i = 0; i < 256; i++) s.appendEvent(old.sess.id, old.run.id, "tool.start", { i });
+    s.deleteSession("1", old.sess.id);
+    s.deleteSession("1", active.sess.id);
+    clock.tick(31 * 86400000);
+    s.deleteSession("1", recent.sess.id);
+    assert.equal(s.purgeDeletedEvents(0), 0);
+    assert.equal(s.purgeDeletedEvents(30), 256);
+    assert.equal(s.purgeDeletedEvents(30), 1);
+    assert.equal(s.purgeDeletedEvents(30), 0);
+    assert.equal(s.listRunEvents(old.run.id).length, 0);
+    assert.equal(s.getRunById(old.run.id).status, "succeeded");
+    assert.equal(s.getApproval("1", approval.id).status, "approved");
+    for (const other of [visible, recent, active])
+      assert.equal(s.listRunEvents(other.run.id).length, 1);
+  }),
+);

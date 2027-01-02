@@ -413,6 +413,23 @@ export class AgentStore {
     ).map(eventOf);
   }
 
+  /** 仅在运维启用时分批清理已软删会话的事件。使用会话索引，避免遍历所有事件正文。 */
+  purgeDeletedEvents(days: number): number {
+    if (!Number.isSafeInteger(days) || days <= 0) return 0;
+    const cutoff = this.#now() - days * 86_400_000;
+    return this.#run(
+      `DELETE FROM agent_events WHERE id IN (
+        SELECT e.id FROM agent_sessions s CROSS JOIN agent_events e ON e.session_id = s.id
+        WHERE s.deleted_at < ? AND e.created_at < ?
+          AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id = s.id
+                          AND r.status IN ('queued','running','waiting_approval','waiting_input'))
+        LIMIT 256
+      )`,
+      cutoff,
+      cutoff,
+    );
+  }
+
   /** 只读本轮恢复需要的事件，按会话序号逐条处理，避免重启时物化整个会话的历史。 */
   *recoveryEvents(sessionId: string, runId: string): Generator<AgentEventRecord> {
     const query = this.#q(

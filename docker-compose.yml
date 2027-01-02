@@ -146,6 +146,8 @@ services:
       AGENT_LISTEN: 0.0.0.0:8090
       # 数据文件、backend 的平台 API 地址、对外 ID 的编码密钥、重启后自动续跑的窗口（秒）
       AGENT_DB_PATH: /data/agent.sqlite
+      # 仅清理已删除会话的过期事件。默认关闭，启用前请备份。
+      AGENT_DELETED_EVENT_RETENTION_DAYS: ${AGENT_DELETED_EVENT_RETENTION_DAYS:-0}
       AGENT_BRIDGE_URL: http://backend:47001
       AGENT_ID_KEY: ${AGENT_ID_KEY:-id_key}
       AGENT_RESUME_WINDOW_SECONDS: ${AGENT_RESUME_WINDOW_SECONDS:-300}

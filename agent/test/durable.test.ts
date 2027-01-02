@@ -338,3 +338,12 @@ test("ID 密钥自检：和 Go 一致 /health 是 200；不一致 /health 是 50
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("已删除会话的事件清理需显式设置保留天数", () => {
+  assert.equal(configFromEnv(base).deletedEventRetentionDays, 0);
+  const config = (value: string) =>
+    configFromEnv({ ...base, AGENT_DELETED_EVENT_RETENTION_DAYS: value });
+  assert.equal(config("30").deletedEventRetentionDays, 30);
+  for (const value of ["-1", "2.5", "thirty"])
+    assert.throws(() => config(value), /AGENT_DELETED_EVENT_RETENTION_DAYS/);
+});

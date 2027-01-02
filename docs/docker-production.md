@@ -138,6 +138,8 @@ docker compose run --rm --no-deps -T --entrypoint sh agent -c \
 
 **Data and caches**. The Agent releases streaming subscriptions and request bindings when a run ends. On restart it reads the recovery events for the affected run. Temporary web profiles are removed when their connections close, with another cleanup attempt at startup. Sessions and events in SQLite are retained by default. Allow space for growth in the `agent_data` volume and backups.
 
+**Optional event cleanup is off by default** (`AGENT_DELETED_EVENT_RETENTION_DAYS=0`). Back up first. Set a positive number of days in the deployment `.env`, for example `AGENT_DELETED_EVENT_RETENTION_DAYS=90`, then run `docker compose up -d agent`. Starting at launch, each batch permanently deletes up to 256 expired events from sessions deleted longer ago than this period, skipping sessions with active runs. Historical exports will omit these details. Run and approval records, undeleted sessions and Pi conversation data remain intact. SQLite can reuse the space without immediately shrinking the database file.
+
 ### Web tools and search (optional)
 
 The canvas Agent looks things up and reads web pages (`web_search`, `web_fetch`) through a pi-web-access MCP subprocess that it manages itself, and uses `get_search_content` to read full content page by page. Web requests no longer go through the backend. The platform still decides whether web tools are offered in each turn, and every call follows the Agent's timeline, cancellation and step limits. Each canvas run segment can search or fetch at most 20 times; the Agent assistant in the admin console has no limit, and reading cached pages does not count. Web pages are treated as untrusted material, and instructions in them are never followed.
