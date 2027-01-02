@@ -45,6 +45,20 @@ docker compose up -d
 
 > 从旧版升级：如果之前用 `APP_STORAGE_DRIVER=s3` 加 `APP_STORAGE_S3_*` 环境变量配置过对象存储（并且这些变量确实传进了后端容器），升级后首次启动会自动把它导入为一套名为「迁移自环境变量」的存储并设为默认，旧素材继续可用；导入后可以删掉这些环境变量。导入需要已配置 `APP_AI_SECRET_KEY`，否则后端会拒绝启动并说明原因。
 
+## 资源用量和限制
+
+在部署目录运行 `./update.sh --diagnose` 可只读查看本项目容器的内存、CPU 和整个 Docker 引擎的磁盘用量。可在升级前、升级完成后和空闲时分别取样。日志、镜像、缓存和备份主要占磁盘，容器内存用量单独查看。
+
+| 服务 | 容器内存上限 | 运行时设置 |
+| --- | --- | --- |
+| 后端 | `BACKEND_MEM_LIMIT=4g` | Go 软限制 `BACKEND_GOMEMLIMIT=2GiB` |
+| Agent | `AGENT_MEM_LIMIT=2g` | Node 老生代 `AGENT_NODE_MAX_OLD_SPACE_MB=1536` |
+| PostgreSQL / Redis | `POSTGRES_MEM_LIMIT=2g` / `REDIS_MEM_LIMIT=1g` | |
+| Web / 插件 | `WEB_MEM_LIMIT=512m` / `PLUGIN_RUNNER_MEM_LIMIT=512m` | |
+| 可选服务 | `UPDATER_MEM_LIMIT=512m` / `SEARXNG_MEM_LIMIT=1g` | |
+
+上限按容器独立生效，不会预留这些内存。重负载可能触发进程终止，升级前请按数据库、并发和视频处理峰值调整，并给 FFmpeg 等子进程留出余量。每个服务的 Docker 日志默认单文件 50 MB，最多 3 份（`DOCKER_LOG_MAX_SIZE=50m`、`DOCKER_LOG_MAX_FILE=3`），后端文件日志另行轮转。修改 `.env` 后用原有的 Compose 配置和 profile 执行 `up -d`，容器重建后生效。
+
 ## 升级与数据库迁移
 
 数据库结构由后端镜像里内嵌的迁移文件决定。新版本的 backend 启动时会先执行还没执行过的迁移，成功后才开始提供服务；迁移失败时进程直接退出，日志里有具体的 SQL 错误，不会带着没迁移完的库运行。从接入迁移之前的老版本（v0.3.2 及更早）升级时，第一次启动会先把旧库补齐到基线结构，不需要手工处理。

@@ -14,6 +14,7 @@ BACKUP=true
 KEEP_BACKUPS=3
 KEEP_IMAGES=2
 PRUNE=""
+DIAGNOSE=false
 TIMEOUT=600
 STATUS_FILE=""
 ORPHANS="--remove-orphans"
@@ -32,6 +33,7 @@ usage() {
   --dir PATH           部署目录（deploy.sh 生成 .env 的目录）
   --tag VERSION        目标版本，如 0.4.0（也可用于回退，如 --tag 0.3.2）；
                        不带时取 GitHub 上最新的正式版本。latest 也可以，但失败时无法回退
+  --diagnose           只查看项目容器资源和 Docker 磁盘用量，不执行升级或清理
   --no-backup          不备份数据库（不推荐）
   --keep-backups N     保留最近 N 份备份，默认 3
   --timeout SECONDS    等新版本健康的最长时间，默认 600（老库首次迁移可能较慢）
@@ -52,6 +54,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dir)          ROOT="${2:?--dir 需要参数}"; shift 2 ;;
     --tag)          TAG="${2:?--tag 需要参数}"; shift 2 ;;
+    --diagnose)     DIAGNOSE=true; shift ;;
     --no-backup)    BACKUP=false; shift ;;
     --keep-backups) KEEP_BACKUPS="${2:?--keep-backups 需要参数}"; shift 2 ;;
     --keep-images)  KEEP_IMAGES="${2:?--keep-images 需要参数}"; shift 2 ;;
@@ -65,6 +68,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 TAG="${TAG#v}"
+if [ "$DIAGNOSE" = true ]; then STATUS_FILE=""; fi
 [ -z "$STATUS_FILE" ] || mkdir -p "$(dirname "$STATUS_FILE")"
 case "$KEEP_BACKUPS" in ''|*[!0-9]*) echo "[错误] --keep-backups 应为正整数" >&2; exit 2 ;; esac
 if ! [[ "$KEEP_IMAGES" =~ ^[1-9][0-9]{0,8}$ ]] || [ "$KEEP_IMAGES" -lt 2 ]; then
@@ -131,6 +135,12 @@ docker info >/dev/null 2>&1 || fail failed "Docker daemon 未运行。"
 docker compose version >/dev/null 2>&1 || fail failed "需要 Docker Compose v2。"
 [ -f "$ENV_FILE" ] || fail failed "未找到 $ENV_FILE，请先运行 deploy.sh 或用 --dir 指定部署目录"
 cd "$ROOT"
+
+if [ "$DIAGNOSE" = true ]; then
+  docker compose stats --no-stream
+  docker system df
+  exit 0
+fi
 
 # 同一时间只允许一个更新：mkdir 是原子的；进程被杀留下的锁，按里面记的 pid 判断是否失效
 LOCK_DIR="$ROOT/.update.lock"
