@@ -65,6 +65,7 @@ func (e *env) deploy(args ...string) (string, error) {
 	}
 	cmd := exec.Command("bash", append([]string{"../../../../scripts/deploy.sh", "--dir", e.root}, args...)...)
 	cmd.Env = []string{"PATH=" + e.bin + ":" + os.Getenv("PATH"), "FAKE_DIR=" + e.fake, "HOME=" + e.root}
+	cmd.Env = append(cmd.Env, e.exported...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

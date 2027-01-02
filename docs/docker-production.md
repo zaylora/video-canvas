@@ -62,6 +62,8 @@ These per-container ceilings reserve no memory. Heavy workloads can trigger proc
 
 ## Migrating from the separate web image
 
+If you preconfigure only secrets, `deploy.sh` writes the selected version to `.env` on first install. Use `--tag` to choose a version and avoid exporting `IMAGE_TAG` in your shell. Both scripts let Compose read the deployment directory’s `.env`, including the original version during rollback.
+
 Rerunning `deploy.sh` in an existing installation reuses its version and Compose file. For the first upgrade, refresh the script and run it once from the deployment directory. Older scripts and the older admin updater wait for a separate `web` service and can trigger a rollback. Keep the previous images, `.env`, volumes and keys.
 
 ```bash

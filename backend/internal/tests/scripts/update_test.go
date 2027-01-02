@@ -23,6 +23,10 @@ case "$1" in
   info) exit 0 ;;
   compose)
     shift
+    if [ "$1" = pull ] || [ "$1" = up ]; then
+      pinned="$(sed -n 's/^IMAGE_TAG=//p' .env | tail -n 1)"
+      echo "$1 ${IMAGE_TAG-${pinned:-latest}}" >> "$FAKE_DIR/resolved_tags"
+    fi
     case "$1" in
       version) exit 0 ;;
       --profile)
@@ -78,10 +82,11 @@ const unifiedHealth = "backend healthy\nagent healthy\nplugin-runner healthy\npo
 const sqliteDump = "SQLite format 3\x00fake-agent-data"
 
 type env struct {
-	t    *testing.T
-	root string // 部署目录
-	fake string // 假 docker 的状态目录
-	bin  string
+	t        *testing.T
+	root     string // 部署目录
+	fake     string // 假 docker 的状态目录
+	bin      string
+	exported []string
 }
 
 func newEnv(t *testing.T) *env {
@@ -122,6 +127,7 @@ func (e *env) run(args ...string) (string, int, map[string]string) {
 	status := filepath.Join(e.root, "status.json")
 	cmd := exec.Command("bash", append([]string{script, "--dir", e.root, "--status-file", status}, args...)...)
 	cmd.Env = []string{"PATH=" + e.bin + ":" + os.Getenv("PATH"), "FAKE_DIR=" + e.fake, "HOME=" + e.root}
+	cmd.Env = append(cmd.Env, e.exported...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	var ee *exec.ExitError

@@ -164,7 +164,7 @@ set_tag() {
   if grep -qE '^IMAGE_TAG=' "$ENV_FILE"; then
     sed -i.bak "s|^IMAGE_TAG=.*|IMAGE_TAG=$1|" "$ENV_FILE" && rm -f "$ENV_FILE.bak"
   else
-    echo "IMAGE_TAG=$1" >> "$ENV_FILE"
+    printf '\nIMAGE_TAG=%s\n' "$1" >> "$ENV_FILE"
   fi
 }
 
@@ -254,7 +254,10 @@ rotate_backups() {
   done
 }
 
-OLD_TAG="$(env_value IMAGE_TAG)"
+# Compose 优先读取 shell 环境变量。升级和回退必须使用脚本每一步写入 .env 的版本。
+unset IMAGE_TAG
+OLD_TAG_RAW="$(env_value IMAGE_TAG)"
+OLD_TAG="$(printf '%s' "$OLD_TAG_RAW" | tr -d "\r\"'")"
 OLD_TAG="${OLD_TAG:-latest}"
 if [ -z "$TAG" ]; then
   TAG="$(latest_release || true)"
@@ -277,7 +280,7 @@ fi
 COMPOSE_REPLACED=false
 
 restore_files() {
-  [ "$NEW_TAG" != "$OLD_TAG" ] && set_tag "$OLD_TAG"
+  [ "$NEW_TAG" != "$OLD_TAG" ] && set_tag "${OLD_TAG_RAW:-latest}"
   if [ "$COMPOSE_REPLACED" = true ] && [ -f "$COMPOSE_FILE.bak" ]; then
     mv -f "$COMPOSE_FILE.bak" "$COMPOSE_FILE"
   fi
@@ -323,7 +326,7 @@ wait_ready() {
   while true; do
     if services_ready "$services"; then
       ver="$(health_version)"
-      if [ "$want" = "latest" ] || [ "${ver#v}" = "$want" ]; then
+      if [ "$want" = "latest" ] || [ "${ver#v}" = "${want#v}" ]; then
         return 0
       fi
     fi

@@ -37,6 +37,7 @@ rand() { openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -t
 # 重新安装已有部署时，不能用新版 Compose 覆盖旧版固定标签的服务定义。
 # 例如旧版只有 video-canvas-backend 等镜像，直接套用统一镜像的 Compose 会拉取失败。
 reuse_compose=false
+pinned=""
 if [ -f "$DIR/.env" ]; then
   pinned="$(sed -n 's/^IMAGE_TAG=//p' "$DIR/.env" | tail -n 1 | tr -d "\r\"'")"
   if [ -f "$DIR/docker-compose.yml" ]; then
@@ -63,6 +64,8 @@ if [ -z "$TAG" ]; then
   [ -n "$TAG" ] || { echo "[错误] 无法从 GitHub 获取最新版本号，请用 --tag 指定，如 --tag 0.4.0" >&2; exit 1; }
 fi
 TAG="${TAG#v}"
+# Compose 对 shell 变量的优先级高于 .env，避免覆盖 --tag 选定的版本。
+unset IMAGE_TAG
 REF="v$TAG"
 [ "$TAG" = "latest" ] && REF="master"
 
@@ -80,6 +83,13 @@ curl -fsSL "$RAW/master/scripts/update.sh" -o update.sh && chmod +x update.sh ||
 
 if [ -f .env ]; then
   echo "==> 沿用已有 .env（不重新生成密钥）"
+  # 只预配了密钥、尚无部署文件时，把本次选择的版本写入，不能让 Compose 回落到 latest。
+  if [ -z "$pinned" ]; then
+    if grep -q '^IMAGE_TAG=' .env; then
+      sed -i.bak '/^IMAGE_TAG=/d' .env && rm -f .env.bak
+    fi
+    printf '\nIMAGE_TAG=%s\n' "$TAG" >> .env
+  fi
 else
   echo "==> 生成 .env"
   (umask 077; cat > .env <<EOF
