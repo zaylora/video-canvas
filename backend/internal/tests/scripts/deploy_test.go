@@ -21,16 +21,50 @@ func TestDeploy_MatchesComposeEntry(t *testing.T) {
 				e.set("running", "backend\nagent\nplugin-runner\npostgres\nredis\n")
 				e.set("health", "backend healthy\nagent healthy\nplugin-runner healthy\n")
 			}
-			// 未就绪时立即失败，避免等待部署脚本的三分钟超时。
-			if err := os.WriteFile(filepath.Join(e.bin, "sleep"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.Command("bash", "../../../../scripts/deploy.sh", "--dir", e.root, "--tag", "1.0.0", "--port", "18080")
-			cmd.Env = []string{"PATH=" + e.bin + ":" + os.Getenv("PATH"), "FAKE_DIR=" + e.fake, "HOME=" + e.root}
-			out, err := cmd.CombinedOutput()
-			if err != nil || !strings.Contains(string(out), "部署完成：http://localhost:18080") {
+			out, err := e.deploy("--tag", "1.0.0", "--port", "18080")
+			if err != nil || !strings.Contains(out, "部署完成：http://localhost:18080") {
 				t.Fatalf("部署 %s 失败 %v\n%s", layout, err, out)
 			}
 		})
 	}
+}
+
+// 旧目录再次运行安装命令时，不能给固定在旧版本的镜像换上新版服务定义。
+func TestDeploy_ExistingInstallation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		conflict bool
+	}{
+		{"未指定版本时沿用原部署", nil, false},
+		{"指定另一版本时提示改用升级脚本", []string{"--tag", "1.1.0"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.fetchCompose("unified")
+			before := mustRead(t, filepath.Join(e.root, ".env"))
+			out, err := e.deploy(tc.args...)
+			if tc.conflict {
+				if err == nil || !strings.Contains(out, "update.sh") || strings.Contains(e.calls(), "compose pull") {
+					t.Fatalf("不能跨版本直接覆盖部署：%v %s", err, out)
+				}
+			} else if err != nil || !strings.Contains(out, "部署完成") {
+				t.Fatalf("应可离线确定已部署版本：%v %s", err, out)
+			}
+			if got := mustRead(t, filepath.Join(e.root, "docker-compose.yml")); got != "legacy\n" || mustRead(t, filepath.Join(e.root, ".env")) != before {
+				t.Fatal("原来的版本、密钥和 Compose 必须保持一致")
+			}
+		})
+	}
+}
+
+func (e *env) deploy(args ...string) (string, error) {
+	e.t.Helper()
+	if err := os.WriteFile(filepath.Join(e.bin, "sleep"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	cmd := exec.Command("bash", append([]string{"../../../../scripts/deploy.sh", "--dir", e.root}, args...)...)
+	cmd.Env = []string{"PATH=" + e.bin + ":" + os.Getenv("PATH"), "FAKE_DIR=" + e.fake, "HOME=" + e.root}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }

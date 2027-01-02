@@ -60,7 +60,7 @@ These per-container ceilings reserve no memory. Heavy workloads can trigger proc
 
 ## Migrating from the separate web image
 
-For the first upgrade, refresh the script and run it once from the deployment directory. Older scripts and the older admin updater wait for a separate `web` service and can trigger a rollback. Keep the previous images, `.env`, volumes and keys.
+Rerunning `deploy.sh` in an existing installation reuses its version and Compose file. For the first upgrade, refresh the script and run it once from the deployment directory. Older scripts and the older admin updater wait for a separate `web` service and can trigger a rollback. Keep the previous images, `.env`, volumes and keys.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zaylora/video-canvas/master/scripts/update.sh -o update.sh && chmod +x update.sh && ./update.sh

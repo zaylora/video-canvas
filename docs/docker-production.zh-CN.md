@@ -58,7 +58,7 @@ docker compose up -d
 
 ## 从独立 Web 镜像迁移
 
-首次切换时，在部署目录更新脚本并执行一次命令行升级。旧脚本和旧版后台升级器会一直等独立的 `web` 服务，可能触发回退。请保留旧版本镜像和原有的 `.env`、数据卷及密钥。
+在已有部署目录再次运行 `deploy.sh` 会沿用原有版本和 Compose 文件。首次切换时，在部署目录更新脚本并执行一次命令行升级。旧脚本和旧版后台升级器会一直等独立的 `web` 服务，可能触发回退。请保留旧版本镜像和原有的 `.env`、数据卷及密钥。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zaylora/video-canvas/master/scripts/update.sh -o update.sh && chmod +x update.sh && ./update.sh
