@@ -584,6 +584,7 @@ test.each([
       expect(dialog?.textContent?.includes("发送生成")).toBe(showCredits);
       expect(dialog?.textContent?.includes("撤销 / 重做")).toBe(role !== "viewer");
       expect(dialog?.textContent).toContain("适应画布");
+      expect(dialog?.textContent?.includes("Shift + 拖空白")).toBe(role !== "viewer");
       const taskButton = view.container.querySelector('[aria-label="任务历史"]');
       expect(taskButton !== null).toBe(role !== "viewer");
       if (role !== "viewer") {
@@ -666,6 +667,7 @@ test.each(["owner", "editor"] as const)(
       const capsule = view.container.querySelector(
         '[data-position="left-center"] [data-slot="chrome-pill"]',
       );
+      const smart = capsule?.querySelector('[aria-label="智能"]');
       const select = capsule?.querySelector('[aria-label="选择"]');
       const pan = capsule?.querySelector('[aria-label="抓手"]');
       const workspace = view.container.querySelector("[data-tool]");
@@ -673,7 +675,10 @@ test.each(["owner", "editor"] as const)(
         dom.act(async () => {
           window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
         });
-      expect(select?.getAttribute("aria-checked")).toBe("true");
+      expect(smart?.getAttribute("aria-checked")).toBe("true");
+      expect(smart?.getAttribute("aria-description")).toContain("Shift");
+      expect(workspace?.getAttribute("data-tool")).toBe("smart");
+      expect(select?.getAttribute("aria-checked")).toBe("false");
       expect(pan?.getAttribute("aria-checked")).toBe("false");
       await dom.click(pan);
       expect(workspace?.getAttribute("data-tool")).toBe("pan");
@@ -684,6 +689,11 @@ test.each(["owner", "editor"] as const)(
       expect(pan?.getAttribute("aria-checked")).toBe("true");
       await press("v");
       expect(select?.getAttribute("aria-checked")).toBe("true");
+      await press("Escape");
+      expect(smart?.getAttribute("aria-checked")).toBe("true");
+      await press("h");
+      await dom.click(smart);
+      expect(workspace?.getAttribute("data-tool")).toBe("smart");
     } finally {
       await view.unmount();
       await new Promise<void>((resolve) => dom.win.requestAnimationFrame(() => resolve()));

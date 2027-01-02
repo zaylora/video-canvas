@@ -10,6 +10,7 @@ import {
   applyVoiceAudio,
   characterDisplayName,
   characterRefsOfNode,
+  clearVoice,
   DEFAULT_LOOK,
   emptyCharacter,
   MAX_EXTRAS,
@@ -644,5 +645,46 @@ describe("applyVoiceAudio：绑定时记下音色名", () => {
     expect(
       applyVoiceAudio(role, { id: "7", url: "/a/7.mp3", fileName: null }, "upload").voice,
     ).not.toHaveProperty("name");
+  });
+});
+
+describe("clearVoice：取消音色只解绑，不删素材", () => {
+  const role: NodeCharacter = character({
+    voicePrompt: "低沉悠长的石质女声低吟",
+    extras: [{ assetId: "5", src: "/a/5.png" }],
+  });
+
+  test("绑定库里、生成的音色时也能取消（以前只有上传的音色能删）", () => {
+    for (const origin of ["library", "generated"] as const) {
+      const bound = applyVoiceAudio(role, { id: "238", url: "/a/238.mp3" }, origin);
+      const out = clearVoice(bound);
+      expect(out.voice).toBeNull();
+    }
+  });
+
+  test("只把 voice 置空，其余角色设定原样保留", () => {
+    const bound = applyVoiceAudio(
+      role,
+      { id: "238", url: "/a/238.mp3", fileName: "贴心女声" },
+      "library",
+    );
+    const out = clearVoice(bound);
+    expect(out).toEqual({ ...bound, voice: null });
+    expect(out.voicePrompt).toBe("低沉悠长的石质女声低吟");
+    expect(out.extras).toEqual([{ assetId: "5", src: "/a/5.png" }]);
+  });
+
+  test("本来就没有音色时原样返回同一个对象，调用方可以据此跳过写节点", () => {
+    expect(clearVoice(role)).toBe(role);
+  });
+
+  test("取消后绑定引用里不再带音色", () => {
+    const bound = applyVoiceAudio(role, { id: "238", url: "/a/238.mp3" }, "library");
+    const refs = characterRefsOfNode("n_1", {
+      assetId: "1",
+      character: clearVoice(bound),
+      status: "idle",
+    });
+    expect(refs?.voiceAssetId).toBeNull();
   });
 });

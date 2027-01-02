@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,17 +25,22 @@ case "$1" in
     shift
     case "$1" in
       version) exit 0 ;;
+      --profile)
+        [ "$*" = "--profile updater config --images" ] || exit 1
+        cat "$FAKE_DIR/refs" || exit 1 ;;
       pull) exit "$(rc pull_rc)" ;;
       ps)
         case "$*" in
           *--format*) cat "$FAKE_DIR/health" ;;
-          *"--status running --services"*) printf 'web\n' ;;
+          *"--status running --services"*) cat "$FAKE_DIR/running" ;;
           *) echo ps ;;
         esac ;;
       exec)
         case "$*" in
           *pg_dump*) printf 'PGDMP-fake-dump' ;;
-          *wget*) cat "$FAKE_DIR/health_json" ;;
+          *wget*)
+            if grep -q '^compose up ' "$FAKE_DIR/calls.log"; then cat "$FAKE_DIR/health_json"
+            else cat "$FAKE_DIR/previous_health"; fi ;;
         esac ;;
       run)
         code="$(rc agent_rc)"
@@ -42,6 +48,20 @@ case "$1" in
         exit "$code" ;;
       up) exit 0 ;;
       logs) cat "$FAKE_DIR/logs_${@: -1}" 2>/dev/null || true ;;
+    esac ;;
+  image)
+    case "$2" in
+      ls) cat "$FAKE_DIR/images" 2>/dev/null || true ;;
+      inspect)
+        awk -v ref="${@: -1}" '$1 ":" $2 == ref {print $3}' "$FAKE_DIR/images" ;;
+      rm) exit "$(rc rm_rc)" ;;
+    esac ;;
+  container)
+    case "$2" in
+      ls) cat "$FAKE_DIR/containers" || exit 1; exit "$(rc ls_rc)" ;;
+      inspect)
+        id="${@: -1}"
+        cat "$FAKE_DIR/container_image_$id" || exit 1 ;;
     esac ;;
 esac
 exit 0
@@ -70,6 +90,10 @@ func newEnv(t *testing.T) *env {
 	write(filepath.Join(e.root, ".env"), envFile, 0o644)
 	write(filepath.Join(e.root, "docker-compose.yml"), "services: {}\n", 0o644)
 	e.set("health", "backend healthy\nagent healthy\nweb\n")
+	e.set("running", "backend\nweb\nagent\nplugin-runner\npostgres\nredis\n")
+	e.set("containers", "")
+	e.set("refs", "ghcr.io/team/video-canvas-backend:1.1.0\npostgres:16-alpine\n")
+	e.set("previous_health", `{"version":"v1.0.0"}`)
 	e.set("health_json", `{"status":"ok","version":"v1.1.0"}`)
 	e.set("agent_dump", sqliteDump)
 	return e
@@ -107,6 +131,16 @@ func (e *env) run(args ...string) (string, int, map[string]string) {
 func (e *env) calls() string {
 	b, _ := os.ReadFile(filepath.Join(e.fake, "calls.log"))
 	return string(b)
+}
+
+func (e *env) imageRemovals() []string {
+	var out []string
+	for _, line := range strings.Split(e.calls(), "\n") {
+		if strings.HasPrefix(line, "image rm ") {
+			out = append(out, line)
+		}
+	}
+	return out
 }
 
 func (e *env) backups(pattern string) []string {
@@ -277,13 +311,125 @@ func TestUpdate_KeepsOnlyTheNewestBackupsOfEachKind(t *testing.T) {
 	}
 }
 
+const projectImages = `ghcr.io/team/video-canvas-backend 1.0.0 sha256:previous
+ghcr.io/team/video-canvas-backend 1.1.0 sha256:current
+ghcr.io/team/video-canvas-backend 0.9.0 sha256:old
+ghcr.io/team/video-canvas-backend v0.10.0 sha256:newer
+ghcr.io/team/video-canvas-backend 0.10.0 sha256:newer
+ghcr.io/team/video-canvas-backend 0.8.0 sha256:inuse
+ghcr.io/team/video-canvas-backend 1.2.0 sha256:future
+ghcr.io/team/video-canvas-backend latest sha256:current
+ghcr.io/team/video-canvas-backend 0.7.0-rc.1 sha256:rc
+ghcr.io/team/video-canvas-web 0.1.0 sha256:other
+mirror/team/video-canvas-backend 0.1.0 sha256:other
+mirror/team/video-canvas-backend 0.2.0 sha256:other
+mirror/team/video-canvas-backend 0.3.0 sha256:other
+postgres 14.0.0 sha256:postgres
+`
+
+func TestUpdate_CleansUnusedOldProjectImages(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		want  []string
+	}{
+		{"默认", nil, []string{"0.10.0", "v0.10.0", "0.9.0"}},
+		{"按不同版本计数", []string{"--keep-images", "3"}, []string{"0.9.0"}},
+		{"跳过", []string{"--no-prune"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.set("images", projectImages)
+			e.set("containers", "stopped\n")
+			e.set("container_image_stopped", "sha256:inuse")
+			args := append([]string{"--tag", "1.1.0", "--no-backup"}, tc.flags...)
+			if out, code, st := e.run(args...); code != 0 || st["state"] != "succeeded" {
+				t.Fatalf("升级失败 %d %v\n%s", code, st, out)
+			}
+			var want []string
+			for _, tag := range tc.want {
+				want = append(want, "image rm --no-prune ghcr.io/team/video-canvas-backend:"+tag)
+			}
+			got := e.imageRemovals()
+			slices.Sort(want)
+			slices.Sort(got)
+			if !slices.Equal(got, want) || strings.Contains(e.calls(), "image prune") {
+				t.Fatalf("预期仅删除 %v，实际调用\n%s", want, e.calls())
+			}
+		})
+	}
+}
+
+func TestUpdate_PruneSettings(t *testing.T) {
+	e := newEnv(t)
+	e.set("images", projectImages)
+	for _, value := range []string{"0", "1", "-1", "many"} {
+		if _, code, _ := e.run("--tag", "1.1.0", "--keep-images", value); code != 2 || e.calls() != "" {
+			t.Fatalf("无效保留数 %s 不应执行 Docker 命令", value)
+		}
+	}
+	path := filepath.Join(e.root, ".env")
+	if err := os.WriteFile(path, []byte(mustRead(t, path)+"UPDATE_PRUNE_OLD_IMAGES=false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code, _ := e.run("--tag", "1.1.0"); code != 0 || strings.Contains(e.calls(), "image ls") {
+		t.Fatalf("关闭清理后仍应能升级，跳过清理 %s\n%s", out, e.calls())
+	}
+}
+
+func TestUpdate_UnsafeCleanupIsSkipped(t *testing.T) {
+	for _, tc := range []struct{ key, value string }{
+		{"containers", "unknown\n"}, {"ls_rc", "1"}, {"running", "web\nbackend\n"}, {"refs", ""}, {"previous_health", "{}"},
+		{"previous_health", `{"version":"0.9.0"}`},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			e := newEnv(t)
+			e.set("images", projectImages)
+			e.set(tc.key, tc.value)
+			out, code, st := e.run("--tag", "1.1.0", "--prune")
+			if code != 0 || st["state"] != "succeeded" || len(e.imageRemovals()) != 0 {
+				t.Fatalf("状态不明时应略过清理，升级仍成功 %d %v\n%s\n%s", code, st, out, e.calls())
+			}
+		})
+	}
+}
+
+func TestUpdate_ImageRemovalFailureDoesNotFailUpgrade(t *testing.T) {
+	e := newEnv(t)
+	e.set("images", projectImages)
+	e.set("rm_rc", "1")
+	out, code, st := e.run("--tag", "1.1.0")
+	if code != 0 || st["state"] != "succeeded" || len(e.imageRemovals()) == 0 || !strings.Contains(out, "无法清理") {
+		t.Fatalf("清理失败应提示并继续 %d %v\n%s", code, st, out)
+	}
+}
+
+func TestUpdate_DowngradeRetainsImagesAndLatestBackup(t *testing.T) {
+	e := newEnv(t)
+	e.set("images", projectImages)
+	e.set("health_json", `{"version":"v0.9.0"}`)
+	if err := os.MkdirAll(filepath.Join(e.root, "backups"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, ext := range []string{"dump", "agent.sqlite"} {
+		if err := os.WriteFile(filepath.Join(e.root, "backups", "pre-1.0.0-20260101000000."+ext), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code, _ := e.run("--tag", "0.9.0", "--keep-backups", "1")
+	if code != 0 || len(e.imageRemovals()) != 0 || len(e.backups("pre-0.9.0-*")) != 2 || len(e.backups("pre-1.0.0-*")) != 0 {
+		t.Fatalf("回退需保留本次备份和全部镜像 %v\n%s\n%s", e.backups("*"), out, e.calls())
+	}
+}
+
 // 新版本起不来、退回旧版本后 agent 因为「数据已被新版本升级」拒绝启动：不能假装回退成功，要指到 Agent 的备份。
 func TestUpdate_RollbackExplainsAgentDataNewerThanOldImage(t *testing.T) {
 	e := newEnv(t)
+	e.set("images", projectImages)
 	e.set("health", "backend healthy\nagent starting\nweb\n") // 一直不就绪
 	e.set("logs_agent", `{"msg":"数据库的版本 4 比当前代码（最新是 3）新：可能回退了镜像。请换回新版镜像，或从升级前的备份恢复 agent_data 卷"}`)
 	out, code, st := e.run("--tag", "1.1.0", "--timeout", "1")
-	if code == 0 || st["state"] != "failed_needs_attention" {
+	if code == 0 || st["state"] != "failed_needs_attention" || len(e.imageRemovals()) != 0 {
 		t.Fatalf("应报需要人工处理：%d %v\n%s", code, st, out)
 	}
 	agent := e.backups("pre-1.1.0-*.agent.sqlite")

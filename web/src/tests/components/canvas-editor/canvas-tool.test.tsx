@@ -31,6 +31,8 @@ test("缩放进出远景时保留当前工具", async () => {
   const { container, unmount } = await dom.mount(<Tools />);
   const [zoom, select, pan] = container.querySelectorAll("button");
   try {
+    expect(container.querySelector("[data-tool=smart]")).not.toBeNull();
+    await dom.click(select);
     expect(select.getAttribute("aria-pressed")).toBe("true");
     await dom.click(zoom);
     expect(zoom.getAttribute("aria-pressed")).toBe("true");
@@ -61,6 +63,7 @@ test("远景多选把手接收点击和拖动，连线预览使用隐藏节点�
   function Surface() {
     const gesture = useOverviewGesture({
       enabled: true,
+      marqueeOnBlank: true,
       scene: { cards: [], groups: [], lines: [] },
       toWorld: (point) => point,
       getDragIds: (id) => new Set([id]),
@@ -130,6 +133,7 @@ test("远景选择模式可直接从空白处拖出选区", async () => {
   function Surface() {
     const gesture = useOverviewGesture({
       enabled: true,
+      marqueeOnBlank: true,
       scene,
       toWorld: (point) => point,
       getDragIds: (id) => new Set([id]),
@@ -164,6 +168,82 @@ test("远景选择模式可直接从空白处拖出选区", async () => {
       }
     });
     expect(onSelect).toHaveBeenCalledWith(new Set(["node"]));
+  } finally {
+    await unmount();
+    dom.restore();
+  }
+});
+
+test("智能工具只在手势之间切换，提前放开 Shift 和空格、取消或失焦后不粘键", async () => {
+  const dom = await installDom();
+  function Surface() {
+    const { tool, activeTool, setTool } = useCanvasTool();
+    return (
+      <div data-canvas-root data-tool={activeTool} data-fixed={tool}>
+        <div className="react-flow__pane" />
+        <button onClick={() => setTool("pan")}>抓手</button>
+        <input />
+      </div>
+    );
+  }
+  const { container, unmount } = await dom.mount(<Surface />);
+  const root = container.querySelector("[data-tool]")!;
+  const pane = container.querySelector(".react-flow__pane")!;
+  const active = () => root.getAttribute("data-tool");
+  const keyboard = (code: string, up = false, target: EventTarget = window) =>
+    dom.act(() => {
+      target.dispatchEvent(
+        new dom.win.KeyboardEvent(up ? "keyup" : "keydown", {
+          code,
+          key: code === "Space" ? " " : "Shift",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  const pointer = (type: string, id = 1) =>
+    dom.act(() => {
+      pane.dispatchEvent(
+        Object.assign(new dom.win.MouseEvent(type, { bubbles: true }), {
+          pointerId: id,
+          isPrimary: true,
+        }),
+      );
+    });
+  try {
+    expect(active()).toBe("smart");
+    await keyboard("ShiftLeft");
+    expect(active()).toBe("select");
+    expect(root.getAttribute("data-fixed")).toBe("smart");
+    await pointer("pointerdown");
+    await keyboard("ShiftLeft", true);
+    await keyboard("Space");
+    expect(active()).toBe("select");
+    await keyboard("Space", true);
+    await pointer("pointerup", 2);
+    expect(active()).toBe("select");
+    await pointer("pointerup");
+    expect(active()).toBe("smart");
+    await keyboard("Space");
+    await pointer("pointerdown");
+    await keyboard("Space", true);
+    expect(active()).toBe("pan");
+    await pointer("pointercancel");
+    expect(active()).toBe("smart");
+    await pointer("pointerdown");
+    await keyboard("ShiftLeft");
+    await dom.click(container.querySelector("button"));
+    expect(active()).toBe("smart");
+    await dom.act(() => {
+      window.dispatchEvent(new dom.win.Event("blur"));
+    });
+    expect(active()).toBe("smart");
+    await keyboard("Space", false, container.querySelector("input")!);
+    await keyboard("ShiftRight", false, container.querySelector("input")!);
+    expect(active()).toBe("smart");
+    await dom.click(container.querySelector("button"));
+    await keyboard("ShiftRight");
+    expect(active()).toBe("pan");
   } finally {
     await unmount();
     dom.restore();

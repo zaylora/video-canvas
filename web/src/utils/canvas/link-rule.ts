@@ -1,15 +1,21 @@
 import { remoteKindOf } from "@/constants/canvas";
 import { useModelsStore } from "@/store/models";
 import type { CanvasNodeData } from "@/types";
-import type { GenerationOp } from "@/api/model/type";
+import type { Capabilities, GenerationOp } from "@/api/model/type";
+import { characterRefsOfNode } from "@/utils/characters/node-character";
 import {
   acceptsSourceKind,
   currentOp,
   opToAcceptSource,
   readParams,
+  referenceIdHint,
+  resolveBindings,
+  refPanelOp,
+  unsafeReferenceId,
 } from "@/utils/tasks/capabilities";
 
 import { canConnectKinds } from "./canvas";
+import { currentAudioId } from "./outputs";
 import { isUploading } from "./upload-state";
 
 /** 判断连线只要节点的这几项 */
@@ -23,6 +29,12 @@ export type LinkEnd = Pick<
   | "uploadProgress"
   | "uploaded"
   | "assetId"
+  | "activeOutputId"
+  | "outputs"
+  | "importedOutputs"
+  | "outputSelection"
+  | "character"
+  | "voiceTaskId"
   | "src"
 >;
 
@@ -34,25 +46,67 @@ function capabilitiesOf(node: LinkEnd) {
   return model?.capabilities;
 }
 
-/**
- * 上游能不能连到下游（节点只有一个输入口，所有连线都走这里判断）：
- * 先看节点种类规则（比如音频不能接进文本），再看下游的模型有没有哪种生成方式收这种上游。
- * 当前方式不收但换一种就收的（「文生视频」接图片），也放行，连上后由 opForLink 切方式。
- * 拖线、落在节点上、落空建节点、倾斜反馈都用同一套。
- * 读模型清单不订阅，拖线时每帧调用也不会引起重渲染。
- */
-export function canLinkNodes(source: LinkEnd, target: LinkEnd): boolean {
-  // 还在上传的节点没有正式素材，没东西可引用
-  if (isUploading(source)) return false;
-  if (source.kind === "cut" && (!source.assetId || !source.src)) return false;
-  // 上传的素材节点不生成，接进来的线没有用处
-  if (target.uploaded) return false;
-  if (!canConnectKinds(source.kind, "source", target.kind)) return false;
-  // 分镜表连出去的线只表示来源，下游不把它当参考素材，所以不看下游模型收不收这种素材
-  if (source.kind === "storyboard" || target.kind === "cut") return true;
+/** 拖动时只判断可连性，松手或确认选择时再展示具体原因。 */
+type LinkDecision = { allowed: boolean; reason?: string };
+
+/** 角色的声音只在目标实际接收音频时校验。没有形象的卡片可先接线。 */
+function referenceIssue(
+  source: LinkEnd,
+  target: LinkEnd,
+  caps: Capabilities | undefined,
+  op: GenerationOp | undefined,
+) {
+  if (source.kind === "character") {
+    const refs = characterRefsOfNode("", source);
+    if (!refs) return;
+    if (!caps) return unsafeReferenceId(refs.avatarAssetId) ? referenceIdHint("image") : undefined;
+    /** 补充图可能被容量限制跳过，声音也可能不参与生成。只在发现异常时展开实际绑定。 */
+    if (![refs.avatarAssetId, ...refs.extraAssetIds, refs.voiceAssetId].some(unsafeReferenceId))
+      return;
+    const bindings = resolveBindings(
+      caps,
+      refPanelOp(caps, op),
+      [
+        {
+          sourceKind: "character",
+          character: refs,
+          edgeId: "",
+          sourceId: "",
+          sourceLabel: refs.name,
+          targetHandle: null,
+        },
+      ],
+      readParams(target),
+    );
+    if (bindings.images.some((item) => unsafeReferenceId(item.assetId)))
+      return referenceIdHint("image");
+    if (bindings.audios.some((item) => unsafeReferenceId(item.assetId)))
+      return referenceIdHint("audio");
+    return;
+  }
+  if (source.status === "running" || source.kind === "script") return;
+  const kind = source.kind === "cut" ? "video" : source.kind;
+  if (kind !== "image" && kind !== "video" && kind !== "audio") return;
+  if (unsafeReferenceId(currentAudioId(source) ?? source.assetId)) return referenceIdHint(kind);
+}
+
+/** 保留原有种类和模型规则，再按连线自动切换后的方式检查引用。来源线与剪辑不提交数字编号。 */
+function linkDecision(source: LinkEnd, target: LinkEnd): LinkDecision {
+  if (isUploading(source) || target.uploaded) return { allowed: false };
+  if (source.kind === "cut" && (!source.assetId || !source.src)) return { allowed: false };
+  if (!canConnectKinds(source.kind, "source", target.kind)) return { allowed: false };
+  if (source.kind === "storyboard" || target.kind === "cut") return { allowed: true };
   const caps = capabilitiesOf(target);
   const op = currentOp(caps, readParams(target));
-  return acceptsSourceKind(caps, op, source.kind) || !!opToAcceptSource(caps, op, source.kind);
+  const next = opToAcceptSource(caps, op, source.kind);
+  if (!next && !acceptsSourceKind(caps, op, source.kind)) return { allowed: false };
+  const reason = referenceIssue(source, target, caps, next ?? op);
+  return reason ? { allowed: false, reason } : { allowed: true };
+}
+
+/** 连接点、节点本体、批量引用和 @ 候选统一使用此规则。 */
+export function canLinkNodes(source: LinkEnd, target: LinkEnd): boolean {
+  return linkDecision(source, target).allowed;
 }
 
 /**
@@ -71,7 +125,16 @@ export function canLinkFrom(
   handleType: "source" | "target",
   other: LinkEnd,
 ): boolean {
-  return handleType === "source" ? canLinkNodes(from, other) : canLinkNodes(other, from);
+  return linkDecisionFrom(from, handleType, other).allowed;
+}
+
+/** 从输入端反拖时以落点为素材来源，提示仍指向真正的上游素材。 */
+export function linkDecisionFrom(
+  from: LinkEnd,
+  handleType: "source" | "target",
+  other: LinkEnd,
+): LinkDecision {
+  return handleType === "source" ? linkDecision(from, other) : linkDecision(other, from);
 }
 
 /**

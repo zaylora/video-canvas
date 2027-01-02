@@ -56,3 +56,12 @@ func TestAdmin_ManagementScope(t *testing.T) {
 		t.Fatal("残留旧能力限制")
 	}
 }
+
+func TestAdmin_ExplainsEventRetention(t *testing.T) {
+	got := prompts.Admin([]byte(`{}`))
+	for _, want := range []string{"AGENT_DELETED_EVENT_RETENTION_DAYS", "已删除会话", "默认关闭"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("缺少已删除会话的事件保留规则 %q", want)
+		}
+	}
+}

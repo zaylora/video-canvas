@@ -98,6 +98,8 @@
     "shortcuts": "Keyboard shortcuts",
     "addNode": "Add node",
     "tools": "Canvas tools",
+    "smart": "Smart",
+    "smartHint": "Smart · Drag the background to pan, a node to move, or Shift-drag to select",
     "select": "Select",
     "pan": "Pan",
     "undo": "Undo",
@@ -155,14 +157,16 @@
       "group": "Group / Ungroup",
       "renameGroup": "Rename the selected group",
       "delete": "Delete selection",
+      "marquee": "Box select in Smart mode",
       "tools": "Select / Pan / Temporarily pan",
       "zoom": "Zoom in / Zoom out",
       "fit": "Fit canvas / 100%",
-      "deselect": "Clear selection",
+      "deselect": "Clear selection / Return to Smart",
       "openShortcuts": "Open keyboard shortcuts"
     },
     "keys": {
       "renameGroup": "↵ / F2 / Double-click group name",
+      "marquee": "Shift + drag background",
       "tools": "V / H / Space"
     }
   },

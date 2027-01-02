@@ -7,7 +7,7 @@
 ## Start
 
 ```bash
-docker compose -f docker-compose.dev.yml up --build
+docker compose -f docker-compose.dev.yml up
 ```
 
 Or run the script in the repository root:
@@ -36,12 +36,21 @@ Once it is up:
 
 Inside the frontend container, the Vite proxy reaches the backend at `http://backend:8080`; the browser still uses same-origin `/api/v1` and WebSocket URLs. The backend connects to the Compose service names through environment variables such as `APP_DATABASE_DSN` and `APP_REDIS_ADDR`. Do not use `127.0.0.1` in container configuration.
 
-The start script removes dangling images on every start. The backend and frontend containers run `go mod download` and `bun install --frozen-lockfile` when they start, so after changing `go.mod`, `go.sum`, `package.json` or `bun.lock`, just rerun the script to pick up new dependencies. The dependency cache volumes are kept, so dependencies are not downloaded from scratch each time.
+The start script reuses existing development images. Compose builds missing images. Use `--build` after changing a `Dockerfile.dev` or system dependencies, or `--no-build` to prohibit builds. The backend and frontend run `go mod download` and `bun install --frozen-lockfile` at container startup. After changing dependencies, run `docker compose -f docker-compose.dev.yml restart backend web`.
+
+### Usage and cleanup
+
+- `./scripts/start-docker.sh --diagnose` shows running project container stats and engine-wide Docker disk usage without making changes. On Windows use `scripts/start-docker.bat --diagnose`.
+- After successful detached startup or normal foreground exit, the script removes only dangling images labeled `io.video-canvas.dev=true`. Older images may lack the label. Go build and module caches, frontend dependencies and data volumes are preserved.
+- BuildKit cache is retained by default. Add `--prune-build-cache` to remove dangling build cache unused for seven days. This can affect other projects on the same engine. Check usage first with `docker buildx du`.
+- Per-container limits default to `BACKEND_MEM_LIMIT=6g`, `WEB_MEM_LIMIT=4g` (Vite), `AGENT_MEM_LIMIT=2g`, `POSTGRES_MEM_LIMIT=2g` and `REDIS_MEM_LIMIT=1g`. The Go soft limit is `BACKEND_GOMEMLIMIT=2GiB`. Node old space limits are `WEB_NODE_MAX_OLD_SPACE_MB=3072` and `AGENT_NODE_MAX_OLD_SPACE_MB=1536`.
+- Docker logs rotate at 50 MB per file with three files per container. Set `DOCKER_LOG_MAX_SIZE`, `DOCKER_LOG_MAX_FILE` and the memory settings above in `.env`, then rerun the start script. If heavy builds or video encoding hit the limit, check peak usage and increase the relevant cap.
+- Expired event cleanup for deleted sessions is disabled by default. See the [production Agent settings](docker-production.md#agent-service).
 
 ### Testing real-time canvas collaboration
 
 ```bash
-docker compose -f docker-compose.dev.yml up --build --wait
+docker compose -f docker-compose.dev.yml up --wait
 ```
 
 Real-time collaboration can be turned on by default. Sign in as the owner of a regular canvas, choose "Enable real-time collaboration" (「开启实时协作」) from the canvas menu in the top-left corner, then invite an editor and a view-only member. To test a site where collaboration is turned off, set `APP_CANVAS_COLLABORATION_ENABLED=false` in `.env`. If a development instance is already using the ports, reuse that instance's Compose project and port settings.
@@ -50,7 +59,7 @@ Real-time collaboration can be turned on by default. Sign in as the owner of a r
 
 ```bash
 # Start in the background
-docker compose -f docker-compose.dev.yml up -d --build
+docker compose -f docker-compose.dev.yml up -d
 
 # Follow logs
 docker compose -f docker-compose.dev.yml logs -f backend web

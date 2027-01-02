@@ -1,9 +1,15 @@
+import { VIEWPORT_DURATION_MS } from "@/lib/motion";
 import type { FlowNode } from "@/types";
 import { GROUP_MIN, isGroupNode } from "@/utils/canvas/group";
 import { canvasNodeSize } from "@/utils/canvas/node-frame";
 
-/** 视口动画（放大、缩小、适应、100%）的时长，毫秒；快捷键和视图控件共用 */
-export const VIEWPORT_DURATION = 300;
+/** 键盘和视图菜单每次操作都读取当前的系统偏好，减少动态效果时直接定位。 */
+export function viewportDuration(action: keyof typeof VIEWPORT_DURATION_MS) {
+  return typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ? 0
+    : VIEWPORT_DURATION_MS[action];
+}
 
 /** 普通画布的最小缩放。 */
 export const CANVAS_MIN_ZOOM = 0.14;

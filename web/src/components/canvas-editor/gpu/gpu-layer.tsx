@@ -12,6 +12,7 @@ import {
   type OverviewRect,
   type OverviewScene,
 } from "./overview-scene";
+import { overviewMarks } from "./overview-marks";
 import { createOverviewCovers } from "./overview-covers";
 import { overviewDropTargets, splitOverviewScene, type OverviewGesture } from "./overview-gesture";
 import type { OverviewGestureStore } from "./use-overview-gesture";
@@ -187,11 +188,12 @@ function geometry(scene: OverviewScene, paint: ThemePaint, paints: ReturnType<ty
   cards.fill(paint("--card").color).stroke({ color: border, alpha: 0.08, width: 1 });
   selection.stroke({ ...paint("--node-ring"), width: 2 });
 
+  const { marks, badges, placeholders } = overviewMarks(scene.cards, (token) => paint(token).color);
   const covers = new Container();
   const sceneLayer = new Container();
   const labels = new Container();
-  sceneLayer.addChild(groupLayer, edgeLayer, cards, covers, selection, labels);
-  return { sceneLayer, covers, labels };
+  sceneLayer.addChild(groupLayer, edgeLayer, cards, marks, covers, badges, selection, labels);
+  return { sceneLayer, covers, labels, placeholders };
 }
 
 /** 一个场景更新器负责图元和封面资源，GPU 上下文在图谱变化时可以复用。 */
@@ -279,7 +281,14 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
     movingScene = split?.moving;
     still = geometry(stillScene, paint, paints);
     moving = movingScene && geometry(movingScene, paint, paints);
-    covers.reset(stillScene.cards, still.covers, movingScene?.cards ?? [], moving?.covers);
+    covers.reset(
+      stillScene.cards,
+      still.covers,
+      movingScene?.cards ?? [],
+      moving?.covers,
+      still.placeholders,
+      moving?.placeholders,
+    );
     crossing = split?.crossing ?? [];
     crossingGraphics = new Graphics();
     marquee = new Graphics();

@@ -64,6 +64,25 @@ func TestProjectSharedCanvasLegacyCharacter(t *testing.T) {
 	}
 }
 
+func TestSharedCanvasProjectionsPreserveFilingRequirements(t *testing.T) {
+	raw := []byte(`{"nodes":[{"id":"video","type":"canvas","data":{"kind":"video","filedImageRefs":["source:role","asset:51"]}}],"edges":[]}`)
+	projectors := map[string]func([]byte, func(string) string) ([]byte, error){
+		"share":         canvasdoc.ProjectShared,
+		"collaboration": canvasdoc.ProjectCollaboration,
+	}
+	for name, project := range projectors {
+		t.Run(name, func(t *testing.T) {
+			got, err := project(raw, func(id string) string { return "/reader/" + id })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(got), `"filedImageRefs":["source:role","asset:51"]`) {
+				t.Errorf("投影应保留备案要求: %s", got)
+			}
+		})
+	}
+}
+
 func TestProjectSharedCanvasTextWithDirectoryName(t *testing.T) {
 	raw := []byte(`{"nodes":[{"type":"canvas","data":{"kind":"script","text":"说明 /files/ 目录的用途"}}]}`)
 	got, err := canvasdoc.ProjectShared(raw, func(string) string { return "" })

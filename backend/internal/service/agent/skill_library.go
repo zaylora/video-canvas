@@ -35,34 +35,47 @@ type SkillLibrary interface {
 // Enabled 返回目录：内置技能在前，已启用的导入技能在后，各自按名字排序。
 // 结果缓存 CatalogTTL（默认 30 秒）；本实例的写操作会立刻失效，多实例部署时其他实例最多晚一个 TTL。
 func (s *SkillService) Enabled(ctx context.Context) ([]SkillBrief, error) {
-	s.cacheMu.Lock()
-	if s.catalog != nil && s.opt.Now().Sub(s.catalogAt) < s.opt.CatalogTTL {
-		out := append([]SkillBrief(nil), s.catalog...)
+	for {
+		// 1. 记录本次读取所见的目录代数，避免在持锁期间查询数据库。
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		s.cacheMu.Lock()
+		generation := s.catalogGeneration
+		if s.catalog != nil && s.opt.Now().Sub(s.catalogAt) < s.opt.CatalogTTL {
+			out := append([]SkillBrief(nil), s.catalog...)
+			s.cacheMu.Unlock()
+			return out, nil
+		}
 		s.cacheMu.Unlock()
-		return out, nil
-	}
-	s.cacheMu.Unlock()
 
-	enabled, err := s.repo.ListEnabled(ctx)
-	if err != nil {
-		return nil, err
+		enabled, err := s.repo.ListEnabled(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]SkillBrief, 0, 8+len(enabled))
+		for _, b := range skills.All() {
+			out = append(out, SkillBrief{Name: b.Name, Title: b.Title, Description: b.Description, Source: SkillSourceBuiltin})
+		}
+		for _, e := range enabled {
+			out = append(out, SkillBrief{Name: e.Name, Title: e.Title, Description: e.Description, Source: SkillSourceImported})
+		}
+		s.cacheMu.Lock()
+		// 2. 查询期间如有启停或切版，重新读取，避免已停用技能再显示一个缓存周期。
+		if generation != s.catalogGeneration {
+			s.cacheMu.Unlock()
+			continue
+		}
+		s.catalog, s.catalogAt = out, s.opt.Now()
+		s.cacheMu.Unlock()
+		return append([]SkillBrief(nil), out...), nil
 	}
-	out := make([]SkillBrief, 0, 8+len(enabled))
-	for _, b := range skills.All() {
-		out = append(out, SkillBrief{Name: b.Name, Title: b.Title, Description: b.Description, Source: SkillSourceBuiltin})
-	}
-	for _, e := range enabled {
-		out = append(out, SkillBrief{Name: e.Name, Title: e.Title, Description: e.Description, Source: SkillSourceImported})
-	}
-	s.cacheMu.Lock()
-	s.catalog, s.catalogAt = out, s.opt.Now()
-	s.cacheMu.Unlock()
-	return append([]SkillBrief(nil), out...), nil
 }
 
 // invalidateCatalog 让目录缓存立刻失效：管理员启停、切版本、改名、删除之后调用。
 func (s *SkillService) invalidateCatalog() {
 	s.cacheMu.Lock()
+	s.catalogGeneration++
 	s.catalog, s.catalogAt = nil, time.Time{}
 	s.cacheMu.Unlock()
 }
@@ -137,38 +150,33 @@ func (s *SkillService) resolve(ctx context.Context, name string, pinned uint64) 
 	if err != nil {
 		return nil, err
 	}
-	var v *skillVersionRef
-	if pinned != 0 {
-		if pv, err := s.repo.GetVersionByID(ctx, pinned); err == nil && pv.SkillID == sk.ID {
-			v = &skillVersionRef{id: pv.ID, version: pv.Version, body: pv.BodyText, files: pv.FilesJSON, hasScripts: pv.HasScripts}
-		} else if err != nil && !errors.Is(err, repository.ErrNotFound) {
-			return nil, err
-		}
+	// 1. 与目录一致，当前生效版本必须就绪。已固定的旧版本不能单独授予读取权限。
+	if sk.ActiveVersion == nil {
+		return nil, errcode.ErrSkillNotFound
 	}
-	if v == nil {
-		if sk.ActiveVersion == nil {
-			return nil, errcode.ErrSkillNotFound
+	v, err := s.repo.GetVersion(ctx, sk.ID, *sk.ActiveVersion)
+	if errors.Is(err, repository.ErrNotFound) {
+		return nil, errcode.ErrSkillNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	// 2. 切版后仍使用本轮选定的同一技能版本，旧版已删除时沿用生效版本。
+	if pinned != 0 && pinned != v.ID {
+		pv, lookupErr := s.repo.GetVersionByID(ctx, pinned)
+		if lookupErr != nil && !errors.Is(lookupErr, repository.ErrNotFound) {
+			return nil, lookupErr
 		}
-		av, err := s.repo.GetVersion(ctx, sk.ID, *sk.ActiveVersion)
-		if errors.Is(err, repository.ErrNotFound) {
-			return nil, errcode.ErrSkillNotFound
+		if lookupErr == nil && pv.SkillID == sk.ID {
+			v = pv
 		}
-		if err != nil {
-			return nil, err
-		}
-		v = &skillVersionRef{id: av.ID, version: av.Version, body: av.BodyText, files: av.FilesJSON, hasScripts: av.HasScripts}
 	}
 	files := []SkillFileView{}
-	_ = json.Unmarshal(v.files, &files)
-	return &resolved{pkgID: v.id, content: &SkillContent{Name: sk.Name, Source: SkillSourceImported, VersionID: v.id, Version: v.version, Body: v.body, Files: files, HasScripts: v.hasScripts}}, nil
-}
-
-type skillVersionRef struct {
-	id         uint64
-	version    int
-	body       string
-	files      []byte
-	hasScripts bool
+	_ = json.Unmarshal(v.FilesJSON, &files)
+	return &resolved{pkgID: v.ID, content: &SkillContent{
+		Name: sk.Name, Source: SkillSourceImported, VersionID: v.ID, Version: v.Version,
+		Body: v.BodyText, Files: files, HasScripts: v.HasScripts,
+	}}, nil
 }
 
 // ReadSkill 读技能正文和资源清单，见 SkillLibrary.ReadSkill。

@@ -427,21 +427,25 @@
   max-height: 16px;
 }
 
-/* 光标工具：箭头（select）负责选中与框选，抓手（pan）负责拖动画布。
-   xyflow 自带的光标是按「能不能拖」推导的，这里按当前工具统一覆盖；
-   同样放在 @layer 之外，未分层样式优先级高于 base 层。 */
-[data-tool="select"] .react-flow__pane,
-[data-tool="select"] .react-flow__node:not(.dragging),
-[data-tool="select"] .react-flow__edge.selectable,
-[data-tool="select"] .react-flow__nodesselection-rect {
+/* 智能模式仅空白呈现抓手，卡片仍能选择、拖动和编辑。 */
+[data-tool="select"] .react-flow__pane {
+  cursor: crosshair;
+}
+
+:is([data-tool="smart"], [data-tool="select"])
+  :is(
+    .react-flow__node:not(.dragging),
+    .react-flow__edge.selectable,
+    .react-flow__nodesselection-rect
+  ) {
   cursor: default;
 }
 
-[data-tool="pan"] .react-flow__pane {
+:is([data-tool="pan"], [data-tool="smart"]) .react-flow__pane {
   cursor: grab;
 }
 
-[data-tool="pan"] .react-flow__pane.dragging {
+:is([data-tool="pan"], [data-tool="smart"]) .react-flow__pane.dragging {
   cursor: grabbing;
 }
 

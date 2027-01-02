@@ -17,6 +17,7 @@ import { CanvasZoomRuler } from "./canvas-zoom-ruler";
 import { CanvasFilingProvider } from "./canvas-filing";
 import { canvasEdgeTypes, canvasNodeTypes } from "./renderers";
 import { CANVAS_MIN_ZOOM } from "./viewport";
+import { useCanvasWheel } from "./use-canvas-wheel";
 
 export function CanvasWorkspace({
   containerClassName,
@@ -71,19 +72,21 @@ export function CanvasFlowSurface({
   onMiniMapInteraction?: () => void;
 }) {
   const background = useSettingsStore((state) => state.background);
-  const wheelZoom = useSettingsStore((state) => state.wheelMode === "zoom");
+  const wheel = useCanvasWheel(props.onMoveStart, props.onMoveEnd);
   return (
     <ReactFlow
       {...props}
+      {...wheel}
       data-gpu-overview={overviewActive || undefined}
       proOptions={{ hideAttribution: true }}
       nodeTypes={canvasNodeTypes}
       edgeTypes={canvasEdgeTypes}
       defaultEdgeOptions={ANIMATED_EDGE_OPTIONS}
       minZoom={props.minZoom ?? CANVAS_MIN_ZOOM}
-      panOnScroll={!wheelZoom}
-      zoomOnScroll={wheelZoom}
-      zoomActivationKeyCode={wheelZoom ? null : ["Control", "Meta"]}
+      panOnScroll={false}
+      zoomOnScroll={false}
+      zoomActivationKeyCode={null}
+      preventScrolling={false}
       zoomOnDoubleClick={false}
     >
       <CanvasBackgroundLayer background={background} />

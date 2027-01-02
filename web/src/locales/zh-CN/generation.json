@@ -51,6 +51,7 @@
       "avatarMissing": "角色「{{name}}」的主图未就绪或当前方式不支持参考图片",
       "voiceDropped": "角色「{{name}}」的声音未带入，请选择支持参考音频的生成方式"
     },
+    "refIdOutOfRange": "参考{{kind}}编号超出可用范围，请移除或更换素材",
     "refLimit": "{{label}}最多 {{max}} 个，请移除多余的",
     "needImage": "图生方式需要至少 1 张参考图片",
     "needRef": "全能参考需要至少 1 个参考素材",

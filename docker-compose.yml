@@ -1,9 +1,17 @@
 name: video-canvas
 
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${DOCKER_LOG_MAX_SIZE:-50m}
+    max-file: "${DOCKER_LOG_MAX_FILE:-3}"
+
 services:
   postgres:
+    mem_limit: ${POSTGRES_MEM_LIMIT:-2g}
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -17,8 +25,10 @@ services:
       retries: 12
 
   redis:
+    mem_limit: ${REDIS_MEM_LIMIT:-1g}
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *default-logging
     volumes:
       - redis_data:/data
     healthcheck:
@@ -28,10 +38,13 @@ services:
       retries: 12
 
   backend:
+    mem_limit: ${BACKEND_MEM_LIMIT:-4g}
     image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_OWNER:-zaylora}/video-canvas-backend:${IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
       APP_SERVER_MODE: release
+      # Go 软限制给视频处理子进程和其他内存开销留出余量。
+      GOMEMLIMIT: ${BACKEND_GOMEMLIMIT:-2GiB}
       APP_DATABASE_DSN: host=postgres user=${POSTGRES_USER:-postgres} password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required} dbname=${POSTGRES_DB:-video_canvas} port=5432 sslmode=disable TimeZone=Asia/Shanghai
       # 退回旧版本镜像、而数据库已被新版本迁移过时，旧版本默认拒绝启动；确认那些迁移只新增表或列后在 .env 设为 true 放行
       APP_DATABASE_ALLOW_NEWER_SCHEMA: ${APP_DATABASE_ALLOW_NEWER_SCHEMA:-false}
@@ -65,12 +78,8 @@ services:
       - backend_logs:/app/logs
       - plugin_runner_sock:/run/plugin-runner
       - updater_sock:/run/updater
-    # 标准输出里也有 app.log 的内容，限制 docker 自己保存的大小
-    logging: &default-logging
-      driver: json-file
-      options:
-        max-size: 100m
-        max-file: "5"
+    # 标准输出里也有 app.log 的内容，限制 Docker 自己保存的大小
+    logging: *default-logging
     expose:
       - "8080"
     healthcheck:
@@ -122,8 +131,10 @@ services:
       start_period: 3s
 
   web:
+    mem_limit: ${WEB_MEM_LIMIT:-512m}
     image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_OWNER:-zaylora}/video-canvas-web:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "${WEB_PORT:-38080}:80"
     depends_on:
@@ -146,6 +157,9 @@ services:
       AGENT_LISTEN: 0.0.0.0:8090
       # 数据文件、backend 的平台 API 地址、对外 ID 的编码密钥、重启后自动续跑的窗口（秒）
       AGENT_DB_PATH: /data/agent.sqlite
+      NODE_OPTIONS: --max-old-space-size=${AGENT_NODE_MAX_OLD_SPACE_MB:-1536}
+      # 仅清理已删除会话的过期事件。默认关闭，启用前请备份。
+      AGENT_DELETED_EVENT_RETENTION_DAYS: ${AGENT_DELETED_EVENT_RETENTION_DAYS:-0}
       AGENT_BRIDGE_URL: http://backend:47001
       AGENT_ID_KEY: ${AGENT_ID_KEY:-id_key}
       AGENT_RESUME_WINDOW_SECONDS: ${AGENT_RESUME_WINDOW_SECONDS:-300}
@@ -155,7 +169,6 @@ services:
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
       SEARXNG_BASE_URL: ${APP_AGENT_SEARXNG_URL:-}
-      NODE_OPTIONS: --max-old-space-size=1536
     mem_limit: ${AGENT_MEM_LIMIT:-2g}
     volumes:
       # 会话、运行、审批、事件和对话历史：升级前 update.sh 会在线备份它，不要放网络盘
@@ -176,9 +189,11 @@ services:
   #   2. 在本目录执行 docker compose --profile search up -d
   # 只在 compose 内部网络提供服务，不对外开放端口；它需要访问外网。
   searxng:
+    mem_limit: ${SEARXNG_MEM_LIMIT:-1g}
     image: searxng/searxng:latest
     profiles: ["search"]
     restart: unless-stopped
+    logging: *default-logging
     configs:
       - source: searxng_settings
         target: /etc/searxng/settings.yml
@@ -191,9 +206,11 @@ services:
   # 它只执行镜像自带的 update.sh（备份 → 拉镜像 → 重建 → 等就绪 → 失败回退），只接受 backend 发来的版本号。
   # 升级时它自己不会被重建；要升级 updater 本身，在本目录再执行一次第 2 步。
   updater:
+    mem_limit: ${UPDATER_MEM_LIMIT:-512m}
     image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_OWNER:-zaylora}/video-canvas-updater:${IMAGE_TAG:-latest}
     profiles: ["updater"]
     restart: unless-stopped
+    logging: *default-logging
     environment:
       UPDATER_TOKEN: ${UPDATER_TOKEN:-}
     volumes:

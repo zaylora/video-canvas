@@ -26,6 +26,7 @@ const screenPoint = (event: ReactPointerEvent) => ({ x: event.clientX, y: event.
 
 export function useOverviewGesture({
   enabled,
+  marqueeOnBlank,
   scene,
   toWorld,
   getDragIds,
@@ -34,6 +35,8 @@ export function useOverviewGesture({
   onSelect,
 }: {
   enabled: boolean;
+  /** 选择工具或按住 Shift 时，接管空白左拖框选。 */
+  marqueeOnBlank: boolean;
   scene?: OverviewScene;
   toWorld: (point: XYPosition) => XYPosition;
   getDragIds: (id: string) => ReadonlySet<string>;
@@ -81,6 +84,8 @@ export function useOverviewGesture({
     const screen = screenPoint(event);
     const origin = toWorld(screen);
     const item = hitOverviewItem(scene, origin);
+    /** 智能模式只在按下时判定一次。空白交给 React Flow 平移，跨过卡片也不改动节点。 */
+    if (!item && !marqueeOnBlank) return;
     event.preventDefault();
     event.stopPropagation();
     press.current = {

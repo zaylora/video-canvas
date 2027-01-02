@@ -238,8 +238,15 @@ export default function Login() {
         </div>
       </div>
 
+      {/* 这一层盖在卡片上面：卡片展开时不拦点击（「做同款」除外），窄屏和矮屏放不下就整块收起 */}
       {player.current && (
-        <footer className="absolute inset-x-4 bottom-5 z-[5] flex flex-col items-stretch gap-3.5 md:inset-x-8 md:bottom-7 md:flex-row md:items-end md:justify-between md:gap-6">
+        <footer
+          className={cn(
+            "absolute inset-x-4 bottom-5 z-[5] flex flex-col items-stretch gap-3.5 transition-[opacity,visibility] duration-200 md:inset-x-8 md:bottom-7 md:flex-row md:items-end md:justify-between md:gap-6",
+            cardOpen &&
+              "pointer-events-none max-md:invisible max-md:opacity-0 [@media(max-height:620px)]:invisible [@media(max-height:620px)]:opacity-0",
+          )}
+        >
           <ShowcaseCaption
             item={player.current}
             instant={player.reducedMotion}

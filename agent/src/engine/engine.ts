@@ -316,12 +316,11 @@ export class AgentEngine {
   readonly #drives = new Set<Promise<void>>();
   /** 真实试跑在后台等待终态，浏览器立即取得已批准卡片。 */
   readonly #decisionRuns = new Set<string>();
-  readonly #watched = new Set<string>();
-  /** 会话 → 已发过 message.done、但文字增量的 watcher 还没处理到它的 message_end 的回答数 */
-  readonly #answered = new Map<string, number>();
-  /** 会话 → 丢掉 watcher 里攒着的增量 */
-  readonly #dropDeltas = new Map<string, () => void>();
-  readonly #stops: Array<() => Promise<unknown>> = [];
+  // Pi 订阅持有会话快照，运行释放时必须一并停止。
+  readonly #streams = new Map<
+    string,
+    { answered: number; drop: () => void; stop: () => Promise<void> }
+  >();
   /** 已经试过自动命名的会话：每个会话每个进程只试一次，失败了也不再重试（每次都要花积分） */
   readonly #titleTried = new Set<string>();
   /** 后台等待：监听任务的定义（创建任务时要用它的令牌） */
@@ -467,9 +466,8 @@ export class AgentEngine {
                 context,
               ),
             );
-          for (const e of store.listEvents(run.sessionId, 0, 100_000)) {
+          for (const e of store.recoveryEvents(run.sessionId, run.id)) {
             if (
-              e.runId !== run.id ||
               e.type !== "tool.start" ||
               !e.payload ||
               typeof e.payload !== "object" ||
@@ -486,6 +484,9 @@ export class AgentEngine {
           resumed.push(a);
           continue;
         } catch {
+          // 重挂插话等步骤也可能在订阅建立后失败。
+          const attached = this.#byRun.get(run.id);
+          if (attached) await this.#release(attached);
           // 平台暂时不可用等：当作过期处理，用户稍后点继续
         }
       }
@@ -551,6 +552,11 @@ export class AgentEngine {
     return (await this.#harness.inspect(context)).tasks.length;
   }
 
+  /** 仍在接收文字增量的会话数（诊断和测试用）。 */
+  liveStreamCount(): number {
+    return this.#streams.size;
+  }
+
   /** 等所有进行中的运行片段都停下（测试和停机用） */
   async idle(): Promise<void> {
     while (this.#drives.size > 0) await Promise.allSettled([...this.#drives]);
@@ -565,7 +571,8 @@ export class AgentEngine {
     this.#closing = true;
     if (this.#leaseTimer) clearInterval(this.#leaseTimer);
     this.#touchLeases();
-    for (const stop of this.#stops) await stop().catch(() => {});
+    await Promise.allSettled([...this.#streams.values()].map((stream) => stream.stop()));
+    this.#streams.clear();
     await this.#harness.close(context);
     await this.#o.web?.close();
     await Promise.allSettled([...this.#drives]);
@@ -940,7 +947,11 @@ export class AgentEngine {
       this.#o.store.bindConversation(sess.id, String(conv.id));
     }
     const convId = String(conv.id);
-    await this.#watch(conv, convId);
+    const unread = new Map(loadUnread ? this.#unreadSteers(run) : []);
+    const deltas = this.#streams.get(convId) ?? (await this.#watch(conv, convId));
+    deltas.drop();
+    deltas.answered = 0;
+    this.#streams.set(convId, deltas);
     this.#contexts.set(convId, rc);
     const a: Active = {
       run,
@@ -959,7 +970,7 @@ export class AgentEngine {
       recovering: false,
       startedBefore: new Set(),
       steers: new Map(),
-      unread: new Map(loadUnread ? this.#unreadSteers(run) : []),
+      unread,
       wakes: new Map(),
       lock: Promise.resolve(),
       activityQueue: [],
@@ -967,7 +978,6 @@ export class AgentEngine {
       activityAbort: new AbortController(),
     };
     this.#active.set(convId, a);
-    this.#answered.set(convId, 0);
     this.#byRun.set(run.id, a);
     this.#touchLeases();
     return a;
@@ -1132,8 +1142,10 @@ export class AgentEngine {
       if (msg.stopReason === "error" || msg.stopReason === "aborted" || msg.stopReason === "length")
         return;
       const title = parseTitle(msg.content.map((p) => (p.type === "text" ? p.text : "")).join(""));
-      if (title && store.setLlmTitle(sess.userId, sess.id, title))
+      if (title && store.setLlmTitle(sess.userId, sess.id, title)) {
+        this.#titleTried.delete(sess.id); // 标题来源已持久化，后续运行会直接跳过命名
         this.#push(this.#ev(a), "session.titled", { title });
+      }
     } catch {
       // 命名只是锦上添花：任何失败都保留草稿标题，不影响运行
     }
@@ -1207,12 +1219,16 @@ export class AgentEngine {
 
   /** 一段运行结束：释放内存里的状态，并告诉 Go 释放它那边这个运行的状态（联网次数、技能固定版本）；失败不要紧，Go 闲置过期会清 */
   async #release(a: Active): Promise<void> {
+    if (this.#byRun.get(a.run.id) !== a) return; // 同一运行已进入下一片段
     this.#byRun.delete(a.run.id);
     // 运行状态一结束用户就能发下一条，同一会话的新运行可能已经登记了自己的上下文（收尾还要命名、写活动说明）；
     // 会话已经归新运行时只释放自己，不能把新运行的上下文删掉，否则它之后的模型请求都带不上运行上下文
     if (this.#active.get(a.convId) === a) {
       this.#active.delete(a.convId);
       this.#contexts.delete(a.convId);
+      const stream = this.#streams.get(a.convId);
+      this.#streams.delete(a.convId);
+      await stream?.stop().catch(() => {});
     }
     await this.#o.platform.endRun(a.rc).catch(() => {});
   }
@@ -1653,7 +1669,7 @@ export class AgentEngine {
   /** 这个运行里没读到、也没丢掉的插话，按收下的顺序（从落库的事件推出来，重启后也在） */
   #unreadSteers(run: Run): Array<[string, string]> {
     const open = new Map<string, string>();
-    for (const e of this.#o.store.listRunEvents(run.id)) {
+    for (const e of this.#o.store.recoveryEvents(run.sessionId, run.id)) {
       const p = e.payload as { id?: string; text?: string; steer?: boolean; ids?: string[] } | null;
       if (e.type === "message.user" && p?.steer && p.id) open.set(p.id, p.text ?? "");
       else if (e.type === "steer.read" || e.type === "steer.dropped")
@@ -2262,8 +2278,11 @@ export class AgentEngine {
     const a = this.#active.get(convId);
     if (!a) return;
     // 这条回答已经定稿：watcher 里还没处理完的它的增量作废（见 #watch），否则会排在 message.done 之后，前端残留成重复文字
-    this.#answered.set(convId, (this.#answered.get(convId) ?? 0) + 1);
-    this.#dropDeltas.get(convId)?.();
+    const deltas = this.#streams.get(convId);
+    if (deltas) {
+      deltas.answered++;
+      deltas.drop();
+    }
     const callId = a.callIds.shift();
     let credits: { charged: number; estimated: boolean } | undefined;
     if (callId) {
@@ -2331,24 +2350,28 @@ export class AgentEngine {
 
   // ---- 文字增量 ----
 
-  async #watch(conv: Conversation, convId: string): Promise<void> {
-    if (this.#watched.has(convId)) return;
-    this.#watched.add(convId);
+  async #watch(conv: Conversation, convId: string) {
     const stream = await watchEvents(this.#harness, conv.id, context);
     let text = "";
     let thinking = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
-    this.#dropDeltas.set(convId, () => {
+    const drop = () => {
       if (timer) clearTimeout(timer);
       timer = undefined;
       text = thinking = "";
-    });
-    // 已经定稿（发过 message.done）、但 watcher 还没看到 message_end 的回答数：它们的增量一律丢弃
-    const stale = () => (this.#answered.get(convId) ?? 0) > 0;
+    };
+    const deltas = {
+      answered: 0,
+      drop,
+      stop: async () => {
+        drop();
+        await stream.stop();
+      },
+    };
     const flush = () => {
       timer = undefined;
       const a = this.#active.get(convId);
-      if (a && !a.paused) {
+      if (a && !a.paused && this.#streams.get(convId) === deltas) {
         if (text) this.#push(this.#ev(a), "message.delta", { text });
         if (thinking) this.#push(this.#ev(a), "thinking.delta", { text: thinking });
       }
@@ -2356,10 +2379,10 @@ export class AgentEngine {
     };
     stream.start(async (events) => {
       for (const e of events) {
-        if (stale() && (e.type === "message_start" || e.type === "message_update")) continue;
+        if (deltas.answered > 0 && (e.type === "message_start" || e.type === "message_update"))
+          continue;
         if (e.type === "message_end" && e.entry.model?.some((m) => m.role === "assistant")) {
-          const n = this.#answered.get(convId) ?? 0;
-          if (n > 0) this.#answered.set(convId, n - 1); // 这条回答的收尾，它的增量上面已经丢掉了
+          if (deltas.answered > 0) deltas.answered--; // 这条回答的收尾，它的增量上面已经丢掉了
           continue;
         }
         if (e.type === "message_start" && e.message.role === "assistant") {
@@ -2379,10 +2402,7 @@ export class AgentEngine {
         }
       }
     });
-    this.#stops.push(async () => {
-      if (timer) clearTimeout(timer);
-      await stream.stop();
-    });
+    return deltas;
   }
 
   // ---- 工具层的宿主 ----

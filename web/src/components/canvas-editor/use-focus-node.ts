@@ -3,6 +3,8 @@ import { useReactFlow } from "@xyflow/react";
 
 import type { CanvasEdge, CanvasNode } from "@/types";
 
+import { viewportDuration } from "./viewport";
+
 /** 只选中 id 这一个节点，别的取消选中；没有变化的节点保持原引用 */
 export function selectOnly<T extends { id: string; selected?: boolean }>(
   nodes: T[],
@@ -52,7 +54,7 @@ export function useLocateNode() {
       if (!getNode(id)) return false;
       void fitView({
         nodes: [{ id }],
-        duration: 320,
+        duration: viewportDuration("fit"),
         padding: 0.8,
         maxZoom: 1,
         includeHiddenNodes: true,
@@ -72,7 +74,7 @@ export function useFocusNode() {
       setNodes((nodes) => selectOnly(nodes, id));
       void fitView({
         nodes: [{ id }],
-        duration: 320,
+        duration: viewportDuration("fit"),
         padding: 0.8,
         maxZoom: 1,
         includeHiddenNodes: true,
@@ -90,7 +92,13 @@ export function useFitNodes() {
     (ids: readonly string[]) => {
       const nodes = ids.filter((id) => getNode(id)).map((id) => ({ id }));
       if (nodes.length === 0) return false;
-      void fitView({ nodes, duration: 320, padding: 0.3, maxZoom: 1, includeHiddenNodes: true });
+      void fitView({
+        nodes,
+        duration: viewportDuration("fit"),
+        padding: 0.3,
+        maxZoom: 1,
+        includeHiddenNodes: true,
+      });
       return true;
     },
     [fitView, getNode],

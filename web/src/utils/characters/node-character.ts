@@ -246,6 +246,19 @@ export function applyVoiceAudio(
   };
 }
 
+/**
+ * 取消角色卡上绑定的声音：只解绑，不碰素材本身。
+ * 上传的音色在详情页走「删除素材」（素材会被真删，要二次确认）；从音色库选的、AI 生成的
+ * 素材不属于这个角色，只能解绑——以前这条路没有入口，绑上就摘不掉。
+ * voicePrompt（生成声音的描述）不是绑定关系，取消音色时保留，方便日后重新生成。
+ * @param character 当前角色数据
+ * @returns 解绑后的角色数据；本来没有声音时返回同一个对象
+ */
+export function clearVoice(character: NodeCharacter): NodeCharacter {
+  if (!character.voice) return character;
+  return { ...character, voice: null };
+}
+
 /** 角色卡上传的校验结果：通过，或一句摆给用户看的原因 */
 export type CharacterFileCheck = { ok: true } | { ok: false; reason: string };
 

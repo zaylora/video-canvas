@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-import { VIEWPORT_DURATION } from "@/components/canvas-editor/viewport";
+import { viewportDuration } from "@/components/canvas-editor/viewport";
 import { useSettingsStore } from "@/store";
 import { CanvasActionButton } from "./action-button";
 import { createCanvasViewActions, resolveCanvasActions } from "./canvas-actions";
@@ -55,13 +55,13 @@ export function ViewControls({
     toggleMinimap: () => onMinimapChange(!minimap),
     openShortcuts: onOpenShortcuts,
     zoom: {
-      increase: () => changeView(() => zoomIn({ duration: VIEWPORT_DURATION })),
-      decrease: () => changeView(() => zoomOut({ duration: VIEWPORT_DURATION })),
+      increase: () => changeView(() => zoomIn({ duration: viewportDuration("step") })),
+      decrease: () => changeView(() => zoomOut({ duration: viewportDuration("step") })),
       fit: () =>
         changeView(() =>
-          fitView({ duration: VIEWPORT_DURATION, padding: 0.2, includeHiddenNodes: true }),
+          fitView({ duration: viewportDuration("fit"), padding: 0.2, includeHiddenNodes: true }),
         ),
-      reset: () => changeView(() => zoomTo(1, { duration: VIEWPORT_DURATION })),
+      reset: () => changeView(() => zoomTo(1, { duration: viewportDuration("reset") })),
     },
   });
   const [backgroundAction] = resolveCanvasActions(state, catalog.segments, "view");

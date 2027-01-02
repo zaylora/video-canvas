@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { TimelineEditor } from "@/components/timeline-editor";
@@ -7,15 +7,24 @@ import { host, sampleTimeline } from "./fixtures";
 
 const noop = () => {};
 
+const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
 /** react-resizable-panels 默认把分栏尺寸存进 localStorage，测试环境没有，放一个内存版 */
-const memory = new Map<string, string>();
-Object.defineProperty(globalThis, "localStorage", {
-  configurable: true,
-  value: {
-    getItem: (key: string) => memory.get(key) ?? null,
-    setItem: (key: string, value: string) => void memory.set(key, value),
-    removeItem: (key: string) => void memory.delete(key),
-  },
+beforeEach(() => {
+  const memory = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => void memory.set(key, value),
+      removeItem: (key: string) => void memory.delete(key),
+    },
+  });
+});
+
+afterEach(() => {
+  if (original) Object.defineProperty(globalThis, "localStorage", original);
+  else delete (globalThis as { localStorage?: unknown }).localStorage;
 });
 
 const render = (ratio: string) =>

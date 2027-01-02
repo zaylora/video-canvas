@@ -10,6 +10,8 @@ type CoverSlot = {
   card: OverviewCard;
   layer: Container;
   sprite?: Sprite;
+  /** 当前封面未显示时的节点占位。 */
+  placeholder?: Container;
 };
 
 async function decodeCover(source: string) {
@@ -46,6 +48,15 @@ function mountCover(slot: CoverSlot, texture: Texture) {
     card.y + (card.height - sprite.height) / 2,
   );
   slot.sprite = sprite;
+  if (slot.placeholder) {
+    slot.placeholder.visible = false;
+    /** 封面可能随图层直接销毁。只监听当前精灵，避免共享纹理保留旧卡片。 */
+    sprite.once("destroyed", (removed) => {
+      if (slot.sprite !== removed) return;
+      slot.sprite = undefined;
+      if (slot.placeholder && !slot.placeholder.destroyed) slot.placeholder.visible = true;
+    });
+  }
   slot.layer.addChild(sprite);
 }
 
@@ -98,10 +109,18 @@ export function createOverviewCovers(requestDraw: () => void) {
       stillLayer: Container,
       moving: readonly OverviewCard[],
       movingLayer?: Container,
+      stillMarks?: ReadonlyMap<string, Container>,
+      movingMarks?: ReadonlyMap<string, Container>,
     ) {
-      slots = new Map(still.map((card) => [card.id, { card, layer: stillLayer }]));
+      slots = new Map(
+        still.map((card) => [
+          card.id,
+          { card, layer: stillLayer, placeholder: stillMarks?.get(card.id) },
+        ]),
+      );
       if (movingLayer) {
-        for (const card of moving) slots.set(card.id, { card, layer: movingLayer });
+        for (const card of moving)
+          slots.set(card.id, { card, layer: movingLayer, placeholder: movingMarks?.get(card.id) });
       }
       wanted.clear();
       queue = wanted.entries();

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useDirectorStore } from "@/store/director";
 import type { DirectorScene } from "@/types";
@@ -17,9 +17,11 @@ const CAM = "id2";
 const store = () => useDirectorStore.getState();
 
 beforeEach(() => {
-  store().reset();
   store().open("node1", scene());
 });
+
+/** 个人画布也会读取这个全局会话，遗留节点会让后续用例意外挂载 3D 编辑器。 */
+afterEach(() => store().reset());
 
 describe("打开与关闭", () => {
   test("打开时带上场景，播放头在 0、没有选中", () => {

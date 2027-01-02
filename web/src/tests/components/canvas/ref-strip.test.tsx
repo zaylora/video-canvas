@@ -14,13 +14,11 @@ const getSpy = spyOn(service, "get").mockResolvedValue({ items: [], total: 0 } a
 
 const located: string[] = [];
 const focusNodeModule = await import("@/components/canvas-editor/use-focus-node");
-mock.module("@/components/canvas-editor/use-focus-node", () => ({
-  ...focusNodeModule,
-  useLocateNode: () => (id: string) => {
-    located.push(id);
-    return true;
-  },
-}));
+// 只在引用条用例内替换定位，避免后续视口用例拿到假的 useLocateNode。
+const locateSpy = spyOn(focusNodeModule, "useLocateNode").mockImplementation(() => (id: string) => {
+  located.push(id);
+  return true;
+});
 
 let dom: DomEnv;
 let RefStrip: typeof RefStripType;
@@ -30,6 +28,7 @@ beforeAll(async () => {
 });
 afterAll(() => {
   dom.restore();
+  locateSpy.mockRestore();
   getSpy.mockRestore();
 });
 

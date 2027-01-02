@@ -31,6 +31,8 @@ export interface DurableConfig {
   workerId: number;
   /** 启动时没跑完的运行，停机不超过这么久就自动续跑（毫秒） */
   resumeWindowMs: number;
+  /** 会话删除后事件的保留天数。0 表示不清理。 */
+  deletedEventRetentionDays?: number;
   listen: { host: string; port: number };
   /** 仅用于受控开发代理的 Fake-IP 地址，生产保持 false。 */
   webAllowFakeIP?: boolean;
@@ -68,6 +70,7 @@ export function configFromEnv(env: Record<string, string | undefined>): DurableC
     bridgeUrl,
     serviceToken,
     idKey: need("AGENT_ID_KEY", "（必须和 Go 的 APP_SERVER_ID_KEY 一样）"),
+    deletedEventRetentionDays: int("AGENT_DELETED_EVENT_RETENTION_DAYS", 0, 0, 36500),
     workerId: int("AGENT_WORKER_ID", 1, 0, 1023),
     resumeWindowMs:
       int("AGENT_RESUME_WINDOW_SECONDS", DEFAULT_RESUME_WINDOW_SECONDS, 0, 7 * 24 * 3600) * 1000,
@@ -106,6 +109,7 @@ export async function startDurable(
     allowFakeIP: cfg.webAllowFakeIP,
   });
   try {
+    await web.prepare();
     const platform = createPlatform({ baseUrl: cfg.bridgeUrl, serviceToken: cfg.serviceToken });
     // 事件推给 Go，由它经 WebSocket 发给前端；丢了前端会按 seq 回放补回，所以这里失败只记日志（成串的失败合并成一条）
     let lastWarn = 0;
@@ -156,6 +160,21 @@ export async function startDurable(
         : { ok: true },
     );
     const url = await app.listen({ host: cfg.listen.host, port: cfg.listen.port });
+    const days = cfg.deletedEventRetentionDays ?? 0;
+    // SQLite 在主线程同步执行，每分钟最多一批，追平后再等一小时。
+    let gcTimer: ReturnType<typeof setTimeout> | undefined;
+    const sweep = () => {
+      let removed = 0;
+      try {
+        removed = store.purgeDeletedEvents(days);
+        if (removed) log("已清理过期的已删除会话事件", { removed, days });
+      } catch {
+        log("已删除会话事件清理失败，稍后再试");
+      }
+      gcTimer = setTimeout(sweep, removed ? 60_000 : 3_600_000);
+      gcTimer.unref();
+    };
+    if (days > 0) sweep();
     let closing: Promise<void> | undefined;
     const eng = engine;
     return {
@@ -163,6 +182,7 @@ export async function startDurable(
       engine: eng,
       close: () =>
         (closing ??= (async () => {
+          clearTimeout(gcTimer);
           await app.close();
           await check.stop();
           await eng.close();

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useReactFlow } from "@xyflow/react";
+import { useReactFlow, useStoreApi } from "@xyflow/react";
 
 import type { CanvasTool } from "@/components/canvas";
 import type { CanvasEdge, FlowNode } from "@/types";
@@ -99,6 +99,7 @@ export function useCanvasShortcuts({
     FlowNode,
     CanvasEdge
   >();
+  const flowStore = useStoreApi<FlowNode, CanvasEdge>();
   const pointer = useRef<{ x: number; y: number } | null>(null);
   useCanvasViewShortcuts({ openShortcuts, onLocalViewChange });
 
@@ -193,7 +194,7 @@ export function useCanvasShortcuts({
         duplicateSelection({ getNodes, getEdges, setNodes, setEdges });
         return;
       }
-      if (mod || event.altKey) return;
+      if (mod || event.altKey || event.defaultPrevented) return;
       if (key === "v") setTool("select");
       if (key === "h") setTool("pan");
       if ((event.key === "Enter" || event.key === "F2") && !readOnly && group.rename()) {
@@ -211,10 +212,15 @@ export function useCanvasShortcuts({
           selection?.collapseToEnd();
         }
       }
-      if (event.key === "Escape") {
-        setNodes((nodes) =>
-          nodes.map((node) => (node.selected ? { ...node, selected: false } : node)),
-        );
+      if (event.key === "Escape" && !event.repeat) {
+        /** 拉线或框选优先自行处理取消。选区清空后才退出当前常驻工具。 */
+        const flow = flowStore.getState();
+        if (flow.connection.inProgress || flow.userSelectionActive) return;
+        if (flow.nodes.some((node) => node.selected) || flow.edges.some((edge) => edge.selected)) {
+          flow.unselectNodesAndEdges();
+        } else {
+          setTool("smart");
+        }
       }
     };
 
@@ -229,6 +235,7 @@ export function useCanvasShortcuts({
       window.removeEventListener("paste", onPaste);
     };
   }, [
+    flowStore,
     getEdges,
     getNodes,
     group,

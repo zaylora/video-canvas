@@ -1,6 +1,6 @@
 import i18n from "i18next";
 
-import type { ModelInfo, RefKind } from "@/api/model/type";
+import type { GenerationOp, ModelInfo, RefKind } from "@/api/model/type";
 import { fanoutCount, quote } from "@/utils/pricing/quote";
 import {
   acceptableRefKinds,
@@ -9,6 +9,7 @@ import {
   priceSpecOf,
   REF_KEYS,
   refKindName,
+  refKindsOf,
   toAssetNumber,
 } from "@/utils/tasks/capabilities";
 
@@ -108,12 +109,12 @@ export function evaluateSend(args: SendArgs): SendState {
     videos: ids.video,
     audios: ids.audio,
   });
-  // 3.1 先查有没有参考素材被丢：它比「全能参考需要至少 1 个参考素材」这类连带错误更接近根因。
-  //     有参考素材却没进 input：当前生成方式或模型不收这种素材，buildTaskInput 会把它们丢掉。
-  //     不能悄悄丢：用户以为参考生效了，结果却没用上
-  const dropped = REF_KEYS.find(
-    (ref) => ids[ref.kind].length > 0 && !Array.isArray(built.input[ref.key]),
-  );
+  /**
+   * 优先提示不支持的参考类型。支持的素材也可能因编号校验失败而未写入 input，
+   * 这种情况保留具体错误，避免误导用户切换生成方式。
+   */
+  const accepted = refKindsOf(model.capabilities, built.input.op as GenerationOp | undefined);
+  const dropped = REF_KEYS.find((ref) => ids[ref.kind].length > 0 && !accepted.includes(ref.kind));
   if (dropped) return blocked(droppedHint(model, dropped.kind, built.input.op), "warn");
 
   const first = Object.entries(built.errors)[0];

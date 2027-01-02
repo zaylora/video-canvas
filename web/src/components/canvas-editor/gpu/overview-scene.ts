@@ -1,5 +1,5 @@
 import { Position, type XYPosition } from "@xyflow/react";
-import type { CanvasEdge, FlowNode, GroupHue } from "@/types";
+import type { CanvasEdge, FlowNode, GroupHue, NodeKind } from "@/types";
 import { GROUP_MIN, isGroupNode } from "@/utils/canvas/group";
 import { canvasEdgePath } from "@/utils/canvas/edge-path";
 import { variantUrl } from "@/utils/canvas/media-lod";
@@ -31,6 +31,10 @@ export type OverviewItem = OverviewRect & {
 
 /** 远景显示的普通节点。 */
 export type OverviewCard = OverviewItem & {
+  /** 远景只需要媒体种类，不复制正文与错误详情。 */
+  kind?: NodeKind;
+  /** 任务状态角标，正常和空节点无需标注。 */
+  status?: "running" | "error";
   /** 封面缩略图地址。 */
   preview?: string;
   /** 缩略图不可用时使用的原图。 */
@@ -132,7 +136,7 @@ export function createOverviewScene(nodes: FlowNode[], edges: CanvasEdge[]): Ove
       });
       continue;
     }
-    const { src, mediaType, kind } = node.data;
+    const { src, mediaType, kind, status } = node.data;
     const type = mediaType ?? (kind === "character" ? "image" : kind);
     const cover =
       src && (type === "image" || type === "video")
@@ -140,6 +144,8 @@ export function createOverviewScene(nodes: FlowNode[], edges: CanvasEdge[]): Ove
         : undefined;
     cards.push({
       ...rect,
+      kind: type,
+      status: status === "error" || status === "running" ? status : undefined,
       preview: type === "image" || cover?.hasVariant ? cover?.url : undefined,
       previewFallback: type === "image" && cover?.hasVariant ? (src ?? undefined) : undefined,
     });

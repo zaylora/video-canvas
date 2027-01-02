@@ -17,6 +17,13 @@ type DramaCanvasImportEnqueuer interface {
 	EnqueueDramaCanvasImportTx(context.Context, *sql.Tx, uint64) error
 }
 
+// DramaCanvasImportSnapshot exposes only the repository operations needed inside a read snapshot.
+type DramaCanvasImportSnapshot interface {
+	SourceText(context.Context, uint64, uint64) (string, error)
+	Accept(context.Context, *model.DramaCanvasImport) error
+	Assets(context.Context, uint64, []uint64, bool) ([]model.Asset, error)
+}
+
 // DramaCanvasImportRepository 负责短剧快照读取、收据与独立画布的持久化。
 type DramaCanvasImportRepository struct {
 	db  *gorm.DB
@@ -51,7 +58,7 @@ func (repo *DramaCanvasImportRepository) CanvasExists(ctx context.Context, userI
 func (repo *DramaCanvasImportRepository) SetEnqueuer(enq DramaCanvasImportEnqueuer) { repo.enq = enq }
 
 // Snapshot 在同一个一致读视图里读取创作数据，可同时受理新任务。
-func (repo *DramaCanvasImportRepository) Snapshot(ctx context.Context, readOnly bool, fn func(*DramaCanvasImportRepository, DramaTx) error) error {
+func (repo *DramaCanvasImportRepository) Snapshot(ctx context.Context, readOnly bool, fn func(DramaCanvasImportSnapshot, DramaTx) error) error {
 	return repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(&DramaCanvasImportRepository{db: tx, enq: repo.enq}, NewDramaRepository(tx))
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: readOnly})

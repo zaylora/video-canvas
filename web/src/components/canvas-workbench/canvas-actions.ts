@@ -11,6 +11,7 @@ import {
   History,
   Map as MapIcon,
   MousePointer2,
+  MousePointerClick,
   Plus,
   Redo2,
   Search,
@@ -266,6 +267,13 @@ export function createCanvasEditingActions(
       control: "tools",
       toolValue: editor.tool,
       toolItems: [
+        {
+          value: "smart",
+          label: i18n.t("editor:actions.smart"),
+          tooltipLabel: i18n.t("editor:actions.smartHint"),
+          shortcut: "Esc",
+          icon: createElement(MousePointerClick),
+        },
         {
           value: "select",
           label: i18n.t("editor:actions.select"),

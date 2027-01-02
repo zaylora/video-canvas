@@ -25,7 +25,12 @@ import {
   type CanvasFilingImage,
 } from "@/utils/virtual-human/canvas-filing";
 import { isGenerating } from "@/utils/canvas/outputs";
-import { mentionableNodes, opForLink, unlinkSource } from "@/utils/canvas/link-rule";
+import {
+  linkDecisionFrom,
+  mentionableNodes,
+  opForLink,
+  unlinkSource,
+} from "@/utils/canvas/link-rule";
 import { withoutOutpaintSource } from "@/utils/canvas/outpaint-node";
 import { paramAspect, sharedParamAspect } from "@/utils/canvas/node-frame";
 import { useCanvasReadOnly } from "@/utils/canvas/read-only";
@@ -242,11 +247,18 @@ export function useTaskNode(
   const linkSource = useCallback(
     (source: RefSource, withTyping = false) => {
       if (getEdges().some((edge) => edge.source === source.id && edge.target === id)) return;
+      /** @ 菜单打开后，协作者可能切换了素材版本。写边和合并撤销记录前重新核对。 */
+      const nodes = getNodes();
+      const sourceNode = nodes.find((node) => node.id === source.id);
+      const self = nodes.find((node) => node.id === id);
+      if (!sourceNode || !self) return;
+      const { allowed, reason } = linkDecisionFrom(sourceNode.data, "source", self.data);
+      if (!allowed) {
+        if (reason) toast.info(reason);
+        return;
+      }
       if (withTyping) history?.absorbTyping();
-      // 当前方式收不下这种素材（比如文生视频）就切到全能参考之类收得下的方式
-      const sourceNode = getNodes().find((node) => node.id === source.id);
-      const self = getNodes().find((node) => node.id === id);
-      const nextOp = sourceNode && self && opForLink(sourceNode.data, self.data);
+      const nextOp = opForLink(sourceNode.data, self.data);
       if (nextOp) {
         updateNodeData(id, (node) => ({ params: { ...node.data.params, op: nextOp } }));
         if (nodeKind === "video") toast(t("taskNode.switchedOp", { op: OP_LABEL[nextOp] }));

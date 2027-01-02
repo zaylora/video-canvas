@@ -726,6 +726,8 @@ test("刷新读取新版画布并保留查看者调整后的视口", async () =>
           deltaY: -25,
         }),
       );
+      /** 滚轮输入在下一帧合并写入，刷新前先等这一帧提交。 */
+      await new Promise<void>((resolve) => dom.win.requestAnimationFrame(() => resolve()));
     });
     const adjusted = viewport();
     expect(adjusted).not.toBe("translate(20px,30px) scale(0.8)");

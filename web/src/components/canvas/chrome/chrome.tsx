@@ -163,6 +163,8 @@ export type ChromeSegmentItem<T extends string> = {
   value: T;
   icon: ReactNode;
   label: string;
+  /** 可选的操作提示，图标仍用短名称作为读屏标签。 */
+  tooltipLabel?: string;
   shortcut?: string;
 };
 
@@ -200,7 +202,7 @@ export function ChromeSegment<T extends string>({
           return (
             <ChromeTooltip
               key={item.value}
-              label={item.label}
+              label={item.tooltipLabel ?? item.label}
               shortcut={item.shortcut}
               side={tooltipSide}
             >
@@ -209,6 +211,7 @@ export function ChromeSegment<T extends string>({
                 aria-checked={active}
                 disabled={disabled}
                 aria-label={item.label}
+                aria-description={item.tooltipLabel}
                 size={size}
                 active={active}
                 onClick={() => onValueChange(item.value)}

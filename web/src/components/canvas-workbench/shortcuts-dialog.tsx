@@ -14,6 +14,7 @@ type ShortcutId =
   | "group"
   | "renameGroup"
   | "delete"
+  | "marquee"
   | "tools"
   | "zoom"
   | "fit"
@@ -21,7 +22,7 @@ type ShortcutId =
   | "openShortcuts";
 
 /** 按键：字符串原样显示；"text" 表示按键里有文字，需要翻译 */
-const SHORTCUTS: [ShortcutId, string | "text"][] = [
+const SHORTCUTS = [
   ["generate", `${MOD}↵`],
   ["focusPrompt", "↵"],
   ["undoRedo", `${MOD}Z / ⇧${MOD}Z`],
@@ -30,12 +31,13 @@ const SHORTCUTS: [ShortcutId, string | "text"][] = [
   ["group", `${MOD}G / ⇧${MOD}G`],
   ["renameGroup", "text"],
   ["delete", "⌫"],
+  ["marquee", "text"],
   ["tools", "text"],
   ["zoom", `${MOD}+ / ${MOD}−`],
   ["fit", "⇧1 / ⇧0"],
   ["deselect", "Esc"],
   ["openShortcuts", "?"],
-];
+] as const satisfies ReadonlyArray<readonly [ShortcutId, string]>;
 
 const VIEW_SHORTCUTS = new Set<ShortcutId>(["zoom", "fit", "openShortcuts"]);
 
@@ -69,11 +71,7 @@ export function ShortcutsDialog({
               <dt className="text-muted-foreground">{t(`shortcuts.items.${id}`)}</dt>
               <dd>
                 <kbd className="bg-chrome-hover rounded-md px-2 py-0.5 font-mono text-xs">
-                  {keys !== "text"
-                    ? keys
-                    : id === "renameGroup"
-                      ? t("shortcuts.keys.renameGroup")
-                      : t("shortcuts.keys.tools")}
+                  {keys === "text" ? t(`shortcuts.keys.${id}`) : keys}
                 </kbd>
               </dd>
             </div>

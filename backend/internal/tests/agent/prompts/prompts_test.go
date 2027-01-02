@@ -15,6 +15,24 @@ func TestSystem_VersionHeaderMatchesConst(t *testing.T) {
 	}
 }
 
+func TestSystem_CanvasGestures(t *testing.T) {
+	for _, mode := range []string{"all", "drama"} {
+		got := prompts.System(mode)
+		for _, hint := range []string{
+			"默认使用智能模式", "从空白处左拖平移画布", "拖动节点或组",
+			"按住 Shift 从空白处左拖框选", "V 切换到选择", "H 切换到抓手",
+			"按住空格", "中键拖动", "查看成员可以平移、缩放和双击预览",
+		} {
+			if !strings.Contains(got, hint) {
+				t.Errorf("模式 %s 缺少画布手势说明 %q", mode, hint)
+			}
+		}
+		if strings.Contains(got, "编辑默认用箭头") {
+			t.Errorf("模式 %s 仍在推荐旧的默认框选方式", mode)
+		}
+	}
+}
+
 // Agent 要知道自己在哪个产品里、服务谁、有什么做不到：产品名、理念、用户、角色边界和暂未上线的能力都写在基础提示词里。
 func TestSystem_SelfAwareness(t *testing.T) {
 	all := prompts.System("all")

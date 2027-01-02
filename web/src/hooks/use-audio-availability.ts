@@ -3,7 +3,9 @@ import { create } from "zustand";
 
 import { getAsset, getUnavailableAudioAssetIds } from "@/api/asset";
 import type { CanvasNodeData } from "@/types";
-import { activeOutputIdOf, readOutputs } from "@/utils/canvas/outputs";
+import { currentAudioId } from "@/utils/canvas/outputs";
+
+export { currentAudioId };
 
 const EMPTY: ReadonlySet<string> = new Set();
 export const CanvasAudioAvailability = createContext(EMPTY);
@@ -21,7 +23,8 @@ export function useDeletedAudioIds() {
 
 export const deletedAudioIdsNow = () => useDeletedAudio.getState().ids;
 
-export function useUploadedAudio(id: string | undefined, source?: string): boolean {
+/** 来源未确认时返回 undefined，避免角色详情短暂把上传音色当作可直接解绑的音色。 */
+export function useUploadedAudio(id: string | undefined, source?: string): boolean | undefined {
   const [checked, setChecked] = useState<{ id: string; uploaded: boolean }>();
   useEffect(() => {
     if (!id || source) return;
@@ -36,15 +39,8 @@ export function useUploadedAudio(id: string | undefined, source?: string): boole
       active = false;
     };
   }, [id, source]);
-  return source ? source === "upload" : checked?.id === id && checked?.uploaded === true;
-}
-
-export function currentAudioId(data: CanvasNodeData): string | undefined {
-  if (data.kind !== "audio") return undefined;
-  return (
-    readOutputs(data).find((output) => output.id === activeOutputIdOf(data))?.assetId ??
-    data.assetId
-  );
+  if (source) return source === "upload";
+  return checked?.id === id ? checked?.uploaded : undefined;
 }
 
 export function audioIdsOfNodes(nodes: readonly { data: CanvasNodeData }[]): string[] {

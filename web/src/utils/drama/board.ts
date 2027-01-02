@@ -184,6 +184,11 @@ export function boardPrompt(
     if (shots.length > MAX_CELLS) {
       notice = `镜头过多（${shots.length} 个），第 9 格合并了剩下的镜头，建议拆段`;
     }
+    // 只写一句「没用到的格子留白」时，图片模型常会自己补画镜头，所以逐格写明
+    const empties = Array.from(
+      { length: Math.max(0, cells - shown.length) },
+      (_, index) => `${shown.length + index + 1}. 空白格（不用，不画任何人物、场景或物体）。`,
+    );
     body = [
       ...[
         ["画面风格", section(prompt, "画幅风格")],
@@ -195,6 +200,7 @@ export function boardPrompt(
         .map(([name, value]) => `${name}：${value}`),
       "镜头：",
       ...shown.map((shot, index) => `${index + 1}. ${shot}`),
+      ...empties,
     ].join("\n");
   }
   const values: Record<string, string> = {

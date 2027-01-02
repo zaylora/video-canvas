@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useReactFlow } from "@xyflow/react";
 
 import { isCanvasShortcutBusy } from "./keys";
-import { VIEWPORT_DURATION } from "./viewport";
+import { viewportDuration } from "./viewport";
 
 export function useCanvasViewShortcuts({
   openShortcuts,
@@ -21,18 +21,18 @@ export function useCanvasViewShortcuts({
     const onKeyDown = (event: KeyboardEvent) => {
       if (isCanvasShortcutBusy(event)) return;
       const mod = event.metaKey || event.ctrlKey;
-      const options = { duration: VIEWPORT_DURATION };
 
       if (mod && ["=", "+", "-"].includes(event.key)) {
         event.preventDefault();
         onLocalViewChange?.();
+        const options = { duration: viewportDuration("step") };
         void (event.key === "-" ? zoomOut(options) : zoomIn(options));
       } else if (!mod && !event.altKey && event.shiftKey && event.code === "Digit1") {
         onLocalViewChange?.();
-        void fitView({ ...options, padding: 0.2, includeHiddenNodes: true });
+        void fitView({ duration: viewportDuration("fit"), padding: 0.2, includeHiddenNodes: true });
       } else if (!mod && !event.altKey && event.shiftKey && event.code === "Digit0") {
         onLocalViewChange?.();
-        void zoomTo(1, options);
+        void zoomTo(1, { duration: viewportDuration("reset") });
       } else if (!mod && !event.altKey && event.key === "?") {
         openShortcuts?.();
       }

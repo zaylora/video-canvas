@@ -154,7 +154,7 @@ import { MultiSelectProvider, SelectionToolbar } from "./selection-toolbar";
 import { StoryboardEditorHost } from "./storyboard-node";
 import { TextNodeEditor, type TextNodeDraft } from "./text-node-editor";
 import { useCanvasShortcuts } from "./use-canvas-shortcuts";
-import { CANVAS_MIN_ZOOM, estimateCanvasNode } from "./viewport";
+import { CANVAS_MIN_ZOOM, estimateCanvasNode, viewportDuration } from "./viewport";
 
 /** 新节点的估算尺寸：从视口中心落节点时，让节点正中对准视口中心 */
 const NEW_NODE_SIZE = DEFAULT_NODE_SIZE;
@@ -388,6 +388,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     getViewport,
     setViewport,
     screenToFlowPosition,
+    getIntersectingNodes,
     getNode,
     getNodes,
     deleteElements,
@@ -764,6 +765,20 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   }, [nodes, edges, changed, flush, editable]);
   const { tool, activeTool, setTool } = useCanvasTool();
   const isPanning = activeTool === "pan";
+  const marqueeOnBlank = editable && activeTool === "select";
+  /** React Flow 越过拖动阈值时才决定是否追加选区，必须沿用按下时的修饰键。 */
+  const captureMultiSelection = useCallback(
+    (event: React.PointerEvent | React.MouseEvent | React.KeyboardEvent) => {
+      if ("isPrimary" in event && (event.isPrimary === false || event.button !== 0)) return;
+      /** 键盘选择和无指针点击没有对应的 pointerdown，单独读取这次操作的修饰键。 */
+      if ("key" in event && event.key !== "Enter" && event.key !== " ") return;
+      if (event.type === "click" && event.detail !== 0) return;
+      const multiSelectionActive = event.shiftKey || event.metaKey || event.ctrlKey;
+      if (flowStore.getState().multiSelectionActive !== multiSelectionActive)
+        flowStore.setState({ multiSelectionActive });
+    },
+    [flowStore],
+  );
   const localHistory = useCanvasHistory({
     nodes,
     edges,
@@ -963,15 +978,47 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   const locateNode = useLocateNode();
   const overviewWorldPoint = (point: FlowNode["position"]) =>
     screenToFlowPosition(point, { snapToGrid: false });
-  const overviewSelectionChanges = (ids: ReadonlySet<string>) =>
+  const selectionChanges = (ids: ReadonlySet<string>) =>
     nodesRef.current.flatMap((node): NodeChange<FlowNode>[] => {
       const selected = ids.has(node.id);
       return !node.hidden && selected !== !!node.selected
         ? [{ id: node.id, type: "select", selected }]
         : [];
     });
+  /**
+   * 快速重复框住同一组时，React Flow 会清空旧选区，但可能省略相同命中集的通知。
+   * 松手前用视口内的最终矩形复核一次，避免把选区清空，不在移动期间额外遍历节点。
+   */
+  const finishMarquee = () => {
+    const {
+      userSelectionActive,
+      userSelectionRect: rect,
+      transform: [x, y, zoom],
+    } = flowStore.getState();
+    if (!userSelectionActive || !rect?.width || !rect.height) return;
+    const hits = getIntersectingNodes({
+      x: (rect.x - x) / zoom,
+      y: (rect.y - y) / zoom,
+      width: rect.width / zoom,
+      height: rect.height / zoom,
+    });
+    const ids = new Set(
+      hits
+        .filter(
+          (node) =>
+            !node.hidden &&
+            node.selectable !== false &&
+            (node.measured?.width ?? node.width) &&
+            (node.measured?.height ?? node.height),
+        )
+        .map((node) => node.id),
+    );
+    const changes = selectionChanges(ids);
+    if (changes.length) onNodesChange(changes);
+  };
   const overviewGesture = useOverviewGesture({
     enabled: overviewActive && editable && !isPanning,
+    marqueeOnBlank,
     scene: overviewScene,
     toWorld: overviewWorldPoint,
     getDragIds: (id) => overviewDragIds(nodesRef.current, id),
@@ -997,7 +1044,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
           };
         }
       : undefined,
-    onSelect: (ids) => onNodesChange(overviewSelectionChanges(ids)),
+    onSelect: (ids) => onNodesChange(selectionChanges(ids)),
     onMove: (ids, delta, event) => {
       const graph = nodesRef.current;
       const origins = overviewOrigins.current;
@@ -1008,7 +1055,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
       if (!positions.length) return;
       const movedIds = new Set(positions.map(({ id }) => id));
       const moved = graph.filter((node) => movedIds.has(node.id));
-      const selection = moved.some((node) => node.selected) ? [] : overviewSelectionChanges(ids);
+      const selection = moved.some((node) => node.selected) ? [] : selectionChanges(ids);
       onNodesChange([...positions, ...selection]);
       groupDragStop(event, moved[0], moved);
     },
@@ -1032,7 +1079,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     );
     if (toggle && selection.has(item.id)) selection.delete(item.id);
     else selection.add(item.id);
-    onNodesChange(overviewSelectionChanges(selection));
+    onNodesChange(selectionChanges(selection));
     const node = getNode(item.id);
     setMenuId(node && isGroupNode(node) ? node.id : null);
   };
@@ -1125,11 +1172,11 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
       item.height * zoom,
     );
     if (openNodeContents(node, origin)) return;
-    if (editable) onNodesChange(overviewSelectionChanges(new Set([item.id])));
+    if (editable) onNodesChange(selectionChanges(new Set([item.id])));
     const { width, height } = flowStore.getState();
     if (width > 0 && height > 0)
       void setViewport(getViewportForBounds(item, width, height, 0.68, 1, 0.25), {
-        duration: 320,
+        duration: viewportDuration("fit"),
       });
   };
   /** 功能区的「放大」：和双击一样的效果，弹层从节点中心长出来 */
@@ -1507,9 +1554,15 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                   onPointerMoveCapture={
                                     overviewActive ? overviewGesture.move : undefined
                                   }
-                                  onPointerUpCapture={(event) =>
-                                    overviewGesture.finish(event, true)
-                                  }
+                                  onPointerUpCapture={(event) => {
+                                    if (overviewActive) overviewGesture.finish(event, true);
+                                    else if (
+                                      marqueeOnBlank &&
+                                      event.isPrimary &&
+                                      event.button === 0
+                                    )
+                                      finishMarquee();
+                                  }}
                                   onPointerCancelCapture={(event) =>
                                     overviewGesture.finish(event, false)
                                   }
@@ -1593,13 +1646,16 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                     onNodeDoubleClick={isPanning ? undefined : onNodeDoubleClick}
                                     // 只读预览里没有能删的东西，Delete / Backspace 直接不接管
                                     deleteKeyCode={!editable ? null : undefined}
-                                    // 箭头：左键框选，画布只让中键拖；抓手：左键即拖画布，节点不可拖。
-                                    // 只读预览没有框选，左键直接拖画布，看长图更顺手
-                                    panOnDrag={!editable || isPanning ? true : [1]}
-                                    /** 远景用 GPU 场景命中测试框选。 */
-                                    selectionOnDrag={!overviewActive && !isPanning && editable}
-                                    selectionKeyCode={overviewActive ? null : undefined}
-                                    // 框选相交即选中，不要求完整包住
+                                    /** 智能时节点仍能接收操作，空白左拖由视口接管。纯抓手和只读不允许框选。 */
+                                    panOnDrag={marqueeOnBlank ? [1] : [0, 1]}
+                                    /** 修饰键由 useCanvasTool 在起手时锁定，防止框选截走节点、输入或端口事件。 */
+                                    selectionOnDrag={!overviewActive && marqueeOnBlank}
+                                    selectionKeyCode={null}
+                                    panActivationKeyCode={null}
+                                    multiSelectionKeyCode={null}
+                                    onPointerDownCapture={captureMultiSelection}
+                                    onClickCapture={captureMultiSelection}
+                                    onKeyDownCapture={captureMultiSelection}
                                     selectionMode={SelectionMode.Partial}
                                     // 抓手是纯粹的画布模式：节点不能拖、不能选，也拉不出连线；只读同理
                                     nodesDraggable={!isPanning && editable}

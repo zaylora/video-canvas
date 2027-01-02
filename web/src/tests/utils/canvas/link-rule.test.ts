@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { useModelsStore } from "@/store/models";
 import {
+  canLinkFrom,
   canLinkNodes,
   mentionableNodes,
   opForLink,
@@ -222,4 +223,54 @@ describe("canLinkNodes：上传节点不收输入", () => {
     expect(canLinkNodes({ kind: "image" }, uploaded)).toBe(false);
     expect(canLinkNodes(uploaded, { kind: "image" })).toBe(true);
   });
+});
+
+describe("参考素材编号的连线校验", () => {
+  const large = "9007199254740993";
+  const target = { kind: "video" as const };
+  const image = { kind: "image" as const, src: "/ref.png", assetId: large };
+  test("双向拖线、批量和 @ 选择都排除编号会丢失精度的素材", () => {
+    expect(canLinkNodes(image, target)).toBe(false);
+    expect(canLinkFrom(target, "target", image)).toBe(false);
+    expect(canLinkNodes({ kind: "video", assetId: large }, target)).toBe(false);
+    expect(canLinkNodes({ kind: "audio", assetId: large }, target)).toBe(false);
+    expect(canLinkNodes({ kind: "cut", src: "/cut.mp4", assetId: large }, target)).toBe(false);
+    const valid = { ...image, assetId: "9007199254740991" };
+    expect(partitionLinkable([image, valid], target)).toEqual({
+      linkable: [valid],
+      skipped: [image],
+    });
+    const list = mentionableNodes(
+      "out",
+      [
+        { id: "out", data: target },
+        { id: "in", data: image },
+      ],
+      [],
+    );
+    expect(list.canvas).toEqual([]);
+  });
+
+  test("保留剪辑和来源线，允许提前连尚无产物或正在重新生成的节点", () => {
+    expect(canLinkNodes(image, { kind: "cut" })).toBe(true);
+    expect(canLinkNodes({ kind: "storyboard", assetId: large }, target)).toBe(true);
+    expect(canLinkNodes({ kind: "script", assetId: large }, target)).toBe(true);
+    expect(canLinkNodes({ kind: "image" }, target)).toBe(true);
+    expect(canLinkNodes({ ...image, status: "running" }, target)).toBe(true);
+  });
+});
+
+test("音频连线使用当前采用的版本，不误判未选中的旧产物", () => {
+  const outputs = ["7", "9007199254740993"].map((id) => ({
+    id,
+    src: "/v.wav",
+    assetId: id,
+    mediaType: "audio" as const,
+    createdAt: 0,
+  }));
+  const audio = { kind: "audio" as const, outputs, assetId: "7" };
+  expect(canLinkNodes({ ...audio, activeOutputId: "7" }, { kind: "video" })).toBe(true);
+  expect(canLinkNodes({ ...audio, activeOutputId: "9007199254740993" }, { kind: "video" })).toBe(
+    false,
+  );
 });

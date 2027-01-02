@@ -333,6 +333,7 @@ func (builder *dramaImportBuilder) rewriteData(node Node) {
 		}
 	}
 	builder.rewriteNodeID(node, data, "outpaintFrom", "outpaintFrom")
+	builder.rewriteFiledImageRefs(node)
 	builder.rewriteTimelineRefs(node)
 	builder.rewriteStoryboardRefs(node)
 	builder.rewriteNodePrompt(node, data, "prompt")
@@ -343,6 +344,34 @@ func (builder *dramaImportBuilder) rewriteData(node Node) {
 	for _, output := range outputs {
 		delete(importMap(output), "taskId")
 	}
+}
+
+func (builder *dramaImportBuilder) rewriteFiledImageRefs(node Node) {
+	refs, ok := node.Data()["filedImageRefs"].([]any)
+	if !ok || len(refs) == 0 {
+		return
+	}
+	next := make([]any, 0, len(refs))
+	for _, value := range refs {
+		ref, _ := value.(string)
+		if !strings.HasPrefix(ref, "source:") {
+			next = append(next, value)
+			continue
+		}
+		old := strings.TrimPrefix(ref, "source:")
+		if id := builder.oldToNew[old]; id != "" {
+			next = append(next, "source:"+id)
+			continue
+		}
+		list := importedRelationValues(node.Data()["importedRelations"])
+		node.Data()["importedRelations"] = append(list, ImportedRelation{
+			Source: builder.relationEndpoint(old, "", ""), Target: builder.relationEndpoint("", node.ID(), ""),
+			Reason: "reference_outside_scope", Field: "filedImageRefs",
+		})
+		builder.result.Report.RelationsOmitted++
+		builder.result.Report.ScopeOmissions = append(builder.result.Report.ScopeOmissions, "一处备案来源节点不在导入范围")
+	}
+	node.Data()["filedImageRefs"] = next
 }
 
 func (builder *dramaImportBuilder) rewriteTimelineRefs(node Node) {

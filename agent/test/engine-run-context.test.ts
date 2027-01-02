@@ -60,3 +60,22 @@ test("上一轮已结束、还在收尾（命名）时用户发下一条：旧�
     { autoTitle: true },
   );
 });
+
+test("每轮结束都释放文字订阅，同一会话下一轮重新收到增量，历史仍能回放", () =>
+  withEngine(
+    { turns: [{ text: "第一轮" }, { text: "第二轮回答会逐字送达", charDelayMs: 35 }] },
+    async (e) => {
+      await e.start();
+      await e.engine.idle();
+      assert.equal(e.engine.liveStreamCount(), 0);
+      const second = await e.start({ message: "继续" });
+      assert.equal(e.engine.liveStreamCount(), 1);
+      await e.engine.idle();
+      assert.equal(e.engine.liveStreamCount(), 0);
+      assert.ok(e.events.some((ev) => ev.runId === second.id && ev.type === "message.delta"));
+      assert.deepEqual(
+        e.persisted("message.done").map((m) => m.text),
+        ["第一轮", "第二轮回答会逐字送达"],
+      );
+    },
+  ));

@@ -45,3 +45,13 @@ export const STAGGER_MAX = 6;
 
 /** 节点内容加载占位要等这么久才出现：缓存命中等很快返回的场景不该闪一块灰 */
 export const SKELETON_DELAY = 0.15;
+
+/** React Flow 主动定位时长（毫秒）。连续缩放的单步比跨画布定位更短。 */
+export const VIEWPORT_DURATION_MS = {
+  /** 放大或缩小一步。 */
+  step: 160,
+  /** 恢复原始比例。 */
+  reset: 200,
+  /** 适应整个画布。 */
+  fit: 220,
+} as const;

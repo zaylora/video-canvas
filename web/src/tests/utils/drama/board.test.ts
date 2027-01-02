@@ -159,6 +159,29 @@ describe("utils/drama/board：宫格图提示词", () => {
     expect(out.text).toContain("9. 镜头9。；镜头10。；镜头11。");
     expect(out.text).not.toContain("10. ");
   });
+
+  test("镜头数少于宫格数时显式补齐尾部空白格编号，满格时不额外补行", () => {
+    // 3 镜占 2x2（4 格）→ 显式列出第 4 格空白，防止生图模型补画第 4 镜
+    const three = boardPrompt(PROMPT, TEMPLATE);
+    expect(three.text).toContain(
+      "3. 近景、过肩。迅哥儿伸出手。\n4. 空白格（不用，不画任何人物、场景或物体）。",
+    );
+
+    // 5 镜占 3x2（6 格）→ 显式列出第 6 格空白
+    const fiveLines = Array.from({ length: 5 }, (_, i) => `${i}-${i + 1}秒：镜头${i + 1}。`).join(
+      "\n",
+    );
+    const five = boardPrompt(`【时间轴】\n${fiveLines}`, TEMPLATE);
+    expect(five.text).toContain("5. 镜头5。\n6. 空白格（不用，不画任何人物、场景或物体）。");
+
+    // 4 镜占 2x2（4 格满格）→ 不出现空白格行
+    const fourLines = Array.from({ length: 4 }, (_, i) => `${i}-${i + 1}秒：镜头${i + 1}。`).join(
+      "\n",
+    );
+    const four = boardPrompt(`【时间轴】\n${fourLines}`, TEMPLATE);
+    expect(four.text).toContain("4. 镜头4。");
+    expect(four.text).not.toContain("空白格");
+  });
 });
 
 describe("utils/drama/board：画布上的故事板节点", () => {

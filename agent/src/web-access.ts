@@ -1,5 +1,6 @@
 /** Agent 直接管理 pi-web-access MCP：缓存按用户和会话隔离，供应商凭据不会经过 Go。 */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { lstat, readdir, rm, rmdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -52,13 +53,37 @@ const CHILD_ENV = [
   "FIRECRAWL_API_KEY",
   "SEARXNG_BASE_URL",
 ];
-type Entry = { ready: Promise<WebConnection>; busy: number; touched: number };
+type Entry = { ready: Promise<WebConnection>; busy: number; touched: number; profile: string };
+
+async function clearOldProfiles(root: string) {
+  if (!(await lstat(root)).isDirectory()) return;
+  for (const item of await readdir(root, { withFileTypes: true })) {
+    if (!item.isDirectory()) continue;
+    const dir = join(root, item.name);
+    if (/^mcp-[a-zA-Z0-9]{6}$/.test(item.name)) {
+      await rm(dir, { recursive: true, force: true });
+      continue;
+    }
+    // 旧版按用户和会话分层，忽略链接、其他目录和非缓存文件。
+    if (!/^\d+$/.test(item.name)) continue;
+    for (const sess of await readdir(dir, { withFileTypes: true })) {
+      if (!sess.isDirectory() || !/^\d+$/.test(sess.name)) continue;
+      const profile = join(dir, sess.name);
+      await rm(join(profile, "web-search-cache"), { recursive: true, force: true });
+      await rm(join(profile, "web-search.json"), { force: true });
+      await rmdir(profile).catch(() => {});
+    }
+    await rmdir(dir).catch(() => {});
+  }
+}
 
 /** 一个会话一个进程：插件的 responseId 缓存在进程内，不能让其他用户查询。 */
 export class WebAccess implements WebTools {
   #options: WebAccessOptions;
   #sessions = new Map<string, Entry>();
   #closed = false;
+  #pending = new Set<Promise<void>>();
+  #prepared?: Promise<void>;
   #timer: ReturnType<typeof setInterval>;
 
   constructor(options: WebAccessOptions) {
@@ -71,16 +96,22 @@ export class WebAccess implements WebTools {
     this.#timer.unref();
   }
 
+  /** 只在首次使用前回收残留，目录缺失或不可写时仍可启动其他 Agent 功能。 */
+  prepare(): Promise<void> {
+    return (this.#prepared ??= clearOldProfiles(this.#options.dataDir).catch(() => {}));
+  }
+
   async call(
     rc: Pick<RunContext, "user_id" | "session_id">,
     name: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<WebResult> {
-    signal?.throwIfAborted();
-    if (this.#closed) throw new Error("联网服务已关闭。");
     if (!/^\d+$/.test(rc.user_id) || !/^\d+$/.test(rc.session_id))
       throw new Error("联网会话标识不合法。");
+    await this.prepare();
+    signal?.throwIfAborted();
+    if (this.#closed) throw new Error("联网服务已关闭。");
     const key = `${rc.user_id}/${rc.session_id}`;
     let entry = this.#sessions.get(key);
     if (!entry) {
@@ -91,7 +122,8 @@ export class WebAccess implements WebTools {
         if (!idle) throw new Error("当前联网请求较多，请稍后再试。");
         this.#discard(...idle);
       }
-      entry = { ready: this.#connect(key), busy: 0, touched: Date.now() };
+      const profile = this.#newProfile();
+      entry = { ready: this.#connect(profile), profile, busy: 0, touched: Date.now() };
       this.#sessions.set(key, entry);
     }
     entry.busy++;
@@ -124,18 +156,38 @@ export class WebAccess implements WebTools {
   async close(): Promise<void> {
     this.#closed = true;
     clearInterval(this.#timer);
-    await Promise.allSettled([...this.#sessions].map(([key, entry]) => this.#discard(key, entry)));
+    for (const [key, entry] of this.#sessions) void this.#discard(key, entry);
+    await Promise.allSettled(this.#pending);
   }
 
   /** 先移除再关闭：新调用不会复用已断开的连接；关闭也会回收 stdio 子进程。 */
   async #discard(key: string, entry: Entry): Promise<void> {
     if (this.#sessions.get(key) !== entry) return;
     this.#sessions.delete(key);
-    await entry.ready.then((c) => c.close()).catch(() => {});
+    const cleanup = this.#dispose(entry);
+    this.#pending.add(cleanup);
+    await cleanup;
+    this.#pending.delete(cleanup);
   }
 
-  async #connect(key: string): Promise<WebConnection> {
-    const profile = join(this.#options.dataDir, ...key.split("/"));
+  async #dispose(entry: Entry) {
+    await entry.ready.then((c) => c.close()).catch(() => {});
+    await rm(entry.profile, { recursive: true, force: true }).catch(() => {});
+  }
+
+  // 每次连接独立分配目录，旧连接延迟关闭也不会删除重连后的缓存。
+  #newProfile() {
+    const root = this.#options.dataDir;
+    try {
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      if (lstatSync(root).isDirectory()) return mkdtempSync(join(root, "mcp-"));
+    } catch {
+      // 文件系统错误可能包含本地路径，交给模型的错误不带原文。
+    }
+    throw new Error("联网缓存目录不可用。");
+  }
+
+  async #connect(profile: string): Promise<WebConnection> {
     const source = this.#options.env ?? process.env;
     // 已配置的独立额度优先，不让有 Key 的部署仍先消耗公共 Exa 免费额度。
     const provider = source.EXA_API_KEY
@@ -147,7 +199,6 @@ export class WebAccess implements WebTools {
           : source.FIRECRAWL_API_KEY
             ? "firecrawl"
             : "auto";
-    mkdirSync(profile, { recursive: true, mode: 0o700 });
     writeFileSync(
       join(profile, "web-search.json"),
       JSON.stringify({

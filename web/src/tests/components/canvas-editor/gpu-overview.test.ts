@@ -244,3 +244,21 @@ test("远端先移动节点后，远景松手仍从本次手势的起点计算�
   const anchored = splitOverviewScene(scene, ids, new Map([[card.id, { x: 1060, y: 570 }]]));
   expect(anchored.moving.cards[0]).toMatchObject({ x: 1060, y: 570 });
 });
+
+test("远景卡片区分剧本、音频、图像和视频，任务状态保留，剧本正文不进入绘制数据", () => {
+  const nodes: FlowNode[] = (["script", "audio", "image", "video"] as const).map((kind, i) => ({
+    ...card,
+    id: kind,
+    data: {
+      kind,
+      label: "节点",
+      prompt: "不可显示的长正文",
+      status: i === 2 ? "running" : i === 3 ? "error" : "idle",
+    },
+  }));
+  const scene = createOverviewScene(nodes, []);
+  expect(scene.cards.map((c) => c.kind)).toEqual(["script", "audio", "image", "video"]);
+  expect(scene.cards.map((c) => c.status)).toEqual([undefined, undefined, "running", "error"]);
+  expect(JSON.stringify(scene.cards)).not.toContain("不可显示的长正文");
+  expect(scene.cards.every((item) => !item.preview)).toBe(true);
+});

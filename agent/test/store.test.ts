@@ -982,3 +982,74 @@ test(
     assert.equal(s.setLlmTitle("1", b.id, "x"), false);
   }),
 );
+
+test(
+  "重启恢复只逐条读取本轮的工具启动和插话事件，完整记录仍可导出",
+  withStore((s) => {
+    const session = newSession(s);
+    const old = newRun(s, session.id, { status: "succeeded" });
+    s.appendEvent(session.id, old.id, "tool.start", { id: "old" });
+    const run = newRun(s, session.id);
+    const kinds = [
+      "message.user",
+      "tool.start",
+      "tool.end",
+      "steer.read",
+      "steer.dropped",
+      "message.done",
+    ];
+    for (const kind of kinds) s.appendEvent(session.id, run.id, kind, { id: kind });
+    const events = s.recoveryEvents(session.id, run.id);
+    assert.equal(typeof events.next, "function");
+    assert.deepEqual(
+      [...events].map((e) => e.type),
+      ["message.user", "tool.start", "steer.read", "steer.dropped"],
+    );
+    assert.deepEqual(
+      s.listRunEvents(run.id).map((e) => e.type),
+      kinds,
+    );
+  }),
+);
+
+test(
+  "事件保留只针对删除超过期限且没有活跃运行的会话，分批清理，保留运行和审批",
+  withStore((s, clock) => {
+    const create = (status: string) => {
+      const sess = newSession(s);
+      const run = newRun(s, sess.id, { status });
+      s.appendEvent(sess.id, run.id, "message.user", { text: "hello" });
+      return { sess, run };
+    };
+    const old = create("succeeded");
+    const approval = s.createApproval({
+      runId: old.run.id,
+      sessionId: old.sess.id,
+      canvasId: "7",
+      userId: "1",
+      kind: "generate",
+      toolCallId: "call_1",
+      payload: {},
+      quoteCredits: 0,
+      status: "approved",
+      expiresAt: clock.t + 86400000,
+    });
+    const visible = create("succeeded");
+    const recent = create("succeeded");
+    const active = create("waiting_input");
+    for (let i = 0; i < 256; i++) s.appendEvent(old.sess.id, old.run.id, "tool.start", { i });
+    s.deleteSession("1", old.sess.id);
+    s.deleteSession("1", active.sess.id);
+    clock.tick(31 * 86400000);
+    s.deleteSession("1", recent.sess.id);
+    assert.equal(s.purgeDeletedEvents(0), 0);
+    assert.equal(s.purgeDeletedEvents(30), 256);
+    assert.equal(s.purgeDeletedEvents(30), 1);
+    assert.equal(s.purgeDeletedEvents(30), 0);
+    assert.equal(s.listRunEvents(old.run.id).length, 0);
+    assert.equal(s.getRunById(old.run.id).status, "succeeded");
+    assert.equal(s.getApproval("1", approval.id).status, "approved");
+    for (const other of [visible, recent, active])
+      assert.equal(s.listRunEvents(other.run.id).length, 1);
+  }),
+);

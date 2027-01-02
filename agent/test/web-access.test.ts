@@ -1,9 +1,33 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WebAccess } from "../src/web-access.ts";
+
+test("联网 MCP：启动准备阶段清掉上次留下的网页缓存", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-web-stale-"));
+  const stale = join(dir, "1", "2", "web-search-cache", "old.json");
+  await mkdir(join(dir, "1", "2", "web-search-cache"), { recursive: true });
+  await writeFile(stale, "old");
+  await writeFile(join(dir, "1", "2", "web-search.json"), "{}");
+  await writeFile(join(dir, "unrelated.txt"), "keep");
+  await writeFile(join(dir, "1", "2", "user.txt"), "keep");
+  const web = new WebAccess({
+    dataDir: dir,
+    connect: async () => ({ callTool: async () => ({ content: [] }), close: async () => {} }),
+  });
+  try {
+    await web.prepare();
+    assert.equal(existsSync(stale), false);
+    assert.equal(readFileSync(join(dir, "unrelated.txt"), "utf8"), "keep");
+    assert.equal(readFileSync(join(dir, "1", "2", "user.txt"), "utf8"), "keep");
+  } finally {
+    await web.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("联网 MCP：启动与网页请求超时分别说明原因，不泄露供应商信息", async () => {
   const dir = mkdtempSync(join(tmpdir(), "agent-web-timeout-"));
@@ -80,6 +104,7 @@ test("联网 MCP：同会话复用、跨用户隔离，分页只到自己的进�
     await assert.rejects(web.call({ user_id: "../escape", session_id: "2" }, "web_search", {}));
     await web.close();
     assert(opened.every((p) => p.closed));
+    assert.equal(existsSync(opened[0].dir), false, "关闭会话后应删除网页缓存目录");
     await assert.rejects(web.call(a, "web_search", {}), /关闭/);
   } finally {
     await web.close();
@@ -161,6 +186,47 @@ test("联网 MCP：进行中的请求取消后回收连接，保留原取消原�
     await assert.rejects(pending, (error) => error === reason);
     assert(closed);
   } finally {
+    await web.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("联网 MCP 重连与旧连接关闭并发时分开缓存，回收互不影响", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-web-race-"));
+  const paths: string[] = [];
+  const closing = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const web = new WebAccess({
+    dataDir: dir,
+    connect: async (profile) => {
+      const first = paths.length === 0;
+      paths.push(profile);
+      return {
+        callTool: async () => {
+          if (first) throw new Error("断开");
+          return { content: [] };
+        },
+        close: async () => {
+          if (first) {
+            closing.resolve();
+            await released.promise;
+          }
+        },
+      };
+    },
+  });
+  try {
+    const rc = { user_id: "1", session_id: "2" };
+    const failed = assert.rejects(web.call(rc, "web_search", {}));
+    await closing.promise;
+    await web.call(rc, "web_search", {});
+    released.resolve();
+    await failed;
+    assert.notEqual(paths[0], paths[1]);
+    assert.equal(existsSync(paths[0]), false);
+    assert.ok(existsSync(paths[1]));
+  } finally {
+    released.resolve();
     await web.close();
     rmSync(dir, { recursive: true, force: true });
   }

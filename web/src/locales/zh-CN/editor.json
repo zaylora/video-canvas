@@ -98,6 +98,8 @@
     "shortcuts": "快捷键",
     "addNode": "添加节点",
     "tools": "画布工具",
+    "smart": "智能",
+    "smartHint": "智能 · 拖空白平移，拖节点移动，按住 Shift 框选",
     "select": "选择",
     "pan": "抓手",
     "undo": "撤销",
@@ -155,14 +157,16 @@
       "group": "打组 / 解组",
       "renameGroup": "给选中的组改名",
       "delete": "删除选中",
+      "marquee": "智能模式框选",
       "tools": "选择 / 抓手 / 临时抓手",
       "zoom": "放大 / 缩小",
       "fit": "适应画布 / 100%",
-      "deselect": "取消选中",
+      "deselect": "取消选中 / 返回智能",
       "openShortcuts": "打开快捷键"
     },
     "keys": {
       "renameGroup": "↵ / F2 / 双击组名",
+      "marquee": "Shift + 拖空白",
       "tools": "V / H / 空格"
     }
   },

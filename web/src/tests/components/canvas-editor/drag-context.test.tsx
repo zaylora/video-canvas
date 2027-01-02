@@ -1,5 +1,5 @@
 import { expect, mock, spyOn, test } from "bun:test";
-import { ReactFlowProvider, useStoreApi, type NodeChange, type NodeProps } from "@xyflow/react";
+import type { NodeChange, NodeProps } from "@xyflow/react";
 import { memo, Profiler, useLayoutEffect, useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 
@@ -49,6 +49,8 @@ const canvas: CanvasDetailDto = {
 async function mountEditor(mode: "personal" | "collaboration", withAssetList = false) {
   useDirectorStore.getState().reset();
   const dom = await installStaticMotionDom();
+  /** React Flow 在模块加载时记录键盘事件的目标窗口，必须在安装 DOM 后加载。 */
+  const { ReactFlowProvider, useStoreApi } = await import("@xyflow/react");
   const get = spyOn(service, "get").mockImplementation(async (url) => {
     if (url.includes("/mentions") || url === "/virtual-humans") return { items: [] };
     if (url.endsWith("/comments")) return { comments: [], usernames: {} };
@@ -266,6 +268,109 @@ async function mountEditor(mode: "personal" | "collaboration", withAssetList = f
     },
   };
 }
+
+function gestureEvents(dom: Awaited<ReturnType<typeof installStaticMotionDom>>) {
+  const mouse = (target: EventTarget, type: string, x: number, y: number, shiftKey = false) =>
+    dom.act(() => {
+      const event = new dom.win.MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        view: dom.win,
+        clientX: x,
+        clientY: y,
+        shiftKey,
+        buttons: type.endsWith("up") ? 0 : 1,
+      });
+      target.dispatchEvent(
+        Object.assign(event, { pointerId: 1, pointerType: "mouse", isPrimary: true }),
+      );
+    });
+  const key = (type: string, key: string) =>
+    dom.act(() => {
+      window.dispatchEvent(
+        new dom.win.KeyboardEvent(type, {
+          key,
+          shiftKey: key === "Shift" && type === "keydown",
+          code: key === "Shift" ? "ShiftLeft" : key,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  return { mouse, key };
+}
+
+for (const shiftAtStart of [false, true]) {
+  const name = shiftAtStart
+    ? "按 Shift 后按住未选中的节点，松开 Shift 再拖动仍一起移动"
+    : "按住未选中的节点后才按 Shift 并开始拖动，原选中节点保持原位";
+  test(
+    name,
+    async () => {
+      const editor = await mountEditor("personal");
+      const { dom, view } = editor;
+      const dragged = view.container.querySelector('.react-flow__node[data-id="dragged"]')!;
+      const { mouse, key } = gestureEvents(dom);
+      try {
+        await editor.change([
+          { id: "media", type: "select", selected: true },
+          ...["dragged", "media"].map((id) => ({
+            id,
+            type: "dimensions" as const,
+            dimensions: { width: 100, height: 90 },
+          })),
+        ]);
+        Object.assign(editor.getFlow().domNode!, {
+          getBoundingClientRect: () => new dom.win.DOMRect(0, 0, 520, 320),
+        });
+        expect(editor.getFlow().nodeLookup.get("media")?.selected).toBe(true);
+        if (shiftAtStart) await key("keydown", "Shift");
+        await mouse(dragged, "pointerdown", 40, 40, shiftAtStart);
+        await mouse(dragged, "mousedown", 40, 40, shiftAtStart);
+        await key(shiftAtStart ? "keyup" : "keydown", "Shift");
+        /** 第一次移动越过 React Flow 的拖动阈值，第二次移动产生位移。 */
+        await mouse(window, "mousemove", 45, 45, !shiftAtStart);
+        await mouse(window, "mousemove", 90, 90, !shiftAtStart);
+        await mouse(dragged, "pointerup", 90, 90, !shiftAtStart);
+        await mouse(window, "mouseup", 90, 90, !shiftAtStart);
+        if (!shiftAtStart) await key("keyup", "Shift");
+        expect(editor.getFlow().nodeLookup.get("dragged")?.position).toEqual({ x: 45, y: 45 });
+        expect(editor.getFlow().nodeLookup.get("media")?.position).toEqual(
+          shiftAtStart ? { x: 445, y: 45 } : { x: 400, y: 0 },
+        );
+      } finally {
+        await editor.dispose();
+      }
+    },
+    60000,
+  );
+}
+
+test("键盘和无指针点击按本次修饰键追加选区，普通选择不继承上次的多选状态", async () => {
+  const editor = await mountEditor("personal");
+  const { dom, view } = editor;
+  const dragged = view.container.querySelector('.react-flow__node[data-id="dragged"]')!;
+  const select = (event: Event) =>
+    dom.act(() => {
+      dragged.dispatchEvent(event);
+    });
+  const selected = (id: string) => !!editor.getFlow().nodeLookup.get(id)?.selected;
+  try {
+    await editor.change([{ id: "media", type: "select", selected: true }]);
+    await select(
+      new dom.win.KeyboardEvent("keydown", { bubbles: true, key: "Enter", ctrlKey: true }),
+    );
+    expect(selected("media") && selected("dragged")).toBe(true);
+    await select(new dom.win.MouseEvent("click", { bubbles: true, metaKey: true }));
+    expect(selected("dragged")).toBe(false);
+    expect(selected("media")).toBe(true);
+    await select(new dom.win.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    expect(selected("dragged")).toBe(true);
+    expect(selected("media")).toBe(false);
+  } finally {
+    await editor.dispose();
+  }
+});
 
 for (const mode of ["personal", "collaboration"] as const) {
   const name = mode === "personal" ? "个人画布" : "协作画布";
@@ -596,6 +701,112 @@ test("短剧资产列表显示最新节点标题并移除删除的素材", async
     expect(card()?.textContent).toContain("短剧预告");
     await editor.change([{ type: "remove", id: "media" }]);
     expect(card()).toBeNull();
+  } finally {
+    await editor.dispose();
+  }
+});
+
+test("智能画布空白左拖越过节点仅平移，Shift 框选松键不跳动，快速重框保留命中", async () => {
+  const editor = await mountEditor("personal");
+  const { dom, view } = editor;
+  const pane = view.container.querySelector(".react-flow__pane")!;
+  const card = view.container.querySelector(".react-flow__node")!;
+  Object.assign(pane, { setPointerCapture() {}, releasePointerCapture() {} });
+  const { mouse, key } = gestureEvents(dom);
+  const selected = () =>
+    editor
+      .getFlow()
+      .nodes.filter((n) => n.selected)
+      .map((n) => n.id);
+  const tool = () => view.container.querySelector("[data-tool]")?.getAttribute("data-tool");
+  try {
+    await editor.change(
+      ["dragged", "media"].map((id) => ({
+        id,
+        type: "dimensions" as const,
+        dimensions: { width: 100, height: 90 },
+      })),
+    );
+    /** jsdom 缺少 ResizeObserver，补齐端口测量标志，避免 React Flow 强制把未测量节点计入选区。 */
+    for (const node of editor.getFlow().nodeLookup.values())
+      node.internals.handleBounds = { source: [], target: [] };
+    /** 避免零尺寸视口误触发靠边自动平移。 */
+    Object.assign(editor.getFlow().domNode!, {
+      getBoundingClientRect: () => new dom.win.DOMRect(0, 0, 520, 320),
+    });
+    const initial = editor.getFlow().transform;
+    const { hostRenders, mediaCommits } = editor.snapshot();
+    await mouse(pane, "pointerdown", 180, 150);
+    await mouse(pane, "mousedown", 180, 150);
+    await mouse(card, "pointermove", 220, 180);
+    await mouse(card, "mousemove", 220, 180);
+    await mouse(card, "pointerup", 220, 180);
+    await mouse(window, "mouseup", 220, 180);
+    const moved = editor.getFlow().transform;
+    expect(moved).toEqual([initial[0] + 40, initial[1] + 30, initial[2]]);
+    expect(editor.getFlow().nodeLookup.get("dragged")?.position).toEqual({ x: 0, y: 0 });
+    expect(editor.snapshot().hostRenders).toBe(hostRenders);
+    expect(editor.snapshot().mediaCommits).toBe(mediaCommits);
+    expect(selected()).toEqual([]);
+    for (const shortcut of ["Shift", "v"]) {
+      await key("keydown", shortcut);
+      expect(tool()).toBe("select");
+      await mouse(pane, "pointerdown", 165, 150, shortcut === "Shift");
+      await mouse(pane, "mousedown", 165, 150, shortcut === "Shift");
+      await mouse(pane, "pointermove", 100, 75);
+      await key("keyup", shortcut);
+      expect(tool()).toBe("select");
+      await mouse(pane, "pointerup", 100, 75);
+      await mouse(window, "mouseup", 100, 75);
+      expect(selected()).toEqual(["dragged"]);
+      expect(editor.getFlow().transform).toEqual(moved);
+      expect(tool()).toBe(shortcut === "Shift" ? "smart" : "select");
+    }
+    await key("keydown", "Escape");
+    expect(selected()).toEqual([]);
+    expect(tool()).toBe("select");
+    await key("keydown", "Escape");
+    expect(tool()).toBe("smart");
+  } finally {
+    await editor.dispose();
+  }
+});
+
+test("连线选中时 Esc 先取消选中，第二次返回智能，输入和弹窗内不接管工具键", async () => {
+  const editor = await mountEditor("personal");
+  const { dom, view } = editor;
+  const tool = () => view.container.querySelector("[data-tool]")?.getAttribute("data-tool");
+  const key = (target: EventTarget, key: string) =>
+    dom.act(() => {
+      target.dispatchEvent(
+        new dom.win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+  try {
+    const dialog = dom.win.document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const input = dom.win.document.createElement("textarea");
+    dom.win.document.body.append(input, dialog);
+    await key(input, "v");
+    await key(dialog, "h");
+    expect(tool()).toBe("smart");
+    dialog.remove();
+    input.remove();
+    await dom.act(() => {
+      editor
+        .getFlow()
+        .onEdgesChange?.([
+          { type: "add", item: { id: "edge", source: "dragged", target: "media", selected: true } },
+        ]);
+    });
+    editor.changed.mockClear();
+    await key(window, "h");
+    await key(window, "Escape");
+    expect(editor.getFlow().edges[0]?.selected).toBe(false);
+    expect(tool()).toBe("pan");
+    await key(window, "Escape");
+    expect(tool()).toBe("smart");
+    expect(editor.changed).not.toHaveBeenCalled();
   } finally {
     await editor.dispose();
   }

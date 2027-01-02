@@ -80,7 +80,7 @@ export function ShowcaseCaption({
           type="button"
           whileTap={TAP}
           onClick={(event) => onSame(item.prompt, event.currentTarget)}
-          className="bg-stage-glass border-stage-glass-border text-on-stage hover:bg-stage-glass-border focus-visible:ring-on-stage/60 inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs outline-none backdrop-blur-md focus-visible:ring-2"
+          className="bg-stage-glass border-stage-glass-border text-on-stage hover:bg-stage-glass-border focus-visible:ring-on-stage/60 pointer-events-auto inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs outline-none backdrop-blur-md focus-visible:ring-2"
         >
           <WandSparkles className="size-3.5" />
           做同款

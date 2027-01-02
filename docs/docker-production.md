@@ -47,6 +47,20 @@ The frontend container serves static files and forwards `/api/`, `/api/v1/ws` an
 
 > Upgrading from an older version: if you previously configured object storage with `APP_STORAGE_DRIVER=s3` and the `APP_STORAGE_S3_*` environment variables (and those variables actually reached the backend container), the first start after upgrading imports them as a storage named 「迁移自环境变量」 ("migrated from environment variables") and makes it the default, so existing assets keep working. You can remove those variables after the import. The import requires `APP_AI_SECRET_KEY`; without it, the backend refuses to start and explains why.
 
+## Resource usage and limits
+
+Run `./update.sh --diagnose` in the deployment directory for read-only project CPU and memory stats and engine-wide Docker disk usage. Compare snapshots before and after upgrading and again at idle. Inspect disk usage for logs, images, caches and backups separately from container memory.
+
+| Service | Container memory limit | Runtime setting |
+| --- | --- | --- |
+| Backend | `BACKEND_MEM_LIMIT=4g` | Go soft limit `BACKEND_GOMEMLIMIT=2GiB` |
+| Agent | `AGENT_MEM_LIMIT=2g` | Node old space `AGENT_NODE_MAX_OLD_SPACE_MB=1536` |
+| PostgreSQL / Redis | `POSTGRES_MEM_LIMIT=2g` / `REDIS_MEM_LIMIT=1g` | |
+| Web / plugin runner | `WEB_MEM_LIMIT=512m` / `PLUGIN_RUNNER_MEM_LIMIT=512m` | |
+| Optional services | `UPDATER_MEM_LIMIT=512m` / `SEARXNG_MEM_LIMIT=1g` | |
+
+These per-container ceilings reserve no memory. Heavy workloads can trigger process termination. Size limits for database, concurrency and video processing peaks before upgrading, leaving headroom for subprocesses such as FFmpeg. Docker logs rotate at 50 MB per file with three files per service (`DOCKER_LOG_MAX_SIZE=50m`, `DOCKER_LOG_MAX_FILE=3`). Backend file logs rotate separately. After editing `.env`, rerun Compose `up -d` with the same profiles to recreate affected containers.
+
 ## Upgrades and database migrations
 
 The database schema is defined by the migration files embedded in the backend image. When a new backend version starts, it first applies any pending migrations and only then starts serving. If a migration fails, the process exits and the log shows the SQL error, so it never runs against a half-migrated database. When upgrading from a version before migrations were introduced (v0.3.2 and earlier), the first start brings the old database up to the baseline schema automatically.
@@ -58,7 +72,11 @@ The recommended way to upgrade is the `update.sh` script in your deployment dire
 ./update.sh --tag 0.4.0   # Upgrade or roll back to a specific version
 ```
 
-It runs these steps in order: update `IMAGE_TAG` → fetch the Compose file for the target version → pull images → **back up the database** to `backups/` (keeping the latest 3) → recreate containers → wait until `/health` reports the target version. If any step fails, it rolls back to the original version automatically. Run `./update.sh --help` for all options. Deployments using `IMAGE_TAG=latest` cannot confirm the version or roll back automatically, so pin a specific version instead.
+The script updates `IMAGE_TAG` and the Compose file, pulls images, backs up PostgreSQL and Agent data, recreates the services and checks health and version. It keeps the three most recent backups of each kind by timestamp, protecting the new backup even on downgrade. If startup fails, it attempts a rollback. Pin a release because `latest` prevents reliable version checking and rollback.
+
+**Image cleanup** runs only after a verified upgrade between stable releases with healthy services. It matches the full project image repository paths in Compose and keeps the running version, the rollback version and all newer releases. It skips non-release tags and images referenced by any container, including stopped containers. Use `--keep-images 4` to retain two more releases before the rollback version. Use `--no-prune` once or set `UPDATE_PRUNE_OLD_IMAGES=false` in the deployment `.env` to disable cleanup until overridden with `--prune`. A cleanup failure produces a warning and the upgrade remains successful.
+
+For existing deployments, refresh the local `update.sh` first. One-click upgrades use the embedded script, so refresh the updater container separately as described below.
 
 Without the script, back up manually first (migrations only go forward and are never rolled back automatically), then change `IMAGE_TAG` in `.env` to the target version and run `docker compose pull && docker compose up -d`:
 
@@ -132,7 +150,9 @@ docker compose run --rm --no-deps -T --entrypoint sh agent -c \
 
 **Rolling back after upgrading from an old version**: roll back the images with `update.sh --tag <old version>`. In the old version, the Agent runs inside the backend container and shows the old sessions from the backend database. New sessions from the agent service stay in the `agent_data` volume (they are still there if you upgrade again). **Unfinished new runs do not resume after rolling back**, so wait for them to finish first. To remove the agent's data completely, run `docker compose down` and then `docker volume rm <project name>_agent_data` (make sure you have a backup first).
 
-**Known limitation**: agent events and sessions are not yet cleaned up after a retention period, so the data only grows. Size the `agent_data` volume for your usage; backup files grow along with it.
+**Data and caches**. The Agent releases streaming subscriptions and request bindings when a run ends. On restart it reads the recovery events for the affected run. Temporary web profiles are removed when their connections close, with another cleanup attempt at startup. Sessions and events in SQLite are retained by default. Allow space for growth in the `agent_data` volume and backups.
+
+**Optional event cleanup is off by default** (`AGENT_DELETED_EVENT_RETENTION_DAYS=0`). Back up first. Set a positive number of days in the deployment `.env`, for example `AGENT_DELETED_EVENT_RETENTION_DAYS=90`, then run `docker compose up -d agent`. Starting at launch, each batch permanently deletes up to 256 expired events from sessions deleted longer ago than this period, skipping sessions with active runs. Historical exports will omit these details. Run and approval records, undeleted sessions and Pi conversation data remain intact. SQLite can reuse the space without immediately shrinking the database file.
 
 ### Web tools and search (optional)
 
