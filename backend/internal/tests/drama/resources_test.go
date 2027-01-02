@@ -33,33 +33,38 @@ func TestParseSource(t *testing.T) {
 		name, filename string
 		data           []byte
 		want           string
+		wantRemoved    int
 		wantErr        error
 	}{
-		{"文本", "script.txt", []byte("  原文\r\n下一段  "), "原文\n下一段", nil},
-		{"Markdown保留原文", "script.MD", []byte("\xef\xbb\xbf# 第一集\n正文"), "# 第一集\n正文", nil},
-		{"Word正文分段", "script.docx", docxFile(t, "word/document.xml", document), "第一集\n林川 & 阿月\n表格正文", nil},
-		{"空文件", "empty.txt", nil, "", ErrSourceInvalid},
-		{"空白", "empty.md", []byte("\xef\xbb\xbf \t\r\n"), "", ErrSourceInvalid},
-		{"非法UTF8", "bad.txt", []byte{0xff}, "", ErrSourceInvalid},
-		{"非文本控制符", "bad.txt", []byte("原\x00文"), "", ErrSourceInvalid},
-		{"上限按汉字", "large.txt", []byte(strings.Repeat("汉", 5000000)), strings.Repeat("汉", 5000000), nil},
-		{"超过汉字上限", "large.txt", []byte(strings.Repeat("汉", 5000001)), "", ErrSourceTooLong},
-		{"未支持格式", "script.pdf", []byte("正文"), "", ErrSourceInvalid},
-		{"无扩展名", "script", []byte("正文"), "", ErrSourceInvalid},
-		{"损坏Word", "bad.docx", []byte("正文"), "", ErrSourceInvalid},
-		{"Word缺正文", "bad.docx", docxFile(t, "word/header1.xml", document), "", ErrSourceInvalid},
-		{"WordXML损坏", "bad.docx", docxFile(t, "word/document.xml", "<w:document>"), "", ErrSourceInvalid},
-		{"Word空正文", "empty.docx", docxFile(t, "word/document.xml", `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/></w:body></w:document>`), "", ErrSourceInvalid},
-		{"Word超长", "large.docx", docxFile(t, "word/document.xml", `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>`+strings.Repeat("汉", 5000001)+`</w:t></w:r></w:p></w:body></w:document>`), "", ErrSourceTooLong},
+		{"文本", "script.txt", []byte("  原文\r\n下一段  "), "原文\n下一段", 0, nil},
+		{"Markdown保留原文", "script.MD", []byte("\xef\xbb\xbf# 第一集\n正文"), "# 第一集\n正文", 0, nil},
+		{"Word正文分段", "script.docx", docxFile(t, "word/document.xml", document), "第一集\n林川 & 阿月\n表格正文", 0, nil},
+		{"空文件", "empty.txt", nil, "", 0, ErrSourceInvalid},
+		{"空白", "empty.md", []byte("\xef\xbb\xbf \t\r\n"), "", 0, ErrSourceInvalid},
+		{"非法UTF8", "bad.txt", []byte{0xff}, "", 0, ErrSourceInvalid},
+		{"NUL视为二进制", "bad.txt", []byte("原\x00文"), "", 0, ErrSourceInvalid},
+		{"夹带的控制字符被清掉", "novel.txt", []byte("俺不是\x02不敢\x1c作死\x17"), "俺不是不敢作死", 3, nil},
+		{"上限按汉字", "large.txt", []byte(strings.Repeat("汉", 5000000)), strings.Repeat("汉", 5000000), 0, nil},
+		{"超过汉字上限", "large.txt", []byte(strings.Repeat("汉", 5000001)), "", 0, ErrSourceTooLong},
+		{"未支持格式", "script.pdf", []byte("正文"), "", 0, ErrSourceInvalid},
+		{"无扩展名", "script", []byte("正文"), "", 0, ErrSourceInvalid},
+		{"损坏Word", "bad.docx", []byte("正文"), "", 0, ErrSourceInvalid},
+		{"Word缺正文", "bad.docx", docxFile(t, "word/header1.xml", document), "", 0, ErrSourceInvalid},
+		{"WordXML损坏", "bad.docx", docxFile(t, "word/document.xml", "<w:document>"), "", 0, ErrSourceInvalid},
+		{"Word空正文", "empty.docx", docxFile(t, "word/document.xml", `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/></w:body></w:document>`), "", 0, ErrSourceInvalid},
+		{"Word超长", "large.docx", docxFile(t, "word/document.xml", `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>`+strings.Repeat("汉", 5000001)+`</w:t></w:r></w:p></w:body></w:document>`), "", 0, ErrSourceTooLong},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ParseSource(tt.filename, tt.data)
+			got, removed, err := ParseSource(tt.filename, tt.data)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("错误 = %v，期望 %v", err, tt.wantErr)
 			}
 			if got != tt.want {
 				t.Fatalf("正文长度 = %d，期望 %d", len(got), len(tt.want))
+			}
+			if removed != tt.wantRemoved {
+				t.Fatalf("清掉 %d 个控制字符，期望 %d", removed, tt.wantRemoved)
 			}
 		})
 	}

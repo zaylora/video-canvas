@@ -57,7 +57,7 @@ func (s *DramaService) Preflight(ctx context.Context, userID uint64, req *DramaP
 		filename = "source.txt"
 		data = []byte(req.Text)
 	}
-	source, err := drama.ParseSource(filename, data)
+	source, controls, err := drama.ParseSource(filename, data)
 	if errors.Is(err, drama.ErrSourceTooLong) {
 		return nil, errcode.ErrDramaSourceTooLong
 	}
@@ -76,6 +76,9 @@ func (s *DramaService) Preflight(ctx context.Context, userID uint64, req *DramaP
 			p.KindGuess = kind
 			p.KindSignals = "AI 判断为" + map[string]string{"script": "剧本", "novel": "小说"}[kind] + aiReasonSuffix(reason) + "；规则统计：" + ruleSignals
 		}
+	}
+	if controls > 0 {
+		p.Issues = append(p.Issues, drama.Issue{Kind: "control_removed", Count: controls, Message: fmt.Sprintf("清掉 %d 个不可见控制字符", controls)})
 	}
 	// 3. 报价只读取配置；模型不可用不创建草稿。
 	estimate, err := s.estimateSource(ctx, p, model.DramaSourceEstimateReq{SourceKind: req.SourceKind, EpisodeSeconds: req.EpisodeSeconds, TextModel: req.TextModel}, true)

@@ -358,7 +358,7 @@ docker compose logs agent plugin-runner | grep '<编号>'
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | /api/v1/drama-sources/preflight | multipart 文件或粘贴正文，64MB 请求上限；txt/md/docx，最多 500 万字；去噪、切分、识别、估价，返回目录及 24 小时 token，每人最多三份草稿。 |
+| POST | /api/v1/drama-sources/preflight | multipart 文件或粘贴正文，64MB 请求上限、读写超时 10 分钟；txt/md/docx，最多 500 万字；去噪、切分、识别、估价，返回目录及 24 小时 token，每人最多三份草稿。 |
 | POST | /api/v1/drama-sources/:token/estimate | 根据类型、范围、单集时长和模型重新估价；过期 67014，小上下文 67022。 |
 | GET | /api/v1/drama-prompt-templates | 四环节内置可替换正文，固定协议不公开。 |
 | GET/POST/PUT/DELETE | /api/v1/drama-prompts[/:id] | 本人提示词 CRUD；更新带 revision，缺页使用内置；项目与任务使用独立正文快照。 |

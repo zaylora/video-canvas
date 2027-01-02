@@ -433,6 +433,8 @@
   "errors.drama.oneSource": "Provide either a file or text",
   "errors.drama.contextPromptLimit": "The prompt does not fit this model’s context window. Choose a model with a larger context window.",
   "errors.drama.contextSourceLimit": "“{{name}}” is about {{length}} characters, exceeding this model’s {{budget}}-character limit. Choose a model with a larger context window.",
+  "errors.drama.uploadTooLarge": "The uploaded source is over the 64 MB limit",
+  "errors.drama.uploadTimeout": "The upload was interrupted or timed out. Check your connection and try again.",
   "errors.drama.episodeNumberLimit": "The episode number cannot exceed 100000",
   "errors.drama.unsupportedStep": "Unsupported pipeline step",
   "errors.drama.missingAssetPrompts": "There are no new assets that need prompts",

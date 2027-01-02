@@ -24,38 +24,56 @@ var ErrSourceInvalid = errors.New("原文格式不支持或内容为空")
 var ErrSourceTooLong = errors.New("原文超过 500 万字")
 
 // ParseSource 提取 UTF-8 txt、md 或 docx 正文，去除 BOM 和首尾空白后限制为 1–5000000 字。
-func ParseSource(filename string, data []byte) (string, error) {
+// 第二个返回值是正文里清掉的不可见控制字符个数：它们不是正文，不该让整本书被判成「格式不支持」。
+// NUL 字符仍然按二进制文件拒绝。
+func ParseSource(filename string, data []byte) (string, int, error) {
 	var source string
 	switch strings.ToLower(filepath.Ext(filename)) {
 	case ".txt", ".md":
 		if !utf8.Valid(data) {
-			return "", fmt.Errorf("%w：文本必须使用 UTF-8 编码", ErrSourceInvalid)
+			return "", 0, fmt.Errorf("%w：文本必须使用 UTF-8 编码", ErrSourceInvalid)
 		}
 		source = string(data)
 	case ".docx":
 		var err error
 		source, err = parseDocx(data)
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
 	default:
-		return "", fmt.Errorf("%w：仅支持 txt、md、docx", ErrSourceInvalid)
+		return "", 0, fmt.Errorf("%w：仅支持 txt、md、docx", ErrSourceInvalid)
 	}
 
 	source = strings.TrimSpace(strings.TrimPrefix(source, "\ufeff"))
 	source = strings.ReplaceAll(strings.ReplaceAll(source, "\r\n", "\n"), "\r", "\n")
 	if source == "" {
-		return "", fmt.Errorf("%w：没有可读取的正文", ErrSourceInvalid)
+		return "", 0, fmt.Errorf("%w：没有可读取的正文", ErrSourceInvalid)
 	}
 	if utf8.RuneCountInString(source) > MaxSourceRunes {
-		return "", ErrSourceTooLong
+		return "", 0, ErrSourceTooLong
 	}
+	if strings.IndexByte(source, 0) >= 0 {
+		return "", 0, fmt.Errorf("%w：正文包含 NUL 字符，看起来不是文本文件", ErrSourceInvalid)
+	}
+	cleaned, removed := stripControls(source)
+	return cleaned, removed, nil
+}
+
+// stripControls 去掉正文里夹带的不可见控制字符（换行和制表符保留），返回清理后的文本和去掉的个数。
+func stripControls(source string) (string, int) {
+	removed := 0
+	var b strings.Builder
 	for _, r := range source {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return "", fmt.Errorf("%w：正文包含非文本控制字符", ErrSourceInvalid)
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+			removed++
+			continue
 		}
+		b.WriteRune(r)
 	}
-	return source, nil
+	if removed == 0 {
+		return source, 0
+	}
+	return b.String(), removed
 }
 
 // parseDocx 只流式读取 word/document.xml 的正文段落，不包含页眉、批注和文档属性。
