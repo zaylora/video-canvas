@@ -14,17 +14,34 @@ import (
 	"time"
 )
 
+// preflightDeadlineWriter 将 handler 设置的读写截止时间一起前移，保留两者的真实间隔。
+// 只改 httptest.Server 的 ReadTimeout 会被 handler 重新设置的读截止时间覆盖。
+type preflightDeadlineWriter struct {
+	http.ResponseWriter
+	shift time.Duration
+}
+
+func (w *preflightDeadlineWriter) SetReadDeadline(deadline time.Time) error {
+	w.shift = time.Until(deadline) - 200*time.Millisecond
+	return http.NewResponseController(w.ResponseWriter).SetReadDeadline(deadline.Add(-w.shift))
+}
+
+func (w *preflightDeadlineWriter) SetWriteDeadline(deadline time.Time) error {
+	return http.NewResponseController(w.ResponseWriter).SetWriteDeadline(deadline.Add(-w.shift))
+}
+
 // 读超时发生后，服务端必须还能把 67002 的错误响应写回真实连接；
 // 读写截止若是同一时刻，客户端只会收到 unexpected EOF。
 func TestDramaPreflightReadTimeoutStillWritesError(t *testing.T) {
 	r, _ := settingsRouter()
-	ts := httptest.NewUnstartedServer(r)
-	ts.Config.ReadTimeout = 200 * time.Millisecond
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.ServeHTTP(&preflightDeadlineWriter{ResponseWriter: w}, req)
+	}))
+	ts.Config.WriteTimeout = 200 * time.Millisecond
 	ts.Start()
 	defer ts.Close()
 
-	// 把读 / 写截止等比缩短：handler 用 10 分钟 + 30 秒，测试里改不了常量，
-	// 所以改用真实 TCP 的读超时触发，再断言客户端拿到的是完整 HTTP 响应而不是 EOF。
+	// 声明 1 MiB，实际只发 multipart 开头，确保服务端在等剩余正文时超时。
 	var buf strings.Builder
 	fw := multipart.NewWriter(&buf)
 	if _, err := fw.CreateFormFile("file", "novel.txt"); err != nil {
@@ -38,7 +55,7 @@ func TestDramaPreflightReadTimeoutStillWritesError(t *testing.T) {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	req := "POST /drama-sources/preflight HTTP/1.1\r\nHost: t\r\nContent-Type: " + fw.FormDataContentType() + "\r\nContent-Length: 999999999\r\n\r\n" + head
+	req := "POST /drama-sources/preflight HTTP/1.1\r\nHost: t\r\nContent-Type: " + fw.FormDataContentType() + "\r\nContent-Length: 1048576\r\n\r\n" + head
 	if _, err := io.WriteString(conn, req); err != nil {
 		t.Fatal(err)
 	}
@@ -48,13 +65,19 @@ func TestDramaPreflightReadTimeoutStillWritesError(t *testing.T) {
 		t.Fatalf("读超时后应收到完整错误响应，实际：%v", err)
 	}
 	defer resp.Body.Close()
-	out, _ := io.ReadAll(resp.Body)
+	out, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("读取错误响应失败：%v", err)
+	}
 	var body map[string]any
 	if err := json.Unmarshal(out, &body); err != nil {
 		t.Fatalf("响应不是 JSON：%s", out)
 	}
 	if resp.StatusCode != http.StatusBadRequest || responseCode(t, body) != 67002 {
 		t.Fatalf("读超时应返回 400/67002，实际 %d %s", resp.StatusCode, out)
+	}
+	if msg, _ := body["msg"].(string); !strings.Contains(msg, "上传中断或超时") {
+		t.Fatalf("应命中读超时分支，实际 %s", out)
 	}
 }
 
