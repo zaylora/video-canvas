@@ -196,6 +196,7 @@ export interface ModelParamField {
 export interface ModelRefSpec {
   on?: boolean;
   max?: number;
+  max_i2v?: number;
   max_mb?: number;
   [key: string]: unknown;
 }

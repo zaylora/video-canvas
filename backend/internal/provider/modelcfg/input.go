@@ -45,7 +45,7 @@ func RefKindsUsed(c Capabilities, op string) []string {
 //   - prompt：string，必填，不超过 prompt.max_length 个字符；
 //   - op：string，仅 video / image，省略取第一种生成方式；
 //   - 每个生成参数：只接受 open=true 的，其余一律取 default（enum -> 选项里声明的值，数字统一为 float64；number -> float64；boolean -> bool）；
-//   - images / videos / audios：素材 id（uint64）数组，只保留当前生成方式允许、且 refs 里开启的种类，数量不超过 refs.<种类>.max。
+//   - images / videos / audios：素材 id（uint64）数组，只保留当前生成方式允许、且 refs 里开启的种类，按对应方式的数量上限校验。
 //
 // 未知键忽略。
 func validateInput(kind string, c Capabilities, in map[string]any) (map[string]any, []FieldError) {
@@ -145,7 +145,7 @@ func inputRefs(c Capabilities, op string, in, out map[string]any) []FieldError {
 	var errs []FieldError
 	used := RefKindsUsed(c, op)
 	for _, m := range MediaKinds {
-		spec := c.Refs.Of(m.Kind)
+		limit := c.Refs.Of(m.Kind).MaxForOp(op)
 		if in[m.Key] == nil || !inStrings(used, m.Kind) {
 			continue // 当前方式不使用这种素材：忽略
 		}
@@ -153,8 +153,8 @@ func inputRefs(c Capabilities, op string, in, out map[string]any) []FieldError {
 		switch {
 		case err != "":
 			errs = append(errs, FieldError{Field: m.Key, Message: err})
-		case len(ids) > spec.Max:
-			errs = append(errs, FieldError{Field: m.Key, Message: fmt.Sprintf("最多 %d 个%s素材（当前 %d 个）", spec.Max, kindLabel(m.Kind), len(ids))})
+		case len(ids) > limit:
+			errs = append(errs, FieldError{Field: m.Key, Message: fmt.Sprintf("最多 %d 个%s素材（当前 %d 个）", limit, kindLabel(m.Kind), len(ids))})
 		case len(ids) > 0:
 			out[m.Key] = ids
 		}

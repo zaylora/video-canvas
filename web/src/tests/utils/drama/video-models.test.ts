@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import i18n from "i18next";
 import type { Capabilities, ModelInfo, ParamField } from "@/api/model/type";
 import {
   fitDuration,
@@ -163,4 +164,31 @@ describe("默认模型", () => {
     expect(pickVideoModel(list, "", "nope")?.key).toBe("first");
     expect(pickVideoModel(list, "", "gone")?.key).toBe("first");
   });
+});
+
+test("短剧选模型时分开显示图生视频和全能参考的图片上限", () => {
+  const video = caps();
+  video.refs.image.max_i2v = 2;
+  expect(modelSummary(model("a", video))).toContain("图生 ≤2 · 全能参考 ≤9");
+  video.ops = ["i2v"];
+  expect(modelSummary(model("a", video))).toContain("参考图 ≤2");
+  video.ops = ["omni"];
+  expect(modelSummary(model("a", video))).toContain("参考图 ≤9");
+});
+
+test("模型上限随界面切换，不改变图生与全能参考的数值", async () => {
+  const video = caps();
+  video.refs.image.max_i2v = 2;
+  try {
+    await i18n.changeLanguage("en-US");
+    expect(modelSummary(model("a", video))).toContain(
+      "Image-to-video ≤2 · Multimodal reference ≤9",
+    );
+    video.ops = ["i2v"];
+    expect(modelSummary(model("a", video))).toContain("Reference images ≤2");
+    expect(modelSummary(model("a", video))).not.toMatch(/\p{Script=Han}/u);
+  } finally {
+    await i18n.changeLanguage("zh-CN");
+  }
+  expect(modelSummary(model("a", video))).toContain("参考图 ≤2");
 });

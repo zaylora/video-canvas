@@ -32,17 +32,20 @@ export function currentComposerModel(): ModelInfo | undefined {
   return models.find((item) => item.key === modelByMode[mode]) ?? models[0];
 }
 
+function composerOp(model: ModelInfo) {
+  const store = useComposerStore.getState();
+  const params = store.paramsByModel[model.key] ?? {};
+  const hasImage = store.refs.some((ref) => ref.kind === "image");
+  return currentOp(model.capabilities, params, hasImage);
+}
+
 /**
  * 加进一种参考素材后，生成方式不收它就切到收它的方式（优先全能参考）：
  * 与画布里「文生视频」节点连上图片线、音频线时自动变成全能参考是同一条规则（opToAcceptSource）。
  */
 function switchOpToAccept(model: ModelInfo, kind: RefKind) {
-  const store = useComposerStore.getState();
-  const params = store.paramsByModel[model.key] ?? {};
-  const hasImage = store.refs.some((ref) => ref.kind === "image");
-  const op = currentOp(model.capabilities, params, hasImage);
-  const next = opToAcceptSource(model.capabilities, op, kind);
-  if (next) store.setParam(model.key, "op", next);
+  const next = opToAcceptSource(model.capabilities, composerOp(model), kind);
+  if (next) useComposerStore.getState().setParam(model.key, "op", next);
 }
 
 /** 这种素材已经放进输入卡片几个 */
@@ -80,7 +83,7 @@ export function addReferenceFiles(model: ModelInfo | undefined, files: File[]) {
       continue;
     }
     const reason = accepted.includes(kind)
-      ? refUploadError(caps.refs[kind], kind, file, usedOf(kind))
+      ? refUploadError(caps.refs[kind], kind, file, usedOf(kind), composerOp(model))
       : refUploadError(undefined, kind, file, 0);
     if (reason) {
       toast.error(reason);
@@ -118,6 +121,7 @@ export function addReferenceAsset(
         asset.kind,
         { size: 0 },
         usedOf(asset.kind),
+        composerOp(model),
       )
     : "暂无可用模型";
   store.addRef({ id: crypto.randomUUID(), status: "done", ...asset });

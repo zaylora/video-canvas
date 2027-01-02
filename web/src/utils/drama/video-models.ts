@@ -1,6 +1,8 @@
+import i18n from "i18next";
+
 import type { Capabilities, ModelInfo, ParamField } from "@/api/model/type";
 import { ratioParam } from "@/utils/canvas/node-frame";
-import { matchOption, PROMPT_FORMATS } from "@/utils/tasks/capabilities";
+import { matchOption, PROMPT_FORMATS, refMax } from "@/utils/tasks/capabilities";
 
 /** 短剧分镜单段时长的合法范围与缺省（契约 §10 的 max_seconds） */
 export const STORYBOARD_SECONDS = { min: 4, max: 60, fallback: 15 } as const;
@@ -13,11 +15,11 @@ export function videoModelSupport(info: ModelInfo): { ok: boolean; reason: strin
   const caps = info.capabilities;
   const image = caps.refs?.image;
   if (!image?.on || image.max <= 0) {
-    return { ok: false, reason: "不支持参考图，片段里的 @ 资产会失效" };
+    return { ok: false, reason: i18n.t("generation:videoModel.noImages") };
   }
   const ops = caps.ops ?? [];
   if (!ops.includes("i2v") && !ops.includes("omni")) {
-    return { ok: false, reason: "只支持文生视频，没有图生 / 参考图方式" };
+    return { ok: false, reason: i18n.t("generation:videoModel.noImageMode") };
   }
   return { ok: true, reason: null };
 }
@@ -73,8 +75,14 @@ export function modelSummary(info: ModelInfo): string {
   const parts: string[] = [];
   const format = PROMPT_FORMATS.find((item) => item.value && item.value === caps.prompt_format);
   if (format) parts.push(format.label);
-  if (caps.refs?.image?.on) parts.push(`参考图 ≤${caps.refs.image.max}`);
-  if (caps.refs?.audio?.on) parts.push("参考音频");
+  if (caps.refs?.image?.on) {
+    const max = refMax(caps, "image");
+    const i2v = caps.ops?.includes("i2v") ? refMax(caps, "image", "i2v") : max;
+    if (i2v < max && caps.ops?.includes("omni"))
+      parts.push(i18n.t("generation:videoModel.modeLimits", { i2v, max }));
+    else parts.push(i18n.t("generation:videoModel.imageLimit", { max: i2v }));
+  }
+  if (caps.refs?.audio?.on) parts.push(i18n.t("generation:videoModel.audio"));
   const max = modelMaxSeconds(caps);
   if (max !== null) parts.push(`≤${max}s`);
   return parts.join(" · ");

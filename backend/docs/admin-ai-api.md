@@ -224,7 +224,7 @@
     // 模型能力：由运营手填，画布渲染与下单校验的唯一来源（取代旧的 input_schema）
     "ops": ["t2v", "i2v", "omni"], // 生成方式：video 取 t2v / i2v / omni，image 取 t2i / i2i；text、audio 不填
     "refs": {
-      "image": { "on": true, "max": 4, "max_mb": 10 },
+      "image": { "on": true, "max": 4, "max_mb": 10, "max_i2v": 2 }, // 可选，仅视频模型。图生视频取 max 与 max_i2v 的较小值，省略或 0 沿用 max，全能参考不受影响
       "audio": { "on": false, "max": 0, "max_mb": 0 },
       "video": { "on": false, "max": 0, "max_mb": 0 },
     },

@@ -465,6 +465,14 @@ describe("planSegmentInput：故事板作为第一张参考图", () => {
     expect(plan.notices).toContain("故事板已过期，原稿在出图之后改过");
   });
 
+  test("片段参考图计数显示当前方式的上限", () => {
+    const caps = video({ ops: ["i2v"], max: 30 });
+    caps.refs.image.max_i2v = 2;
+    expect(planSegmentInput({ ...base, caps, prompt, assets }).imageMax).toBe(2);
+    caps.ops = ["i2v", "omni"];
+    expect(planSegmentInput({ ...base, caps, prompt, assets }).imageMax).toBe(30);
+  });
+
   test("只有图生视频的模型会把第一张图当首帧：不带故事板", () => {
     const plan = planSegmentInput({
       ...base,

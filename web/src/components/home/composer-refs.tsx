@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Loader2, Music, Play, Plus, RotateCw, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import type { Capabilities, RefKind } from "@/api/model/type";
+import type { Capabilities, GenerationOp, RefKind } from "@/api/model/type";
 import { RefPeekCard } from "@/components/ref-peek";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -47,6 +47,7 @@ const TILE_ACTIVE = { rotate: 0, scale: 1.06 } as const;
 export function ComposerRefs({
   refs,
   caps,
+  op,
   modelReady,
   onFiles,
   onRetry,
@@ -55,6 +56,7 @@ export function ComposerRefs({
   refs: ComposerRef[];
   /** 当前模型能力：各种参考素材收不收、最多几个、单个多大 */
   caps: Capabilities | undefined;
+  op?: GenerationOp;
   modelReady: boolean;
   onFiles: (files: File[]) => void;
   onRetry: (id: string) => void;
@@ -81,9 +83,9 @@ export function ComposerRefs({
   const accepted = acceptableRefKinds(caps);
   const usedOf = (kind: RefKind) => refs.filter((ref) => ref.kind === kind).length;
   const allFull =
-    accepted.length > 0 && accepted.every((kind) => usedOf(kind) >= refMax(caps, kind));
+    accepted.length > 0 && accepted.every((kind) => usedOf(kind) >= refMax(caps, kind, op));
   const limitText = accepted
-    .map((kind) => t(`refs.limit.${kind}`, { count: refMax(caps, kind) }))
+    .map((kind) => t(`refs.limit.${kind}`, { count: refMax(caps, kind, op) }))
     .join(t("refs.listSeparator"));
   const disabledReason = !modelReady
     ? t("refs.noModel")
@@ -138,7 +140,7 @@ export function ComposerRefs({
       <AnimatePresence initial={false}>
         {refs.map((ref, index) => {
           const slot = refSlot(index, expanded, size);
-          const overLimit = rankInKind(index) >= refMax(caps, ref.kind);
+          const overLimit = rankInKind(index) >= refMax(caps, ref.kind, op);
           const showRemove = expanded && (isMobile || peekId === ref.id || focused);
           return (
             <motion.div
@@ -146,8 +148,8 @@ export function ComposerRefs({
               tabIndex={0}
               title={
                 overLimit
-                  ? refMax(caps, ref.kind) > 0
-                    ? t(`refs.overLimit.${ref.kind}`, { count: refMax(caps, ref.kind) })
+                  ? refMax(caps, ref.kind, op) > 0
+                    ? t(`refs.overLimit.${ref.kind}`, { count: refMax(caps, ref.kind, op) })
                     : t(`refs.unsupported.${ref.kind}`)
                   : ref.name
               }

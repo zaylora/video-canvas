@@ -26,6 +26,7 @@ import {
   paramDisplayLabel,
   paramDisplayValue,
   refKindsOf,
+  refMax,
   refUploadError,
   REF_KEYS,
   toAssetNumber,
@@ -545,7 +546,7 @@ export function VideoParamPanel({
           refKey={ref.key}
           kind={ref.kind}
           label={ref.label}
-          max={caps.refs[ref.kind].max}
+          max={refMax(caps, ref.kind, op)}
           maxMb={caps.refs[ref.kind].max_mb}
           links={bindings[ref.key]}
           manual={manualRefs(params, ref.key).map(String)}

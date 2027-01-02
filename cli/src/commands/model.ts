@@ -1,6 +1,7 @@
 // 模型与积分：提交生成之前先看清「有哪些模型」「要多少积分」。
 
 import { APIError, request } from "../client.ts";
+import { cliLocale, cliText } from "../locale.ts";
 import { baseOf, emit, requireToken } from "./shared.ts";
 import type { Args, Ctx, Model, ModelParamField } from "../types.ts";
 
@@ -34,10 +35,16 @@ export async function modelList(ctx: Ctx, args: Args): Promise<void> {
 function formatParamLine(name: string, field: ModelParamField): string {
   const range =
     field.type === "enum"
-      ? `可选 ${(field.options || []).join(" / ")}`
+      ? `${cliText("可选", "Options")} ${(field.options || []).join(" / ")}`
       : field.type === "number"
         ? `${field.min ?? "-"}–${field.max ?? "-"}${field.unit ? ` ${field.unit}` : ""}`
-        : "布尔";
+        : cliText("布尔", "Boolean");
+  if (cliLocale() === "en-US") {
+    const hidden =
+      field.open === false ? ", hidden on the canvas, sent with the default value" : "";
+    const preset = field.default !== undefined ? `, default ${JSON.stringify(field.default)}` : "";
+    return `Parameter ${name}: ${field.label || name} (${range}${preset}${hidden})`;
+  }
   const fallback = field.open === false ? "，画布上不显示、按默认发送" : "";
   const preset = field.default !== undefined ? `，默认 ${JSON.stringify(field.default)}` : "";
   return `参数 ${name}：${field.label || name}（${range}${preset}${fallback}）`;
@@ -49,7 +56,12 @@ function formatParamLine(name: string, field: ModelParamField): string {
  */
 export async function modelShow(ctx: Ctx, args: Args): Promise<void> {
   const key = args.positional[0];
-  if (!key) throw new APIError(-1, "用法：model show <模型 key>", 2);
+  if (!key)
+    throw new APIError(
+      -1,
+      cliText("用法：model show <模型 key>", "Usage: model show <model key>"),
+      2,
+    );
   const token = requireToken(ctx);
   const models =
     (await request<Model[]>({
@@ -65,28 +77,61 @@ export async function modelShow(ctx: Ctx, args: Args): Promise<void> {
       .map((item) => item.key);
     throw new APIError(
       -1,
-      `找不到模型 ${key}${near.length ? `；相近的有：${near.join("、")}` : ""}。用 model list 看全部`,
+      cliText(
+        `找不到模型 ${key}${near.length ? `；相近的有：${near.join("、")}` : ""}。用 model list 看全部`,
+        `Model ${key} was not found.${near.length ? ` Similar keys: ${near.join(", ")}.` : ""} Run model list to see all models.`,
+      ),
       0,
     );
   }
   const caps = model.capabilities || {};
-  const lines = [
-    `${model.label || model.key}（${model.key}）`,
-    `种类：${model.kind}${model.vendor ? `  厂商：${model.vendor}` : ""}`,
-    `生成方式：${(caps.ops || []).join(" / ") || "-"}`,
-  ];
+  const lines =
+    cliLocale() === "en-US"
+      ? [
+          `${model.label || model.key} (${model.key})`,
+          `Kind: ${model.kind}${model.vendor ? `  Vendor: ${model.vendor}` : ""}`,
+          `Generation modes: ${(caps.ops || []).join(" / ") || "-"}`,
+        ]
+      : [
+          `${model.label || model.key}（${model.key}）`,
+          `种类：${model.kind}${model.vendor ? `  厂商：${model.vendor}` : ""}`,
+          `生成方式：${(caps.ops || []).join(" / ") || "-"}`,
+        ];
   // capabilities.params 在接口里是「名字 -> 字段」的对象（键序就是画布参数面板的顺序），不是数组
   const params: Array<[string, ModelParamField]> =
     caps.params && typeof caps.params === "object" ? Object.entries(caps.params) : [];
   for (const [name, field] of params) lines.push(formatParamLine(name, field));
-  if (caps.prompt?.max) lines.push(`提示词上限：${caps.prompt.max} 字`);
+  if (caps.prompt?.max)
+    lines.push(
+      cliText(`提示词上限：${caps.prompt.max} 字`, `Prompt limit: ${caps.prompt.max} characters`),
+    );
   for (const [type, spec] of Object.entries(caps.refs || {})) {
     if (!spec?.on) continue;
     lines.push(
-      `参考素材：${type} 最多 ${spec.max ?? "-"} 个${spec.max_mb ? `，单个不超过 ${spec.max_mb} MB` : ""}`,
+      cliText(
+        `参考素材：${type} 最多 ${spec.max ?? "-"} 个${spec.max_mb ? `，单个不超过 ${spec.max_mb} MB` : ""}`,
+        `References: ${type}, up to ${spec.max ?? "-"}${spec.max_mb ? `, up to ${spec.max_mb} MB each` : ""}`,
+      ),
     );
   }
-  if (model.pricing) lines.push(`计价：${JSON.stringify(model.pricing)}`);
+  const image = caps.refs?.image;
+  if (
+    image?.on &&
+    caps.ops?.includes("i2v") &&
+    image.max_i2v &&
+    image.max_i2v > 0 &&
+    image.max &&
+    image.max_i2v < image.max
+  ) {
+    lines.push(
+      cliText(
+        `图生视频最多 ${image.max_i2v} 张参考图片`,
+        `Image-to-video: up to ${image.max_i2v} images`,
+      ),
+    );
+  }
+  if (model.pricing)
+    lines.push(`${cliText("计价：", "Pricing: ")}${JSON.stringify(model.pricing)}`);
   emit(ctx, model, lines.join("\n"));
 }
 
