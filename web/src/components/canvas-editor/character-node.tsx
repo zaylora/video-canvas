@@ -18,7 +18,8 @@ import type { AssetDto } from "@/api/asset/type";
 import { NodeCard, NodeVideoBody, type NodeCardHandle } from "@/components/canvas";
 import type { SecondarySubmit } from "@/components/canvas/node-prompt-input";
 import { BaseNodeContent } from "@/components/canvas/base-node";
-import { NodeImage } from "@/components/canvas/node-image";
+import { NodeImageUnavailable } from "@/components/canvas/node-image";
+import { MediaPreview } from "@/components/canvas/media-preview";
 import { VersionBadge } from "@/components/canvas/version-badge";
 import { toggleVoice, useVoicePlaying } from "@/components/characters/voice-player";
 import { Button } from "@/components/ui/button";
@@ -92,7 +93,7 @@ function SharedCharacterNode({ data }: { data: CanvasNodeData }) {
   const { t } = useTranslation("canvas");
   const character = data.character ?? emptyCharacter(data.label);
   const KindIcon = NODE_META.get("character")?.icon;
-  const measured = useMediaAspect(data.src, "image");
+  const measured = useMediaAspect(data.src, "image", data.mediaAspect);
   const aspect = characterNodeAspect({
     measured,
     declared: data.mediaAspect,
@@ -136,7 +137,16 @@ function SharedCharacterNode({ data }: { data: CanvasNodeData }) {
 }
 
 function CharacterCover({ src, name }: { src: string; name: string }) {
-  return <NodeImage src={src} alt={name} className="absolute inset-0 size-full object-cover" />;
+  return (
+    <MediaPreview
+      fallback={<NodeImageUnavailable className="absolute inset-0 size-full" />}
+      src={src}
+      alt={name}
+      fit="cover"
+      draggable={false}
+      className="absolute inset-0"
+    />
+  );
 }
 
 function CharacterExtraImages({
@@ -146,7 +156,13 @@ function CharacterExtraImages({
 }) {
   return extras.map((extra) => (
     <span key={extra.assetId} className="bg-muted size-9 shrink-0 overflow-hidden rounded-[10px]">
-      <NodeImage src={extra.src} alt="" compact className="size-full object-cover" />
+      <MediaPreview
+        fallback={<NodeImageUnavailable compact className="size-full" />}
+        src={extra.src}
+        mode="thumb"
+        fit="cover"
+        draggable={false}
+      />
     </span>
   ));
 }
@@ -336,12 +352,19 @@ function CharacterNodeBody({
   const media = useCharacterMedia((asset, purpose) => apply([asset], purpose, "upload"));
 
   // 框的画幅跟主图走：有主图量主图，量到后记进节点；没主图跟参数面板选的比例
-  const measuredAspect = useMediaAspect(view.phase === "ready" ? data.src : null, "image");
+  const currentSrc = view.phase === "ready" ? data.src : null;
+  const measuredAspect = useMediaAspect(currentSrc, "image", data.mediaAspect);
   useEffect(() => {
-    if (measuredAspect !== null && shouldRecordAspect(data.mediaAspect, measuredAspect)) {
-      updateNodeData(id, { mediaAspect: measuredAspect });
-    }
-  }, [data.mediaAspect, id, measuredAspect, updateNodeData]);
+    if (
+      !currentSrc ||
+      measuredAspect === null ||
+      !shouldRecordAspect(data.mediaAspect, measuredAspect)
+    )
+      return;
+    updateNodeData(id, (node) =>
+      node.data.src === currentSrc ? { mediaAspect: measuredAspect } : {},
+    );
+  }, [currentSrc, data.mediaAspect, id, measuredAspect, updateNodeData]);
   const aspect = characterNodeAspect({
     measured: measuredAspect,
     declared: data.mediaAspect,

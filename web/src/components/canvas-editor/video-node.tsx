@@ -474,13 +474,24 @@ function MediaTaskNode({
   const view = interrupted ? INTERRUPTED_VIEW : vm.view;
   // 框的画幅：成片出来后以成片实际的宽高比为准，出来之前（含生成中、失败）跟着参数面板选的比例
   const mediaType = data.mediaType ?? kind;
-  const measuredAspect = useMediaAspect(view.phase === "done" ? view.src : null, mediaType);
+  const currentSrc = view.phase === "done" ? view.src : null;
+  const measuredAspect = useMediaAspect(
+    currentSrc,
+    mediaType,
+    currentSrc === data.src ? data.mediaAspect : undefined,
+  );
   // 量到成片画幅后记进节点：下次打开、刷新时占位就直接是对的比例
   useEffect(() => {
-    if (measuredAspect !== null && shouldRecordAspect(data.mediaAspect, measuredAspect)) {
-      updateNodeData(id, { mediaAspect: measuredAspect });
-    }
-  }, [data.mediaAspect, id, measuredAspect, updateNodeData]);
+    if (
+      !currentSrc ||
+      measuredAspect === null ||
+      !shouldRecordAspect(data.mediaAspect, measuredAspect)
+    )
+      return;
+    updateNodeData(id, (node) =>
+      node.data.src === currentSrc ? { mediaAspect: measuredAspect } : {},
+    );
+  }, [currentSrc, data.mediaAspect, id, measuredAspect, updateNodeData]);
   const aspect = resolveNodeAspect({
     measured: measuredAspect,
     declared: data.mediaAspect,
@@ -652,7 +663,11 @@ function SharedMediaTaskNode({ id, data, kind }: MediaNodeProps & { kind: MediaT
   const Placeholder = meta?.placeholderIcon;
   const mediaType = data.mediaType ?? kind;
   const view = deriveVideoNodeView(segmentVideoPreview(id, data), undefined, 0);
-  const measured = useMediaAspect(view.phase === "done" ? view.src : null, mediaType);
+  const measured = useMediaAspect(
+    view.phase === "done" ? view.src : null,
+    mediaType,
+    data.mediaAspect,
+  );
   const aspect = resolveNodeAspect({
     mediaType,
     measured,

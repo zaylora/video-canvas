@@ -4,6 +4,7 @@ import { createContext, useContext, useLayoutEffect, useState, type ReactNode } 
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
+import { createPreviewBridge, PreviewBridgeContext } from "@/components/canvas/preview-bridge";
 import type { CanvasTool } from "@/components/canvas";
 import type { SaveStatus } from "@/utils/canvas/save-status";
 import type { CanvasHistory } from "@/hooks/use-canvas-history";
@@ -80,6 +81,12 @@ export function useCanvasEditor(): CanvasEditorApi {
 
 const CanvasEditorNodesContext = createContext<StoreApi<FlowNode[]> | null>(null);
 
+/** 切换画布时随 key 一起更换图像索引，旧画布的像素不会出现在新画布中。 */
+function CanvasPreviews({ children }: { children: ReactNode }) {
+  const [bridge] = useState(createPreviewBridge);
+  return <PreviewBridgeContext value={bridge}>{children}</PreviewBridgeContext>;
+}
+
 /** 发布编辑器已提交的节点快照，订阅者可以只取需要的派生值。 */
 export function CanvasEditorProviders({
   api,
@@ -97,7 +104,7 @@ export function CanvasEditorProviders({
   return (
     <CanvasEditorApiProvider value={api}>
       <CanvasEditorNodesContext.Provider value={store}>
-        {children}
+        <CanvasPreviews key={api.canvasId}>{children}</CanvasPreviews>
       </CanvasEditorNodesContext.Provider>
     </CanvasEditorApiProvider>
   );

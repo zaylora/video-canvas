@@ -18,15 +18,22 @@ export type VariantUrl = {
 const FILES_URL = /^(?:https?:\/\/[^/?#]+)?\/files\//i;
 const SHARED_CANVAS_MEDIA_URL = /^\/api\/v1\/canvas-media\/[^/?#]+\/[^/?#]+(?:[?#]|$)/;
 
+/** 画布成员专用的同源代理，禁止跨画布复用和失败后绕行原件。 */
+export function isScopedMedia(src: string) {
+  return SHARED_CANVAS_MEDIA_URL.test(src);
+}
+
 /**
- * 给后端 /files/ 地址追加 `v=thumb|poster`，共享画布媒体地址仅追加 `v=poster`。
+ * 受限图片只在服务端明确支持缩略图时使用，防止旧服务将新参数解释为原件。
  * 为什么不改 src 本身：payload 里的稳定地址不能变，变体只在展示时拼出来。
  * @param src 节点里的素材地址，相对或绝对均可
  * @param variant 要的变体
+ * @param size 远景使用固定规格，普通预览保留原有尺寸
  * @returns 变体地址，不支持变体时原样返回
  */
-export function variantUrl(src: string, variant: MediaVariant): VariantUrl {
-  if (!FILES_URL.test(src) && !(variant === "poster" && SHARED_CANVAS_MEDIA_URL.test(src))) {
+export function variantUrl(src: string, variant: MediaVariant, size?: "overview"): VariantUrl {
+  const shared = isScopedMedia(src);
+  if (!FILES_URL.test(src) && !shared) {
     return { url: src, hasVariant: false };
   }
   const hashAt = src.indexOf("#");
@@ -34,10 +41,19 @@ export function variantUrl(src: string, variant: MediaVariant): VariantUrl {
   const rest = hashAt >= 0 ? src.slice(0, hashAt) : src;
   const queryAt = rest.indexOf("?");
   const path = queryAt >= 0 ? rest.slice(0, queryAt) : rest;
-  const kept = (queryAt >= 0 ? rest.slice(queryAt + 1) : "")
-    .split("&")
-    .filter((pair) => pair !== "" && pair.split("=")[0] !== "v");
+  const query = (queryAt >= 0 ? rest.slice(queryAt + 1) : "").split("&");
+  const supported = !shared || query.includes("variants=1");
+  if (!supported && variant === "thumb") return { url: src, hasVariant: false };
+  const overview = supported && size === "overview";
+  const kept = query.filter(
+    (pair) =>
+      pair &&
+      !pair.startsWith("v=") &&
+      pair !== "v" &&
+      !(overview && (pair.startsWith("size=") || pair === "size")),
+  );
   kept.push(`v=${variant}`);
+  if (overview) kept.push("size=overview");
   return { url: `${path}?${kept.join("&")}${hash}`, hasVariant: true };
 }
 

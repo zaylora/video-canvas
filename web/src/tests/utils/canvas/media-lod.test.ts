@@ -37,6 +37,31 @@ describe("variantUrl：给 /files/ 地址追加变体参数", () => {
     expect(variantUrl("/files/x.png#a", "thumb").url).toBe("/files/x.png?v=thumb#a");
   });
 
+  test("仅远景请求固定的小图，保留签名和片段，替换旧规格", () => {
+    expect(
+      variantUrl("/files/p.png?token=a%2Bb&size=large&v=poster#x", "thumb", "overview").url,
+    ).toBe("/files/p.png?token=a%2Bb&v=thumb&size=overview#x");
+    expect(variantUrl("/files/p.png?size=original", "thumb").url).toBe(
+      "/files/p.png?size=original&v=thumb",
+    );
+    expect(variantUrl("blob:test", "thumb", "overview").hasVariant).toBe(false);
+  });
+
+  test("受限图片需服务端声明支持缩略图，旧权限路径不追加新参数", () => {
+    const src = "/api/v1/canvas-media/c1/a2";
+    expect(variantUrl(src + "?variants=1", "thumb", "overview").url).toBe(
+      src + "?variants=1&v=thumb&size=overview",
+    );
+    expect(variantUrl(src + "?variants=1", "thumb").url).toBe(src + "?variants=1&v=thumb");
+    expect(variantUrl(src + "?variants=1", "poster", "overview").url).toBe(
+      src + "?variants=1&v=poster&size=overview",
+    );
+    for (const suffix of ["", "?variants=0", "#?variants=1", "?xvariants=1"]) {
+      expect(variantUrl(src + suffix, "thumb", "overview").hasVariant).toBe(false);
+    }
+    expect(variantUrl(src, "poster", "overview").url).toBe(src + "?v=poster");
+  });
+
   test("共享视频封面使用同一受限媒体地址", () => {
     const src = "/api/v1/canvas-media/c1/a2";
     expect(variantUrl(src, "poster")).toEqual({ url: `${src}?v=poster`, hasVariant: true });

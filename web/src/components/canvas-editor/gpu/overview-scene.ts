@@ -2,7 +2,7 @@ import { Position, type XYPosition } from "@xyflow/react";
 import type { CanvasEdge, FlowNode, GroupHue, NodeKind } from "@/types";
 import { GROUP_MIN, isGroupNode } from "@/utils/canvas/group";
 import { canvasEdgePath } from "@/utils/canvas/edge-path";
-import { variantUrl } from "@/utils/canvas/media-lod";
+import { isScopedMedia, variantUrl } from "@/utils/canvas/media-lod";
 import { canvasNodeSize } from "@/utils/canvas/node-frame";
 import { CANVAS_MIN_ZOOM, OVERVIEW_ENTER_ZOOM } from "../viewport";
 
@@ -140,14 +140,15 @@ export function createOverviewScene(nodes: FlowNode[], edges: CanvasEdge[]): Ove
     const type = mediaType ?? (kind === "character" ? "image" : kind);
     const cover =
       src && (type === "image" || type === "video")
-        ? variantUrl(src, type === "video" ? "poster" : "thumb")
+        ? variantUrl(src, type === "video" ? "poster" : "thumb", "overview")
         : undefined;
     cards.push({
       ...rect,
       kind: type,
       status: status === "error" || status === "running" ? status : undefined,
       preview: type === "image" || cover?.hasVariant ? cover?.url : undefined,
-      previewFallback: type === "image" && cover?.hasVariant ? (src ?? undefined) : undefined,
+      previewFallback:
+        type === "image" && src && cover?.hasVariant && !isScopedMedia(src) ? src : undefined,
     });
   }
 

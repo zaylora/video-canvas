@@ -1,39 +1,65 @@
 import { Sprite, Texture, type Container } from "pixi.js";
-import { visibleOverviewCards, type OverviewCard, type OverviewRect } from "./overview-scene";
+import type { PreviewBridge } from "@/components/canvas/preview-bridge";
+import { isScopedMedia } from "@/utils/canvas/media-lod";
+import { createCoverQueue, MAX_TEXTURES, rankCovers } from "./overview-cover-queue";
+import type { OverviewCard, OverviewRect } from "./overview-scene";
 
 const COVER_WIDTH = 96;
 const COVER_HEIGHT = 54;
-const MAX_TEXTURES = 2048;
-const LOAD_CONCURRENCY = 4;
+const PREFETCH_IDLE_MS = 120;
 
+/** 纹理可共用，精灵和图层坐标属于单张卡片。 */
 type CoverSlot = {
+  /** 场景中的卡片。 */
   card: OverviewCard;
+  /** 静止图层或拖动图层。 */
   layer: Container;
+  /** 当前挂载的封面。 */
   sprite?: Sprite;
   /** 当前封面未显示时的节点占位。 */
   placeholder?: Container;
 };
 
-async function decodeCover(source: string) {
-  const image = new Image();
-  image.crossOrigin = "anonymous";
-  image.src = source;
-  await image.decode();
-  const scale = Math.min(COVER_WIDTH / image.naturalWidth, COVER_HEIGHT / image.naturalHeight);
+function shrinkCover(image: HTMLImageElement, verify = false) {
+  const scale = Math.min(1, COVER_WIDTH / image.naturalWidth, COVER_HEIGHT / image.naturalHeight);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-  const context = canvas.getContext("2d");
-  if (!context) return null;
+  const context = canvas.getContext("2d", { willReadFrequently: verify });
+  if (!context) throw new Error("Canvas 2D unavailable");
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  if (verify) context.getImageData(0, 0, 1, 1);
   return canvas;
 }
 
-async function loadCover(source: string, fallback?: string) {
+/** 受限媒体禁止重定向和客户端缓存。权限与引用失效均不可重试或回退。 */
+async function scopedObjectUrl(source: string, signal: AbortSignal) {
+  const response = await fetch(source, { signal, redirect: "error", cache: "no-store" });
+  if ([401, 403, 404].includes(response.status))
+    throw new DOMException("Unavailable", "NotAllowedError");
+  if (!response.ok || !response.headers.get("Content-Type")?.startsWith("image/"))
+    throw new Error("Preview unavailable");
+  const blob = await response.blob();
+  signal.throwIfAborted();
+  return URL.createObjectURL(blob);
+}
+
+/** /files/ 可能跳转至跨域存储，保留匿名图片加载。撤销后不再解码或上传过期纹理。 */
+async function decodeCover(source: string, signal: AbortSignal) {
+  const objectUrl = isScopedMedia(source) ? await scopedObjectUrl(source, signal) : undefined;
+  const image = new Image();
+  const abort = () => image.removeAttribute("src");
   try {
-    return await decodeCover(source);
-  } catch {
-    return fallback ? decodeCover(fallback).catch(() => null) : null;
+    signal.throwIfAborted();
+    signal.addEventListener("abort", abort);
+    image.crossOrigin = "anonymous";
+    image.src = objectUrl ?? source;
+    await image.decode();
+    signal.throwIfAborted();
+    return shrinkCover(image);
+  } finally {
+    signal.removeEventListener("abort", abort);
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -60,50 +86,70 @@ function mountCover(slot: CoverSlot, texture: Texture) {
   slot.layer.addChild(sprite);
 }
 
-/** 视口内封面共享纹理，平移时按视口重新排队，最多并发加载四张。 */
-export function createOverviewCovers(requestDraw: () => void) {
-  const textures = new Map<string, Texture>();
-  const pending = new Set<string>();
-  const failed = new Set<string>();
+/** 场景更新时重新绑定精灵，只有当前仍在使用的下载可以发布纹理。 */
+export function createOverviewCovers(requestDraw: () => void, bridge?: PreviewBridge | null) {
+  const textures = new Map<string, { texture: Texture; image: HTMLCanvasElement }>();
   let wanted = new Map<string, CoverSlot[]>();
-  let queue = wanted.entries();
   let slots = new Map<string, CoverSlot>();
-  let disposed = false;
+  let cards: readonly OverviewCard[] = [];
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
   function trimCache() {
-    for (const [source, texture] of textures) {
-      if (textures.size <= MAX_TEXTURES) break;
+    for (const [source, { texture, image }] of textures) {
       if (wanted.has(source)) continue;
+      if (textures.size <= MAX_TEXTURES && !isScopedMedia(source)) continue;
+      bridge?.forget(source, image);
       texture.destroy(true);
       textures.delete(source);
     }
   }
 
-  function loadNext() {
-    while (pending.size < LOAD_CONCURRENCY) {
-      const next = queue.next();
-      if (next.done) return;
-      const [source, uses] = next.value;
-      if (pending.has(source) || failed.has(source) || textures.has(source)) continue;
-      pending.add(source);
-      void loadCover(source, uses[0]?.card.previewFallback).then((image) => {
-        pending.delete(source);
-        if (disposed) return;
-        const current = wanted.get(source);
-        if (!image) failed.add(source);
-        else if (current?.length) {
-          const texture = Texture.from(image, true);
-          textures.set(source, texture);
-          for (const slot of current) mountCover(slot, texture);
-          trimCache();
-          requestDraw();
-        }
-        loadNext();
-      });
+  async function load(source: string, signal: AbortSignal) {
+    const near = bridge?.near(source);
+    if (near) {
+      try {
+        return shrinkCover(near, true);
+      } catch {
+        /** 站内 /files/ 也可能重定向至无跨域响应头的存储，污染画布不能上传到 WebGL。 */
+        return decodeCover(source, signal);
+      }
     }
+    return decodeCover(source, signal);
+  }
+
+  const queue = createCoverQueue(load, (source, image) => {
+    const current = wanted.get(source);
+    if (!current) return;
+    const texture = Texture.from(image, true);
+    bridge?.remember(source, image);
+    textures.set(source, { texture, image });
+    for (const slot of current) mountCover(slot, texture);
+    if (textures.size > MAX_TEXTURES) trimCache();
+    requestDraw();
+  });
+
+  function motion() {
+    clearTimeout(idleTimer);
+    queue.motion();
+  }
+
+  function pause() {
+    motion();
+    queue.pause();
+    for (const [source, uses] of wanted) {
+      if (!isScopedMedia(source)) continue;
+      for (const slot of uses) {
+        slot.sprite?.destroy();
+        slot.sprite = undefined;
+      }
+    }
+    wanted.clear();
+    trimCache();
   }
 
   return {
+    motion,
+    pause,
     reset(
       still: readonly OverviewCard[],
       stillLayer: Container,
@@ -122,52 +168,43 @@ export function createOverviewCovers(requestDraw: () => void) {
         for (const card of moving)
           slots.set(card.id, { card, layer: movingLayer, placeholder: movingMarks?.get(card.id) });
       }
-      wanted.clear();
-      queue = wanted.entries();
+      cards = [...still, ...moving];
     },
     show(viewport: OverviewRect, movingIds: ReadonlySet<string> | undefined) {
-      const all = [...slots.values()];
-      const visible = new Set(
-        visibleOverviewCards(
-          all.map(({ card }) => card),
-          viewport,
-        ),
-      );
-      const next = new Map<string, CoverSlot[]>();
-      for (const slot of all) {
-        const { card, sprite } = slot;
-        if (card.preview && (visible.has(card) || movingIds?.has(card.id))) {
-          const uses = next.get(card.preview);
-          if (uses) {
-            uses.push(slot);
-            continue;
-          }
-          if (next.size < MAX_TEXTURES) {
-            next.set(card.preview, [slot]);
-            continue;
-          }
-        }
-        sprite?.destroy();
-        slot.sprite = undefined;
-      }
-      wanted = next;
-      queue = wanted.entries();
-      for (const [source, uses] of wanted) {
-        const texture = textures.get(source);
-        if (!texture) continue;
+      motion();
+      const ranked = rankCovers(cards, viewport, movingIds);
+      wanted = new Map();
+      const visible = new Set<CoverSlot>();
+      for (const [source, demand] of ranked) {
+        const uses = demand.cards.map((card) => slots.get(card.id)!);
+        wanted.set(source, uses);
+        for (const slot of uses) visible.add(slot);
+        const entry = textures.get(source);
+        if (!entry) continue;
+        ranked.delete(source);
         textures.delete(source);
-        textures.set(source, texture);
-        for (const slot of uses) if (!slot.sprite) mountCover(slot, texture);
+        textures.set(source, entry);
+        for (const slot of uses) if (!slot.sprite) mountCover(slot, entry.texture);
+      }
+      for (const slot of slots.values()) {
+        if (slot.sprite && !visible.has(slot)) {
+          slot.sprite.destroy();
+          slot.sprite = undefined;
+        }
       }
       trimCache();
-      loadNext();
+      queue.show(ranked);
+      if (!movingIds) idleTimer = setTimeout(queue.idle, PREFETCH_IDLE_MS);
     },
     destroy() {
-      disposed = true;
-      textures.forEach((texture) => texture.destroy(true));
+      pause();
+      textures.forEach(({ texture, image }, source) => {
+        bridge?.forget(source, image);
+        texture.destroy(true);
+      });
       textures.clear();
-      wanted.clear();
       slots.clear();
+      cards = [];
     },
   };
 }

@@ -69,14 +69,14 @@ const card: FlowNode = {
   data: { kind: "image", label: "镜头", src: "/files/frame.png", mediaType: "image" },
 };
 
-test("远景使用组内节点的世界坐标，双击命中卡片并沿用现有缩略图", () => {
+test("远景使用组内节点的世界坐标，双击命中卡片并请求远景小图", () => {
   const scene = createOverviewScene([group, card], []);
   expect(scene.cards[0]).toMatchObject({
     id: "n",
     x: 1060,
     y: 570,
     selected: true,
-    preview: "/files/frame.png?v=thumb",
+    preview: "/files/frame.png?v=thumb&size=overview",
   });
   expect(hitOverviewCard(scene, { x: 1120, y: 620 })?.id).toBe("n");
   expect(hitOverviewCard(scene, { x: 1040, y: 520 })).toBeUndefined();
@@ -131,10 +131,25 @@ test("远景保留图片原地址、组框色和标签色，视频只使用封�
   );
   expect(scene.cards[0]).toMatchObject({ preview: "https://example.test/still.png" });
   expect(scene.cards[0]).not.toHaveProperty("label");
-  expect(scene.cards[1]).toMatchObject({ preview: "/files/clip.mp4?v=poster" });
+  expect(scene.cards[1]).toMatchObject({ preview: "/files/clip.mp4?v=poster&size=overview" });
   expect(scene.cards[1].previewFallback).toBeUndefined();
   expect(scene.cards[2].previewFallback).toBe("/files/frame.png");
   expect(scene.groups[0]).toMatchObject({ color: "blue", labelColor: "orange", label: "组" });
+});
+
+test("受限缩略图失败不从原件绕行，旧投影仍沿用原先的受限图片", () => {
+  const src = "/api/v1/canvas-media/c1/a2";
+  const scene = createOverviewScene(
+    [src, src + "?variants=1"].map((url, i) => ({
+      ...card,
+      id: String(i),
+      data: { ...card.data, src: url },
+    })),
+    [],
+  );
+  expect(scene.cards[0].preview).toBe(src);
+  expect(scene.cards[1].preview).toBe(src + "?variants=1&v=thumb&size=overview");
+  expect(scene.cards[1].previewFallback).toBeUndefined();
 });
 
 test("远景组框使用近景的细虚线描边，选中后取主题选中色", () => {
