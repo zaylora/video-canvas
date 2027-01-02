@@ -3,7 +3,6 @@ package handler
 import (
 	"errors"
 	"io"
-	"mime/multipart"
 	"net"
 	"net/http"
 	"time"
@@ -42,31 +41,34 @@ func (h *DramaHandler) Preflight(c *gin.Context) {
 		response.Fail(c, errcode.ErrDramaSourceInvalid.WithText("errors.drama.uploadTooLarge", "上传的原文超过 64MB 上限", nil))
 		return
 	}
-	var req service.DramaPreflightInput
-	if err := c.ShouldBindWith(&req, binding.FormMultipart); err != nil {
+	// Gin 默认只给非文件字段约 42 MiB。按本接口上限先解析，Gin 绑定时会复用结果，
+	// 让未超 64 MiB 的粘贴正文和文件一样，由服务层判断是否超过 500 万字。
+	if err := c.Request.ParseMultipartForm(maxDramaMultipartBytes); err != nil {
 		response.Fail(c, preflightBindErr(err, i18n.FromRequest(c.Request)))
 		return
 	}
-	if c.Request.MultipartForm != nil {
-		defer func() { _ = c.Request.MultipartForm.RemoveAll() }()
-		files := c.Request.MultipartForm.File["file"]
-		if len(files) > 1 {
-			response.Fail(c, errcode.ErrInvalidParams.WithMsg("每次只可上传一个原文文件"))
+	defer func() { _ = c.Request.MultipartForm.RemoveAll() }()
+	var req service.DramaPreflightInput
+	if !bindWith(c, c.ShouldBindWith(&req, binding.FormMultipart)) {
+		return
+	}
+	files := c.Request.MultipartForm.File["file"]
+	if len(files) > 1 {
+		response.Fail(c, errcode.ErrInvalidParams.WithMsg("每次只可上传一个原文文件"))
+		return
+	}
+	if len(files) == 1 {
+		file, err := files[0].Open()
+		if err != nil {
+			response.Fail(c, errcode.ErrInvalidParams)
 			return
 		}
-		if len(files) == 1 {
-			file, err := files[0].Open()
-			if err != nil {
-				response.Fail(c, errcode.ErrInvalidParams)
-				return
-			}
-			defer file.Close()
-			req.Filename = files[0].Filename
-			req.Data, err = io.ReadAll(file)
-			if err != nil {
-				response.Fail(c, errcode.ErrInvalidParams)
-				return
-			}
+		defer file.Close()
+		req.Filename = files[0].Filename
+		req.Data, err = io.ReadAll(file)
+		if err != nil {
+			response.Fail(c, errcode.ErrInvalidParams)
+			return
 		}
 	}
 	v, err := h.svc.Preflight(c.Request.Context(), currentUserID(c), &req)
@@ -90,15 +92,10 @@ func relaxPreflightDeadlines(c *gin.Context) {
 	}
 }
 
-// preflightBindErr 把上传读失败翻成用户能看懂的话：请求体超过 64MB（含 multipart.ErrMessageTooLarge，
-// 非文件字段读超限时 Gin 返回的是它而不是 *http.MaxBytesError）、上传中断（读超时）各给一句，
-// 其余（字段校验、类型错误）沿用通用的参数错误翻译。
+// preflightBindErr 只在请求体确实超限或读取超时时提示对应原因。表单字段过多等解析错误沿用参数错误。
 func preflightBindErr(err error, locale string) *errcode.Error {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		return errcode.ErrDramaSourceInvalid.WithText("errors.drama.uploadTooLarge", "上传的原文超过 64MB 上限", nil)
-	}
-	if errors.Is(err, multipart.ErrMessageTooLarge) {
 		return errcode.ErrDramaSourceInvalid.WithText("errors.drama.uploadTooLarge", "上传的原文超过 64MB 上限", nil)
 	}
 	var netErr net.Error

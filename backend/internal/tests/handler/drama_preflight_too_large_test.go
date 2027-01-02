@@ -101,27 +101,43 @@ func TestDramaPreflightKnownContentLengthTooLarge(t *testing.T) {
 	}
 }
 
-// 分块传输没有 Content-Length，65MB 的 text 字段要由 multipart 解析报 ErrMessageTooLarge，
-// 这时也要返回 67002，不能落进笼统的 10001。
-func TestDramaPreflightChunkedTextTooLarge(t *testing.T) {
-	r, _ := settingsRouter()
-	boundary := "drama-boundary"
-	// text 是非文件字段，Gin 解析时读进内存，超过 MaxBytesReader 上限后返回 multipart.ErrMessageTooLarge。
-	body := io.MultiReader(
-		strings.NewReader("--"+boundary+"\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n"),
-		io.LimitReader(zeroReader{}, 65<<20),
-		strings.NewReader("\r\n--"+boundary+"--\r\n"),
-	)
-	req := httptest.NewRequest("POST", "/drama-sources/preflight", body)
-	req.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
-	req.ContentLength = -1 // 分块传输：没有声明长度
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	var resp map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("响应不是 JSON：%s", w.Body.String())
-	}
-	if w.Code != 400 || responseCode(t, resp) != 67002 {
-		t.Fatalf("分块 text 超限应报 67002，实际 %d %+v", w.Code, resp)
+// 45 MiB 的纯文本超过 Gin 默认的非文件字段预算，但仍应交给服务层校验 500 万字上限。
+func TestDramaPreflightTextLimits(t *testing.T) {
+	const head = "--b\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n"
+	const tail = "\r\n--b--\r\n"
+	for _, tc := range []struct {
+		name    string
+		size    int64
+		chunked bool
+		code    int
+		message string
+	}{
+		{"已知长度超字数", 45 << 20, false, 67003, "500 万字"},
+		{"分块超字数", 45 << 20, true, 67003, "500 万字"},
+		{"已知长度超请求体上限", 65 << 20, false, 67002, "64MB"},
+		{"分块超请求体上限", 65 << 20, true, 67002, "64MB"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := settingsRouter()
+			body := io.MultiReader(strings.NewReader(head), io.LimitReader(zeroReader{}, tc.size), strings.NewReader(tail))
+			req := httptest.NewRequest(http.MethodPost, "/drama-sources/preflight", body)
+			req.Header.Set("Content-Type", "multipart/form-data; boundary=b")
+			if tc.chunked {
+				req.ContentLength = -1
+				req.TransferEncoding = []string{"chunked"}
+			} else {
+				req.ContentLength = tc.size + int64(len(head)+len(tail))
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			var resp map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("响应不是 JSON：%s", w.Body.String())
+			}
+			msg, _ := resp["msg"].(string)
+			if w.Code != http.StatusBadRequest || responseCode(t, resp) != tc.code || !strings.Contains(msg, tc.message) {
+				t.Fatalf("应返回 400/%d 并提示 %q，实际 %d %+v", tc.code, tc.message, w.Code, resp)
+			}
+		})
 	}
 }
