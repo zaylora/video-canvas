@@ -217,7 +217,7 @@ func TestCanvasCollaborationImportMedia(t *testing.T) {
 		t.Fatalf("素材应从授权记录解析并随节点字段确认: %+v, %v", result, err)
 	}
 	replay, err := repo.Replay(ctx, editor, project.ID, project.CollaborationEpoch, project.Revision, 10)
-	if err != nil || len(replay.Events) != 1 || !jsonEqual(replay.Events[0].Changes[0].Fields["data.src"], fmt.Sprintf(`"/api/v1/canvas-media/%s/%s"`, idcodec.Encode(project.ID), idcodec.Encode(asset.ID))) {
+	if err != nil || len(replay.Events) != 1 || !jsonEqual(replay.Events[0].Changes[0].Fields["data.src"], fmt.Sprintf(`"/api/v1/canvas-media/%s/%s?variants=1"`, idcodec.Encode(project.ID), idcodec.Encode(asset.ID))) {
 		t.Fatalf("成员应收到共享媒体地址: %+v, %v", replay, err)
 	}
 	undo, err := repo.Undo(ctx, owner, project.ID, repository.CanvasCollaborationUndo{Epoch: project.CollaborationEpoch, OpID: "undo-import"})

@@ -235,3 +235,39 @@ func TestAssetVariant_LocalStorageFormats(t *testing.T) {
 		})
 	}
 }
+
+func TestOverviewLocalDimensions(t *testing.T) {
+	env := newVariantLocalEnv(t)
+	const key = "u1/example.mp4"
+	// 存储里只放一张标准封面，避免 worker 误读原视频也能通过测试。
+	env.repo.rows[6] = &model.Asset{ID: 6, UserID: 1, Kind: "video", StorageID: 2, StorageKey: key}
+	var body bytes.Buffer
+	if err := jpeg.Encode(&body, image.NewRGBA(image.Rect(0, 0, 512, 288)), nil); err != nil {
+		t.Fatal(err)
+	}
+	rows := &overviewRows{fakeAssetVariantRepo: env.variants, standard: &model.AssetVariant{ID: 7, AssetID: 6, StorageID: 2, StorageKey: "_variants/v1/poster.jpg", Status: model.AssetVariantReady, Variant: "poster"}}
+	if err := env.local.Put(t.Context(), rows.standard.StorageKey, &body, int64(body.Len()), "image/jpeg"); err != nil {
+		t.Fatal(err)
+	}
+	reg := newFakeRegistry(2, &storage.Handle{ID: 2, Version: 1, Provider: storage.ProviderLocal, Storage: env.local})
+	worker := NewAssetVariantService(rows, env.repo, reg, nil)
+	worker.SetEnqueuer(env.enqueuer)
+	worker.SetAssetScheduler(env.assets)
+	const overview = "poster&size=overview"
+	first := env.get(t, key, overview)
+	if first.Code != 200 || first.Header().Get("Cache-Control") != "private, max-age=60" || len(env.enqueuer.ids) != 1 || decodeJPEG(t, first.Body.Bytes()).Width != 512 {
+		t.Fatalf("应返回临时标准封面，同时入队：%d %v", first.Code, env.enqueuer.ids)
+	}
+	if err := worker.Handle(t.Context(), env.enqueuer.ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	small := env.get(t, key, overview)
+	cfg := decodeJPEG(t, small.Body.Bytes())
+	if cfg.Width != 128 || cfg.Height != 72 || small.Body.Len() >= first.Body.Len() {
+		t.Fatalf("512×288 海报应派生 128×72 远景图：%dx%d，%d / %d 字节", cfg.Width, cfg.Height, small.Body.Len(), first.Body.Len())
+	}
+	normal := env.get(t, key, "poster")
+	if !bytes.Equal(normal.Body.Bytes(), first.Body.Bytes()) {
+		t.Fatal("标准封面内容不应被改写")
+	}
+}

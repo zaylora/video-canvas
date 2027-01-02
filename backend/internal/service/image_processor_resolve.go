@@ -32,7 +32,7 @@ type resolvedProcessor struct {
 // Resolve 返回素材变体的处理地址：素材所在存储有已发布的处理服务，并且它支持这个变体时 ok=true。
 // 没有处理服务、或不支持这个变体（比如腾讯云未开通媒体处理的封面）时 ok=false，调用方按“回退”处理。
 // 生成地址失败（比如签名出错）返回 error，调用方也应回退并记录日志，不能让画布坏掉。
-func (s *ImageProcessorService) Resolve(ctx context.Context, storageID uint64, h *storage.Handle, key, variant string) (VariantTarget, bool, error) {
+func (s *ImageProcessorService) Resolve(ctx context.Context, storageID uint64, h *storage.Handle, key, variant string, overview bool) (VariantTarget, bool, error) {
 	// 1. 取该存储已发布的处理服务（带短缓存，上百个同画布请求不会各查一次库）
 	proc, err := s.published(ctx, storageID)
 	if err != nil || proc == nil {
@@ -42,8 +42,15 @@ func (s *ImageProcessorService) Resolve(ctx context.Context, storageID uint64, h
 	if !proc.provider.Supports(proc.cfg, variant) {
 		return VariantTarget{}, false, nil
 	}
-	// 3. 生成处理地址；公开读（存储配置了公开访问域名）不带签名
-	u, err := proc.provider.VariantURL(ctx, imageproc.URLInput{Spec: h.Spec, Config: proc.cfg, Key: key, Variant: variant, TTL: h.SignedTTL})
+	// 3. 远景图只缩小发布规格。签名前修改请求副本，防止影响并发的普通图、灯箱及下一次请求。
+	cfg := proc.cfg
+	if overview {
+		cfg.Width = min(cfg.Width, overviewWidth)
+		// 让浏览器队列统一决定是否回退，厂商自动跳回原图会绕过原图并发限制。
+		cfg.OnErrorRedirect = nil
+	}
+	// 4. 生成处理地址，公开读（存储配置了公开访问域名）不带签名。
+	u, err := proc.provider.VariantURL(ctx, imageproc.URLInput{Spec: h.Spec, Config: cfg, Key: key, Variant: variant, TTL: h.SignedTTL})
 	if err != nil {
 		if errors.Is(err, imageproc.ErrUnsupported) {
 			return VariantTarget{}, false, nil

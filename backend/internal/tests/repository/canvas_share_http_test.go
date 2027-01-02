@@ -88,6 +88,16 @@ func TestCanvasShareHTTPScopedMedia(t *testing.T) {
 	if w := send("HEAD", media, "", 0, cookies[0]); w.Code != 200 || w.Body.Len() != 0 || w.Header().Get("Content-Length") != "6" {
 		t.Fatal("媒体元数据读取失败", w.Code, w.Body.String())
 	}
+	thumb := media + "?variants=1&v=thumb&size=overview"
+	if !strings.Contains(reader.Body.String(), media+"?variants=1") {
+		t.Fatal("授权投影应声明其支持缩略图")
+	}
+	if w := send("GET", thumb, "", 0, cookies[0]); w.Code != 200 || w.Body.String() != "thumb" || w.Header().Get("Cache-Control") != "private, no-store" || w.Header().Get("Location") != "" {
+		t.Fatal("受限缩略图应直接返回图片", w.Code)
+	}
+	if w := send("HEAD", thumb, "", 0, cookies[0]); w.Code != 200 || w.Body.Len() != 0 || w.Header().Get("Content-Length") != "5" {
+		t.Fatal("受限缩略图 HEAD 应返回图片长度", w.Code)
+	}
 	poster := media + "?v=poster"
 	if w := send("GET", poster, "", 0, cookies[0]); w.Code != 200 || w.Body.String() != "poster" || w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("Location") != "" || w.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatal("应在共享范围内流式返回封面", w.Code, w.Body.String())
@@ -112,6 +122,9 @@ func TestCanvasShareHTTPScopedMedia(t *testing.T) {
 	}
 	if w := send("GET", canvas+"/media/10", "", 1, nil); w.Code != 404 {
 		t.Fatal("撤权后的终端不能下载", w.Code)
+	}
+	if w := send("GET", thumb, "", 0, cookies[0]); w.Code != 404 || assets.thumbReads != 2 {
+		t.Fatal("已撤权的票据不能读取缩略图", w.Code, assets.thumbReads)
 	}
 	if w := send("GET", poster, "", 0, cookies[0]); w.Code != 404 || assets.posterReads != 2 {
 		t.Fatal("已撤权的票据不应请求封面", w.Code, assets.posterReads)

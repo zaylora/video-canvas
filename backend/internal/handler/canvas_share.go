@@ -162,7 +162,7 @@ func (h *CanvasShareHandler) Workspace(secret string) gin.HandlerFunc {
 	}
 }
 
-// Media streams one asset after checking its current project grant.
+// Media 复核画布授权和当前引用后直接返回原件或指定的预览图。
 func (h *CanvasShareHandler) Media(c *gin.Context) {
 	id, ok := CanvasPathID(c)
 	if !ok {
@@ -173,11 +173,18 @@ func (h *CanvasShareHandler) Media(c *gin.Context) {
 		response.Fail(c, errcode.ErrAssetNotFound)
 		return
 	}
-	open := h.service.Media
-	if c.Query("v") == "poster" {
-		open = h.service.Poster
+	if variant := c.Query("v"); variant != "" {
+		c.Header("Cache-Control", "private, no-store")
+		overview := c.Query("size") == "overview"
+		file, err := h.service.MediaVariant(c.Request.Context(), currentUserID(c), id, asset, variant, overview)
+		// 老版视频地址没有声明变体能力，缺少普通封面时沿用原先的 404。
+		if variant == model.AssetVariantPoster && !overview && c.Query("variants") != "1" && errors.Is(err, errcode.ErrStorageUnavailable) {
+			err = errcode.ErrAssetNotFound
+		}
+		serveCanvasMedia(c, file, err)
+		return
 	}
-	file, err := open(c.Request.Context(), currentUserID(c), id, asset)
+	file, err := h.service.Media(c.Request.Context(), currentUserID(c), id, asset)
 	serveCanvasMedia(c, file, err)
 }
 

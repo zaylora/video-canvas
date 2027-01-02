@@ -605,7 +605,7 @@ func TestProcessorPublishLifecycle(t *testing.T) {
 			t.Fatalf("实际 %+v", pub)
 		}
 		h, _ := procHandles{specs: w.specs}.Get(ctx, 2)
-		tgt, ok, err := w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb)
+		tgt, ok, err := w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb, false)
 		if err != nil || !ok || !strings.Contains(tgt.URL, "/cdn-cgi/image/width=512") || tgt.Signed {
 			t.Fatalf("应解析到处理地址（公开读不带签名）：%+v %v %v", tgt, ok, err)
 		}
@@ -615,7 +615,7 @@ func TestProcessorPublishLifecycle(t *testing.T) {
 		if !ed.HasDraft || ed.PublishedConfig.Width != 512 || ed.Config.Width != 256 || ed.Status != model.ProcessorPublished {
 			t.Fatalf("实际 %+v", ed)
 		}
-		tgt, _, _ = w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb)
+		tgt, _, _ = w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb, false)
 		if !strings.Contains(tgt.URL, "width=512") {
 			t.Errorf("草稿未发布前线上仍应是 512：%s", tgt.URL)
 		}
@@ -625,7 +625,7 @@ func TestProcessorPublishLifecycle(t *testing.T) {
 		if err != nil || v2.PublishedVersion != 2 || v2.PreviousVersion == nil || *v2.PreviousVersion != 1 {
 			t.Fatalf("实际 %+v %v", v2, err)
 		}
-		tgt, _, _ = w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb)
+		tgt, _, _ = w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb, false)
 		if !strings.Contains(tgt.URL, "width=256") {
 			t.Errorf("发布后应立即用 256：%s", tgt.URL)
 		}
@@ -633,7 +633,7 @@ func TestProcessorPublishLifecycle(t *testing.T) {
 		if err != nil || rb.PublishedVersion != 1 || rb.PublishedConfig.Width != 512 {
 			t.Fatalf("实际 %+v %v", rb, err)
 		}
-		tgt, _, _ = w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb)
+		tgt, _, _ = w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb, false)
 		if !strings.Contains(tgt.URL, "width=512") {
 			t.Errorf("回滚后应立即回到 512：%s", tgt.URL)
 		}
@@ -656,7 +656,7 @@ func TestProcessorPublishLifecycle(t *testing.T) {
 		if oldA.Status != model.ProcessorDisabled {
 			t.Fatalf("A 应被停用，实际 %s", oldA.Status)
 		}
-		tgt, _, _ = w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb)
+		tgt, _, _ = w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb, false)
 		if !strings.Contains(tgt.URL, "width=128") {
 			t.Errorf("应切到 B：%s", tgt.URL)
 		}
@@ -665,7 +665,7 @@ func TestProcessorPublishLifecycle(t *testing.T) {
 		if _, err := w.svc.Disable(ctx, 1, b.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok, _ := w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb); ok {
+		if _, ok, _ := w.svc.Resolve(ctx, 2, h, "u1/a.png", imageproc.VariantThumb, false); ok {
 			t.Error("停用后应没有处理服务（缓存必须已失效）")
 		}
 		if _, err := w.svc.Disable(ctx, 1, b.ID); err == nil {
@@ -785,7 +785,7 @@ func TestProcessorResolve(t *testing.T) {
 	h2, _ := procHandles{specs: w.specs}.Get(ctx, 2)
 
 	t.Run("没有处理服务", func(t *testing.T) {
-		if _, ok, err := w.svc.Resolve(ctx, 2, h2, "u1/a.png", imageproc.VariantThumb); ok || err != nil {
+		if _, ok, err := w.svc.Resolve(ctx, 2, h2, "u1/a.png", imageproc.VariantThumb, false); ok || err != nil {
 			t.Fatalf("应返回 false：%v %v", ok, err)
 		}
 	})
@@ -802,11 +802,17 @@ func TestProcessorResolve(t *testing.T) {
 			t.Fatal(err)
 		}
 		h3, _ := procHandles{specs: w.specs}.Get(ctx, 3)
-		tgt, ok, err := w.svc.Resolve(ctx, 3, h3, "u1/a.png", imageproc.VariantThumb)
+		tgt, ok, err := w.svc.Resolve(ctx, 3, h3, "u1/a.png", imageproc.VariantThumb, false)
 		if err != nil || !ok || !tgt.Signed || !strings.Contains(tgt.URL, "q-signature=") {
 			t.Fatalf("实际 %+v %v %v", tgt, ok, err)
 		}
-		if _, ok, _ := w.svc.Resolve(ctx, 3, h3, "u1/a.mp4", imageproc.VariantPoster); !ok {
+		for _, kind := range []string{"thumb", "poster"} {
+			preview, ok, err := w.svc.Resolve(ctx, 3, h3, "u1/a.bin", kind, true)
+			if err != nil || !ok || !preview.Signed || !strings.Contains(preview.URL, "q-signature=") || !strings.Contains(preview.URL, "128") {
+				t.Fatalf("私有读远景必须在签名前指定尺寸：kind=%s ok=%t err=%v", kind, ok, err)
+			}
+		}
+		if _, ok, _ := w.svc.Resolve(ctx, 3, h3, "u1/a.mp4", imageproc.VariantPoster, false); !ok {
 			t.Error("已开通媒体处理时应支持封面")
 		}
 	})
@@ -819,7 +825,7 @@ func TestProcessorResolve(t *testing.T) {
 		_, _ = w2.svc.Check(ctx, 1, v.ID)
 		_, _ = w2.svc.Publish(ctx, 1, v.ID, v.Version)
 		h3, _ := procHandles{specs: w2.specs}.Get(ctx, 3)
-		if _, ok, err := w2.svc.Resolve(ctx, 3, h3, "u1/a.mp4", imageproc.VariantPoster); ok || err != nil {
+		if _, ok, err := w2.svc.Resolve(ctx, 3, h3, "u1/a.mp4", imageproc.VariantPoster, false); ok || err != nil {
 			t.Fatalf("未开通媒体处理时封面应回退：%v %v", ok, err)
 		}
 	})

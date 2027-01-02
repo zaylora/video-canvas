@@ -8,7 +8,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"video-canvas/internal/pkg/idcodec"
 )
+
+// ScopedMediaURL 生成受限画布素材地址。variants=1 仅提示客户端支持缩略图，不是访问凭据。
+func ScopedMediaURL(canvasID, assetID uint64) string {
+	return "/api/v1/canvas-media/" + idcodec.Encode(canvasID) + "/" + idcodec.Encode(assetID) + "?variants=1"
+}
 
 // ProjectShared removes account-specific state and replaces private file URLs with scoped media URLs.
 func ProjectShared(raw []byte, mediaURL func(string) string) ([]byte, error) {

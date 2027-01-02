@@ -91,3 +91,42 @@ func TestAssetVariantRepository_CreatePending(t *testing.T) {
 		}
 	})
 }
+
+func TestAssetVariantReactivationAndCleanup(t *testing.T) {
+	db := isolatedDB(t, &model.AssetVariant{})
+	repo := repository.NewAssetVariantRepository(db)
+	ctx := t.Context()
+	queue := &variantQueue{}
+	row := func(variant, status string) *model.AssetVariant {
+		return &model.AssetVariant{AssetID: 5, StorageID: 2, Variant: variant, Status: status}
+	}
+	if err := repo.CreatePending(ctx, row("thumb", model.AssetVariantNotNeeded), queue); err != nil {
+		t.Fatal(err)
+	}
+	queue.err = errors.New("offline")
+	if err := repo.CreatePending(ctx, row("thumb", model.AssetVariantPending), queue); err == nil {
+		t.Error("厂商停用后的补图任务入队失败应回滚")
+	}
+	var prior model.AssetVariant
+	if err := repo.Get(ctx, 5, "thumb", &prior); err != nil || prior.Status != model.AssetVariantNotNeeded {
+		t.Fatalf("失败回滚不完整：%v %+v", err, prior)
+	}
+	// 失败桩记录的是入队尝试，事务回滚后用新的队列统计成功任务。
+	queue = &variantQueue{}
+	activated := row("thumb", model.AssetVariantPending)
+	if err := repo.CreatePending(ctx, activated, queue); err != nil || len(queue.ids) != 1 || activated.ID != prior.ID || activated.Status != model.AssetVariantPending {
+		t.Fatalf("厂商停用后应重新入队：err=%v row=%+v", err, activated)
+	}
+	if err := repo.CreatePending(ctx, row("overview", model.AssetVariantPending), queue); err != nil || len(queue.ids) != 2 || queue.ids[0] == queue.ids[1] {
+		t.Fatalf("两档应有独立任务：%v %v", err, queue.ids)
+	}
+	if err := repo.DeleteByAsset(ctx, 5); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"thumb", "overview"} {
+		var current model.AssetVariant
+		if err := repo.Get(ctx, 5, kind, &current); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("删除后不应遗留 %s：%v", kind, err)
+		}
+	}
+}

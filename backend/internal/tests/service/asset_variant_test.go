@@ -50,6 +50,17 @@ func (f fakeVariantScheduler) ReadyKey(_ context.Context, assetID uint64, varian
 	return key, ok
 }
 
+func (f fakeVariantScheduler) PreviewKey(ctx context.Context, a *model.Asset, overview bool) (string, bool) {
+	if !overview {
+		return f.ReadyKey(ctx, a.ID, variantOfKindForTest(a.Kind))
+	}
+	if key, ok := f.ReadyKey(ctx, a.ID, "overview"); ok {
+		return key, true
+	}
+	key, _ := f.ReadyKey(ctx, a.ID, variantOfKindForTest(a.Kind))
+	return key, false
+}
+
 type fakeAssetVariantRepo struct {
 	row            *model.AssetVariant
 	nextID         uint64
@@ -115,7 +126,7 @@ func (f *fakeVariantEnqueuer) EnqueueAssetVariantTx(_ context.Context, _ *sql.Tx
 	return nil
 }
 
-func (f *fakeVariantResolver) Resolve(_ context.Context, storageID uint64, _ *storage.Handle, key, variant string) (VariantTarget, bool, error) {
+func (f *fakeVariantResolver) Resolve(_ context.Context, storageID uint64, _ *storage.Handle, key, variant string, _ bool) (VariantTarget, bool, error) {
 	f.calls++
 	f.gotStore, f.gotKey = storageID, key
 	if f.err != nil {
@@ -145,7 +156,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 	t.Run("有处理服务：302 到处理地址；公开读缓存一天，并把存储与 key 交给解析器", func(t *testing.T) {
 		res := &fakeVariantResolver{targets: map[string]VariantTarget{"thumb": {URL: "https://assets.example.com/cdn-cgi/image/width=512/x"}}}
 		svc, store := newSvc("image", res)
-		tgt, err := svc.ResolveVariant(ctx, key, "thumb")
+		tgt, err := svc.ResolveVariant(ctx, key, "thumb", false)
 		if err != nil || tgt.RedirectURL != "https://assets.example.com/cdn-cgi/image/width=512/x" || tgt.Local != nil {
 			t.Fatalf("实际 %+v err=%v", tgt, err)
 		}
@@ -163,7 +174,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 	t.Run("带签名的处理地址：缓存不超过签名有效期的 1/4", func(t *testing.T) {
 		res := &fakeVariantResolver{targets: map[string]VariantTarget{"thumb": {URL: "https://x/y?sig=1", Signed: true}}}
 		svc, _ := newSvc("image", res)
-		tgt, err := svc.ResolveVariant(ctx, key, "thumb")
+		tgt, err := svc.ResolveVariant(ctx, key, "thumb", false)
 		if err != nil || tgt.MaxAge != 30*time.Minute {
 			t.Fatalf("ttl 2h 的 1/4 应为 30m：%+v err=%v", tgt, err)
 		}
@@ -172,7 +183,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 	t.Run("视频封面", func(t *testing.T) {
 		res := &fakeVariantResolver{targets: map[string]VariantTarget{"poster": {URL: "https://assets.example.com/cdn-cgi/media/x"}}}
 		svc, _ := newSvc("video", res)
-		tgt, err := svc.ResolveVariant(ctx, key, "poster")
+		tgt, err := svc.ResolveVariant(ctx, key, "poster", false)
 		if err != nil || tgt.RedirectURL != "https://assets.example.com/cdn-cgi/media/x" {
 			t.Fatalf("实际 %+v err=%v", tgt, err)
 		}
@@ -180,7 +191,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 
 	t.Run("缩略图没有处理服务：回退原图，缓存压到 60 秒以内", func(t *testing.T) {
 		svc, store := newSvc("image", &fakeVariantResolver{targets: map[string]VariantTarget{}})
-		tgt, err := svc.ResolveVariant(ctx, key, "thumb")
+		tgt, err := svc.ResolveVariant(ctx, key, "thumb", false)
 		if err != nil || tgt.RedirectURL != "https://cdn.test/u1/202610/a.bin?ttl=2h0m0s" || store.urlCalls != 1 {
 			t.Fatalf("应回退到原图的签名地址：%+v err=%v", tgt, err)
 		}
@@ -197,7 +208,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 		repo := newFakeAssetRepo()
 		repo.rows[5] = &model.Asset{ID: 5, UserID: 1, Kind: "image", StorageID: 1, StorageKey: key, MimeType: "image/png"}
 		svc := NewAssetService(repo, newFakeRegistry(1, &storage.Handle{ID: 1, Provider: storage.ProviderLocal, Storage: local}), config.Storage{})
-		tgt, err := svc.ResolveVariant(ctx, key, "thumb")
+		tgt, err := svc.ResolveVariant(ctx, key, "thumb", false)
 		if err != nil || tgt.Local != local {
 			t.Fatalf("实际 %+v err=%v", tgt, err)
 		}
@@ -205,7 +216,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 
 	t.Run("没有配置解析器：和没有处理服务一样回退", func(t *testing.T) {
 		svc, _ := newSvc("image", nil)
-		if tgt, err := svc.ResolveVariant(ctx, key, "thumb"); err != nil || tgt.RedirectURL == "" {
+		if tgt, err := svc.ResolveVariant(ctx, key, "thumb", false); err != nil || tgt.RedirectURL == "" {
 			t.Fatalf("实际 %+v err=%v", tgt, err)
 		}
 	})
@@ -214,7 +225,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 		svc, store := newSvc("image", &fakeVariantResolver{targets: map[string]VariantTarget{}})
 		const derived = "_variants/v1/abc.jpg"
 		svc.SetVariantScheduler(fakeVariantScheduler{ready: map[string]string{"5/thumb": derived}})
-		tgt, err := svc.ResolveVariant(ctx, key, "thumb")
+		tgt, err := svc.ResolveVariant(ctx, key, "thumb", false)
 		if err != nil || !strings.Contains(tgt.RedirectURL, derived) {
 			t.Fatalf("应返回派生对象地址：%+v err=%v", tgt, err)
 		}
@@ -226,13 +237,13 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 	t.Run("预生成未完成：图片回原图，视频 404", func(t *testing.T) {
 		svc, store := newSvc("image", &fakeVariantResolver{targets: map[string]VariantTarget{}})
 		svc.SetVariantScheduler(fakeVariantScheduler{})
-		tgt, err := svc.ResolveVariant(ctx, key, "thumb")
+		tgt, err := svc.ResolveVariant(ctx, key, "thumb", false)
 		if err != nil || !strings.Contains(tgt.RedirectURL, key) || store.openCalls != 0 {
 			t.Fatalf("图片应回原图：%+v err=%v open=%d", tgt, err, store.openCalls)
 		}
 		vsvc, _ := newSvc("video", &fakeVariantResolver{targets: map[string]VariantTarget{}})
 		vsvc.SetVariantScheduler(fakeVariantScheduler{})
-		if _, err := vsvc.ResolveVariant(ctx, key, "poster"); !errors.Is(err, errcode.ErrAssetNotFound) {
+		if _, err := vsvc.ResolveVariant(ctx, key, "poster", false); !errors.Is(err, errcode.ErrAssetNotFound) {
 			t.Fatalf("视频应 404：%v", err)
 		}
 	})
@@ -242,13 +253,13 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 		sched := fakeVariantScheduler{awaited: map[string]string{"5/poster": "_variants/v1/p.jpg"}, awaitCalls: &calls}
 		vsvc, _ := newSvc("video", &fakeVariantResolver{targets: map[string]VariantTarget{}})
 		vsvc.SetVariantScheduler(sched)
-		tgt, err := vsvc.ResolveVariant(ctx, key, "poster")
+		tgt, err := vsvc.ResolveVariant(ctx, key, "poster", false)
 		if err != nil || !strings.Contains(tgt.RedirectURL, "_variants/v1/p.jpg") {
 			t.Fatalf("应等到封面就绪：%+v err=%v", tgt, err)
 		}
 		isvc, _ := newSvc("image", &fakeVariantResolver{targets: map[string]VariantTarget{}})
 		isvc.SetVariantScheduler(sched)
-		if _, err := isvc.ResolveVariant(ctx, key, "thumb"); err != nil {
+		if _, err := isvc.ResolveVariant(ctx, key, "thumb", false); err != nil {
 			t.Fatal(err)
 		}
 		if len(calls) != 1 || calls[0] != "poster" {
@@ -261,14 +272,14 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 		res := &fakeVariantResolver{targets: map[string]VariantTarget{"poster": {URL: "https://cdn/p"}}}
 		vsvc, _ := newSvc("video", res)
 		vsvc.SetVariantScheduler(fakeVariantScheduler{awaitCalls: &calls})
-		if tgt, err := vsvc.ResolveVariant(ctx, key, "poster"); err != nil || tgt.RedirectURL != "https://cdn/p" || len(calls) != 0 {
+		if tgt, err := vsvc.ResolveVariant(ctx, key, "poster", false); err != nil || tgt.RedirectURL != "https://cdn/p" || len(calls) != 0 {
 			t.Fatalf("tgt=%+v err=%v calls=%v", tgt, err, calls)
 		}
 	})
 
 	t.Run("封面没有处理服务：404，不回退到几十 MB 的原视频", func(t *testing.T) {
 		svc, _ := newSvc("video", &fakeVariantResolver{targets: map[string]VariantTarget{}})
-		_, err := svc.ResolveVariant(ctx, key, "poster")
+		_, err := svc.ResolveVariant(ctx, key, "poster", false)
 		if got := assetErrCode(t, err); got != errcode.ErrAssetNotFound.Code {
 			t.Fatalf("实际 %d", got)
 		}
@@ -277,11 +288,11 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 	t.Run("解析器报错：缩略图回退原图，封面 404，都不暴露内部原因", func(t *testing.T) {
 		res := &fakeVariantResolver{err: errors.New("sign failed: secret xyz")}
 		svc, _ := newSvc("image", res)
-		if tgt, err := svc.ResolveVariant(ctx, key, "thumb"); err != nil || tgt.RedirectURL == "" {
+		if tgt, err := svc.ResolveVariant(ctx, key, "thumb", false); err != nil || tgt.RedirectURL == "" {
 			t.Fatalf("缩略图应回退：%+v err=%v", tgt, err)
 		}
 		svc2, _ := newSvc("video", res)
-		_, err := svc2.ResolveVariant(ctx, key, "poster")
+		_, err := svc2.ResolveVariant(ctx, key, "poster", false)
 		if got := assetErrCode(t, err); got != errcode.ErrAssetNotFound.Code {
 			t.Fatalf("封面应 404，实际 %d", got)
 		}
@@ -291,7 +302,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 		for _, tc := range []struct{ kind, variant string }{{"image", "poster"}, {"video", "thumb"}, {"audio", "thumb"}, {"audio", "poster"}} {
 			res := &fakeVariantResolver{targets: map[string]VariantTarget{"thumb": {URL: "u"}, "poster": {URL: "u"}}}
 			svc, _ := newSvc(tc.kind, res)
-			_, err := svc.ResolveVariant(ctx, key, tc.variant)
+			_, err := svc.ResolveVariant(ctx, key, tc.variant, false)
 			if got := assetErrCode(t, err); got != errcode.ErrAssetNotFound.Code || res.calls != 0 {
 				t.Errorf("%s + %s：期望 404 且不调用解析器，实际 %d，调用 %d 次", tc.kind, tc.variant, got, res.calls)
 			}
@@ -301,7 +312,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 	t.Run("变体取值非法 / 素材不存在 / key 非法：统一 404", func(t *testing.T) {
 		svc, _ := newSvc("image", &fakeVariantResolver{})
 		for _, c := range []struct{ key, variant string }{{key, "huge"}, {key, ""}, {"u1/none.png", "thumb"}, {"../etc/passwd", "thumb"}} {
-			_, err := svc.ResolveVariant(ctx, c.key, c.variant)
+			_, err := svc.ResolveVariant(ctx, c.key, c.variant, false)
 			if got := assetErrCode(t, err); got != errcode.ErrAssetNotFound.Code {
 				t.Errorf("%q %q 应 404，实际 %d", c.key, c.variant, got)
 			}
@@ -315,7 +326,7 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 		reg.getErr = errors.New("decrypt failed")
 		svc := NewAssetService(repo, reg, config.Storage{})
 		svc.SetVariantResolver(&fakeVariantResolver{})
-		_, err := svc.ResolveVariant(ctx, key, "thumb")
+		_, err := svc.ResolveVariant(ctx, key, "thumb", false)
 		if got := assetErrCode(t, err); got != errcode.ErrStorageUnavailable.Code {
 			t.Fatalf("实际 %d", got)
 		}

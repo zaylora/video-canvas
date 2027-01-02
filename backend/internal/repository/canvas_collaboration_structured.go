@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"video-canvas/internal/agent/canvasgraph"
-	"video-canvas/internal/pkg/idcodec"
+	"video-canvas/internal/canvasdoc"
 )
 
 const collaborationTimelineField = "data.timeline"
@@ -277,13 +277,12 @@ func rewriteCollaborationReferences(field string, raw json.RawMessage, visit col
 
 // scopedStructuredValue 仅向成员返回通过画布授权读取的素材地址。
 func scopedStructuredValue(canvasID uint64, field string, raw json.RawMessage) (json.RawMessage, error) {
-	prefix := "/api/v1/canvas-media/" + idcodec.Encode(canvasID) + "/"
 	return rewriteCollaborationReferences(field, raw, func(ref collaborationObject, address, _ string) error {
 		id := collaborationReferenceID(ref)
 		delete(ref, address)
 		if id != 0 {
 			ref["assetId"] = strconv.FormatUint(id, 10)
-			ref[address] = prefix + idcodec.Encode(id)
+			ref[address] = canvasdoc.ScopedMediaURL(canvasID, id)
 		}
 		return nil
 	})

@@ -29,7 +29,8 @@ const (
 
 // AssetVariantResolver 为素材变体解析处理服务地址。
 type AssetVariantResolver interface {
-	Resolve(ctx context.Context, storageID uint64, h *storage.Handle, key, variant string) (VariantTarget, bool, error)
+	// Resolve 按请求规格在签名前生成独立的处理指令。
+	Resolve(ctx context.Context, storageID uint64, h *storage.Handle, key, variant string, overview bool) (VariantTarget, bool, error)
 }
 
 var _ AssetVariantResolver = (*ImageProcessorService)(nil)
@@ -38,7 +39,8 @@ var _ AssetVariantResolver = (*ImageProcessorService)(nil)
 func (s *AssetService) SetVariantResolver(r AssetVariantResolver) { s.variants = r }
 
 // ResolveVariant 决定素材变体的响应。厂商服务优先，未命中时只读取已经预生成的派生对象。
-func (s *AssetService) ResolveVariant(ctx context.Context, key, variant string) (*FileTarget, error) {
+func (s *AssetService) ResolveVariant(ctx context.Context, key, variant string, overview bool) (*FileTarget, error) {
+	// 1. 先校验变体和素材类型，避免把任意 URL 当作图像处理参数。
 	if variant != imageproc.VariantThumb && variant != imageproc.VariantPoster {
 		return nil, errcode.ErrAssetNotFound
 	}
@@ -49,13 +51,18 @@ func (s *AssetService) ResolveVariant(ctx context.Context, key, variant string) 
 	if (variant == imageproc.VariantThumb && a.Kind != "image") || (variant == imageproc.VariantPoster && a.Kind != "video") {
 		return nil, errcode.ErrAssetNotFound
 	}
+	// 2. 优先用厂商处理地址。远景和普通预览独立签名。
 	if s.variants != nil {
-		target, ok, resolveErr := s.variants.Resolve(ctx, a.StorageID, h, key, variant)
+		target, ok, resolveErr := s.variants.Resolve(ctx, a.StorageID, h, key, variant, overview)
 		if resolveErr != nil {
 			logger.Warn("生成素材变体地址失败，已回退", zap.Uint64("storage_id", a.StorageID), zap.String("variant", variant), zap.Error(resolveErr))
 		} else if ok {
 			return &FileTarget{RedirectURL: target.URL, MaxAge: variantMaxAge(h, target)}, nil
 		}
+	}
+	// 3. 远景只能使用已就绪的图，不等视频取帧，也不自动拉取原图。
+	if overview {
+		return s.overviewTarget(ctx, h, a)
 	}
 	if s.variantScheduler == nil {
 		return s.variantFallback(ctx, h, key, a, variant)
@@ -97,6 +104,7 @@ func variantMaxAge(h *storage.Handle, target VariantTarget) time.Duration {
 
 const (
 	assetVariantWidth   = 512
+	overviewWidth       = 128
 	assetVariantMaxRead = 512 << 20
 	assetVariantVersion = "v1"
 )
@@ -107,6 +115,8 @@ type AssetVariantScheduler interface {
 	Schedule(ctx context.Context, asset *model.Asset) error
 	// ReadyKey 返回已预生成完成的派生对象 key；未生成、生成中或失败都返回 false，调用方按回退处理。
 	ReadyKey(ctx context.Context, assetID uint64, variant string) (string, bool)
+	// PreviewKey 读取远景或标准预览，缺少时尝试异步补图。第二个返回值表示是否命中请求规格。
+	PreviewKey(ctx context.Context, asset *model.Asset, overview bool) (string, bool)
 	// AwaitKey 同 ReadyKey，但变体还在排队或生成时会等它完成（有上限）。
 	// 没有记录、已失败或不需要生成时立刻返回 false，不占着请求。
 	AwaitKey(ctx context.Context, assetID uint64, variant string) (string, bool)
@@ -159,10 +169,7 @@ type AssetVariantStores interface {
 }
 
 // AssetVariantProcessor 用于判断当前存储是否已有厂商变体服务。
-type AssetVariantProcessor interface {
-	// Resolve 返回可用的厂商变体地址。
-	Resolve(ctx context.Context, storageID uint64, h *storage.Handle, key, variant string) (VariantTarget, bool, error)
-}
+type AssetVariantProcessor = AssetVariantResolver
 
 // AssetVariantService 负责把素材变体异步生成到素材所属存储。
 type AssetVariantService struct {
@@ -229,7 +236,7 @@ func (s *AssetVariantService) Schedule(ctx context.Context, asset *model.Asset) 
 	variant := variantOfKind(asset.Kind)
 	status := model.AssetVariantPending
 	if s.processor != nil {
-		if _, ok, resolveErr := s.processor.Resolve(ctx, asset.StorageID, h, asset.StorageKey, variant); resolveErr == nil && ok {
+		if _, ok, resolveErr := s.processor.Resolve(ctx, asset.StorageID, h, asset.StorageKey, variant, false); resolveErr == nil && ok {
 			status = model.AssetVariantNotNeeded
 		}
 	}
@@ -345,7 +352,16 @@ var (
 const posterRetryAt = 0.1
 
 func (s *AssetVariantService) generate(ctx context.Context, h *storage.Handle, asset *model.Asset, variant string) ([]byte, error) {
-	name, err := s.stageSource(ctx, h, asset.StorageKey)
+	source, width := asset.StorageKey, assetVariantWidth
+	if variant == model.AssetVariantOverview {
+		// 即使标准图在排队期间已被清理，也不能退回读取整段原视频。
+		key, ok := s.ReadyKey(ctx, asset.ID, variantOfKind(asset.Kind))
+		if !ok {
+			return nil, errVariantStorage
+		}
+		source, width = key, overviewWidth
+	}
+	name, err := s.stageSource(ctx, h, source)
 	if err != nil {
 		return nil, err
 	}
@@ -353,7 +369,7 @@ func (s *AssetVariantService) generate(ctx context.Context, h *storage.Handle, a
 	if !s.frames.Available() {
 		return nil, videoframe.ErrUnavailable
 	}
-	opts := videoframe.FrameOpts{Format: videoframe.JPEG, MaxEdge: assetVariantWidth}
+	opts := videoframe.FrameOpts{Format: videoframe.JPEG, MaxEdge: width}
 	data, err := s.frames.Frame(ctx, name, 0, opts)
 	if variant == model.AssetVariantPoster && errors.Is(err, videoframe.ErrNoFrame) {
 		data, err = s.frames.Frame(ctx, name, posterRetryAt, opts)

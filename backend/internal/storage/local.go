@@ -190,7 +190,9 @@ func ServeFile(l *LocalStorage, key string) gin.HandlerFunc {
 		}
 		// 禁止浏览器嗅探成可执行类型；key 不可猜测且内容不可变，可以长期缓存
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		if h.Get("Cache-Control") == "" {
+			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		http.ServeContent(c.Writer, c.Request, filepath.Base(key), info.ModTime(), f)
 	}
 }

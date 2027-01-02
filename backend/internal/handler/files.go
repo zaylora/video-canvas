@@ -20,8 +20,8 @@ import (
 // FileResolver 决定一个对象 key 怎么提供给浏览器，由 service.AssetService 实现。
 type FileResolver interface {
 	ResolveFile(ctx context.Context, key string) (*service.FileTarget, error)
-	// ResolveVariant 解析素材变体（?v=thumb|poster）：有处理服务时跳转到处理地址，否则缩略图回退原图、封面 404。
-	ResolveVariant(ctx context.Context, key, variant string) (*service.FileTarget, error)
+	// ResolveVariant 解析缩略图和封面，只有普通规格的图片允许自动回退原图。
+	ResolveVariant(ctx context.Context, key, variant string, overview bool) (*service.FileTarget, error)
 }
 
 // NewFilesHandler 返回 /files/*filepath 的处理器（GET 与 HEAD 都挂它）。
@@ -42,11 +42,14 @@ func NewFilesHandler(res FileResolver) gin.HandlerFunc {
 			err    error
 		)
 		if variant := c.Query("v"); variant != "" {
-			target, err = res.ResolveVariant(c.Request.Context(), key, variant)
+			target, err = res.ResolveVariant(c.Request.Context(), key, variant, c.Query("size") == "overview")
 		} else {
 			target, err = res.ResolveFile(c.Request.Context(), key)
 		}
 		if err != nil {
+			if c.Query("size") == "overview" {
+				c.Header("Cache-Control", "no-store")
+			}
 			var e *errcode.Error
 			if errors.As(err, &e) {
 				c.AbortWithStatus(e.HTTPStatus())
@@ -61,6 +64,10 @@ func NewFilesHandler(res FileResolver) gin.HandlerFunc {
 			key := target.LocalKey
 			if key == "" {
 				key = strings.TrimPrefix(c.Param("filepath"), "/")
+			}
+			// 本地临时替代图不能按不可变对象长期缓存，等远景图就绪后要能升级。
+			if target.MaxAge > 0 {
+				c.Header("Cache-Control", "private, max-age="+strconv.Itoa(int(target.MaxAge.Seconds())))
 			}
 			storage.ServeFile(target.Local, key)(c)
 			return

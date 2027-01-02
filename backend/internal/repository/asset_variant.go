@@ -27,8 +27,9 @@ type AssetVariantEnqueuer interface {
 
 // CreatePending 创建变体记录；重复时返回已有记录。记录和 River job 在同一事务提交，入队失败整体回滚。
 // 状态为 pending / failed（还没有派生对象）的记录需要入队，River 的唯一约束去掉重复 job；
-// not_needed / ready 不入队。
+// 厂商停用后允许将 not_needed 恢复成 pending，ready 始终不重复入队。
 func (r *AssetVariantRepository) CreatePending(ctx context.Context, v *model.AssetVariant, enqueue AssetVariantEnqueuer) error {
+	requested := v.Status
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(v).Error; err != nil {
 			return err
@@ -37,6 +38,14 @@ func (r *AssetVariantRepository) CreatePending(ctx context.Context, v *model.Ass
 			if err := tx.Where("asset_id = ? AND variant = ?", v.AssetID, v.Variant).First(v).Error; err != nil {
 				return translate(err)
 			}
+		}
+		if requested == model.AssetVariantPending && v.Status == model.AssetVariantNotNeeded {
+			// 并发请求只能有一个恢复任务，状态更新和新 job 必须共同提交或回滚。
+			result := tx.Model(v).Where("status = ?", model.AssetVariantNotNeeded).Update("status", model.AssetVariantPending)
+			if result.Error != nil || result.RowsAffected == 0 {
+				return result.Error
+			}
+			v.Status = model.AssetVariantPending
 		}
 		if v.Status != model.AssetVariantPending && v.Status != model.AssetVariantFailed {
 			return nil

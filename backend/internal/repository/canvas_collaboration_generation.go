@@ -12,8 +12,8 @@ import (
 	"gorm.io/gorm"
 
 	"video-canvas/internal/agent/canvasgraph"
+	"video-canvas/internal/canvasdoc"
 	"video-canvas/internal/model"
-	"video-canvas/internal/pkg/idcodec"
 )
 
 // ErrCanvasCollaborationInput 表示生成输入与已确认的节点版本不一致。
@@ -494,7 +494,7 @@ func scopedGenerationURL(canvasID uint64, assetID json.RawMessage) json.RawMessa
 	if err != nil || asset == 0 {
 		return json.RawMessage("null")
 	}
-	url, _ := json.Marshal("/api/v1/canvas-media/" + idcodec.Encode(canvasID) + "/" + idcodec.Encode(asset))
+	url, _ := json.Marshal(canvasdoc.ScopedMediaURL(canvasID, asset))
 	return url
 }
 

@@ -25,18 +25,26 @@ import (
 type canvasTestAssets struct {
 	deliveryAssets
 	posterReads int
+	thumbReads  int
 	onStage     func() error
 	stageMu     sync.Mutex
 }
 
-func (a *canvasTestAssets) OpenCanvasPoster(ctx context.Context, user, id uint64) (*provider.AssetFile, error) {
+func (a *canvasTestAssets) OpenCanvasVariant(ctx context.Context, user, id uint64, kind string, overview bool) (*provider.AssetFile, error) {
 	row, err := a.Get(ctx, user, id)
 	if err != nil {
 		return nil, err
 	}
-	a.posterReads++
-	row.MimeType, row.ByteSize = "image/jpeg", 6
-	return &provider.AssetFile{Asset: row, Body: io.NopCloser(strings.NewReader("poster"))}, nil
+	switch {
+	case kind == "thumb" && overview:
+		a.thumbReads++
+	case kind == "poster":
+		a.posterReads++
+	default:
+		return nil, provider.ErrAssetNotFound
+	}
+	row.MimeType, row.ByteSize = "image/jpeg", int64(len(kind))
+	return &provider.AssetFile{Asset: row, Body: io.NopCloser(strings.NewReader(kind))}, nil
 }
 
 func (a *canvasTestAssets) StageCanvasAsset(ctx context.Context, src *model.Asset, user uint64, record func(uint64, string) error) (*model.Asset, error) {

@@ -4,8 +4,9 @@ import "time"
 
 // 素材变体类型。
 const (
-	AssetVariantThumb  = "thumb"
-	AssetVariantPoster = "poster"
+	AssetVariantThumb    = "thumb"
+	AssetVariantPoster   = "poster"
+	AssetVariantOverview = "overview" // 从该素材的标准缩略图或封面派生，独立对象键
 )
 
 // 素材变体状态。

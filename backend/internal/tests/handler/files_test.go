@@ -22,16 +22,17 @@ import (
 
 // fakeFileResolver 实现 handler.FileResolver：按 key 返回预置的结果。
 type fakeFileResolver struct {
-	targets    map[string]*service.FileTarget
-	variants   map[string]*service.FileTarget // key: "<key>?v=<variant>"
-	err        error
-	gotKey     string
-	gotVariant string
-	fileCalls  int
+	targets     map[string]*service.FileTarget
+	variants    map[string]*service.FileTarget // key: "<key>?v=<variant>"
+	err         error
+	gotKey      string
+	gotVariant  string
+	gotOverview bool
+	fileCalls   int
 }
 
-func (f *fakeFileResolver) ResolveVariant(ctx context.Context, key, variant string) (*service.FileTarget, error) {
-	f.gotKey, f.gotVariant = key, variant
+func (f *fakeFileResolver) ResolveVariant(ctx context.Context, key, variant string, overview bool) (*service.FileTarget, error) {
+	f.gotKey, f.gotVariant, f.gotOverview = key, variant, overview
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -207,4 +208,32 @@ func TestFilesHandler_Variant(t *testing.T) {
 			t.Fatalf("实际 %d", w.Code)
 		}
 	})
+}
+
+func TestFilesOverview(t *testing.T) {
+	res := &fakeFileResolver{variants: map[string]*service.FileTarget{"u1/a.png?v=thumb": {RedirectURL: "https://cdn.test/thumb"}}}
+	router := newFilesRouter(res)
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, size := range []string{"overview", "192", "", "128"} {
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(method, "/files/u1/a.png?v=thumb&w=42&size="+size, nil))
+			if w.Code != 302 || res.gotOverview != (size == "overview") || res.gotVariant != "thumb" || res.fileCalls != 0 {
+				t.Fatalf("%s 规格应只接受 overview，得到 %d / %t", size, w.Code, res.gotOverview)
+			}
+		}
+	}
+	dir := t.TempDir()
+	local, err := storage.NewLocal(config.LocalStorage{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "standard.jpg"), []byte("standard"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	res.variants["u1/a.png?v=thumb"] = &service.FileTarget{Local: local, LocalKey: "standard.jpg", MaxAge: time.Minute}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("GET", "/files/u1/a.png?v=thumb&size=overview", nil))
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "private, max-age=60" {
+		t.Fatalf("缺少远景图时不应永久缓存临时规格：%d %v", w.Code, w.Header())
+	}
 }

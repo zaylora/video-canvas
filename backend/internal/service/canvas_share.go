@@ -45,7 +45,8 @@ type CanvasShareRepo interface {
 type CanvasShareAssets interface {
 	Get(context.Context, uint64, uint64) (*model.Asset, error)
 	Open(context.Context, uint64, uint64) (*provider.AssetFile, error)
-	OpenCanvasPoster(context.Context, uint64, uint64) (*provider.AssetFile, error)
+	// OpenCanvasVariant 只返回画布所引用素材的预览图内容，不能返回原件或重定向地址。
+	OpenCanvasVariant(context.Context, uint64, uint64, string, bool) (*provider.AssetFile, error)
 	StageCanvasAsset(context.Context, *model.Asset, uint64, func(uint64, string) error) (*model.Asset, error)
 	DiscardCopies(context.Context, []*model.Asset)
 	FileURL(string) string
@@ -205,7 +206,7 @@ func canvasSharedViewWith(row *model.CanvasProject, project func([]byte, func(st
 	}
 	for asset, ref := range graph.assets {
 		ref.asset = &model.Asset{ID: asset}
-		ref.url = "/api/v1/canvas-media/" + idcodec.Encode(row.ID) + "/" + idcodec.Encode(asset)
+		ref.url = canvasdoc.ScopedMediaURL(row.ID, asset)
 	}
 	view := row.View()
 	view.PayloadJSON, err = graph.payload(raw)
@@ -237,9 +238,16 @@ func (s *CanvasShareService) Media(ctx context.Context, user, id, asset uint64) 
 	return s.openMedia(ctx, user, id, asset, s.assets.Open)
 }
 
-// Poster 复核共享范围后读取视频封面，沿用原视频的查看授权。
-func (s *CanvasShareService) Poster(ctx context.Context, user, id, asset uint64) (*provider.AssetFile, error) {
-	return s.openMedia(ctx, user, id, asset, s.assets.OpenCanvasPoster)
+// MediaVariant 每次都复核当前授权和画布引用，允许读取图片缩略图或视频封面。
+func (s *CanvasShareService) MediaVariant(ctx context.Context, user, id, asset uint64, variant string, overview bool) (*provider.AssetFile, error) {
+	// 1. 未知变体不应静默回退到原件。
+	if variant != model.AssetVariantThumb && variant != model.AssetVariantPoster {
+		return nil, errcode.ErrInvalidParams
+	}
+	// 2. 鉴权和引用检查沿用原件路径，预览能力标记不参与授权。
+	return s.openMedia(ctx, user, id, asset, func(ctx context.Context, ownerID, assetID uint64) (*provider.AssetFile, error) {
+		return s.assets.OpenCanvasVariant(ctx, ownerID, assetID, variant, overview)
+	})
 }
 
 func (s *CanvasShareService) openMedia(ctx context.Context, user, id, asset uint64, open func(context.Context, uint64, uint64) (*provider.AssetFile, error)) (*provider.AssetFile, error) {
