@@ -23,11 +23,19 @@ case "$1" in
   info) exit 0 ;;
   compose)
     shift
+    if [ "$1" = pull ] || [ "$1" = up ]; then
+      pinned="$(sed -n 's/^IMAGE_TAG=//p' .env | tail -n 1)"
+      echo "$1 ${IMAGE_TAG-${pinned:-latest}}" >> "$FAKE_DIR/resolved_tags"
+    fi
     case "$1" in
       version) exit 0 ;;
       --profile)
         [ "$*" = "--profile updater config --images" ] || exit 1
         cat "$FAKE_DIR/refs" || exit 1 ;;
+      config)
+        [ "$*" = "config --services" ] || exit 1
+        cat "$FAKE_DIR/services"
+        if grep -q '^legacy' docker-compose.yml; then echo web; fi ;;
       pull) exit "$(rc pull_rc)" ;;
       ps)
         case "$*" in
@@ -46,7 +54,9 @@ case "$1" in
         code="$(rc agent_rc)"
         [ "$code" = 0 ] && cat "$FAKE_DIR/agent_dump"
         exit "$code" ;;
-      up) exit 0 ;;
+      up)
+        if [ "$(rc fail_unified)" = 1 ] && grep -q '^unified' docker-compose.yml; then exit 1; fi
+        exit 0 ;;
       logs) cat "$FAKE_DIR/logs_${@: -1}" 2>/dev/null || true ;;
     esac ;;
   image)
@@ -67,13 +77,16 @@ esac
 exit 0
 `
 
+const unifiedHealth = "backend healthy\nagent healthy\nplugin-runner healthy\npostgres healthy\nredis healthy\n"
+
 const sqliteDump = "SQLite format 3\x00fake-agent-data"
 
 type env struct {
-	t    *testing.T
-	root string // 部署目录
-	fake string // 假 docker 的状态目录
-	bin  string
+	t        *testing.T
+	root     string // 部署目录
+	fake     string // 假 docker 的状态目录
+	bin      string
+	exported []string
 }
 
 func newEnv(t *testing.T) *env {
@@ -88,8 +101,9 @@ func newEnv(t *testing.T) *env {
 	write(filepath.Join(e.bin, "curl"), "#!/bin/sh\nexit 22\n", 0o755) // 取不到新版 compose 文件：沿用本地的
 	envFile := "IMAGE_TAG=1.0.0\nPOSTGRES_USER=postgres\nPOSTGRES_DB=video_canvas\nAGENT_SERVICE_TOKEN=" + strings.Repeat("a", 64) + "\n"
 	write(filepath.Join(e.root, ".env"), envFile, 0o644)
-	write(filepath.Join(e.root, "docker-compose.yml"), "services: {}\n", 0o644)
-	e.set("health", "backend healthy\nagent healthy\nweb\n")
+	write(filepath.Join(e.root, "docker-compose.yml"), "legacy\n", 0o644)
+	e.set("services", "backend\nagent\nplugin-runner\npostgres\nredis\n")
+	e.set("health", unifiedHealth+"web\n")
 	e.set("running", "backend\nweb\nagent\nplugin-runner\npostgres\nredis\n")
 	e.set("containers", "")
 	e.set("refs", "ghcr.io/team/video-canvas-backend:1.1.0\npostgres:16-alpine\n")
@@ -113,6 +127,7 @@ func (e *env) run(args ...string) (string, int, map[string]string) {
 	status := filepath.Join(e.root, "status.json")
 	cmd := exec.Command("bash", append([]string{script, "--dir", e.root, "--status-file", status}, args...)...)
 	cmd.Env = []string{"PATH=" + e.bin + ":" + os.Getenv("PATH"), "FAKE_DIR=" + e.fake, "HOME=" + e.root}
+	cmd.Env = append(cmd.Env, e.exported...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	var ee *exec.ExitError
@@ -457,5 +472,70 @@ func TestUpdate_RollbackShowsAgentLogs(t *testing.T) {
 	out, _, _ := e.run("--tag", "1.1.0", "--timeout", "1")
 	if !strings.Contains(out, "AGENT-LOG-MARKER") {
 		t.Errorf("回退时应打印 agent 的日志：\n%s", out)
+	}
+}
+
+// 旧部署的 web 占用宿主机端口。即使后台使用 --keep-orphans，也只能在备份后移除它。
+func TestUpdate_UnifiedImageMigration(t *testing.T) {
+	e := newEnv(t)
+	e.fetchCompose("unified")
+	e.set("running", "backend\nagent\nplugin-runner\npostgres\nredis\n")
+	e.set("health", unifiedHealth)
+	e.set("refs", "ghcr.io/team/video-canvas:1.1.0\n")
+	e.set("images", strings.ReplaceAll(projectImages, "video-canvas-backend", "video-canvas"))
+	e.set("containers", "stopped\n")
+	e.set("container_image_stopped", "sha256:inuse")
+	out, code, st := e.run("--tag", "1.1.0", "--timeout", "10", "--keep-orphans")
+	calls := e.calls()
+	if code != 0 || st["state"] != "succeeded" || len(e.imageRemovals()) != 3 {
+		t.Fatalf("无 web 服务也应确认新版本、清理统一镜像：%d %v\n%s\n%s", code, st, out, calls)
+	}
+	backup, remove, up := strings.Index(calls, "node dist/backup-cli.js"), strings.Index(calls, "rm -sf web"), strings.Index(calls, "compose up -d")
+	if backup < 0 || remove < backup || up < remove || strings.Contains(calls, "--remove-orphans") {
+		t.Fatalf("应在备份后、启动前释放端口，保留 updater：\n%s", calls)
+	}
+}
+
+func (e *env) fetchCompose(layout string) {
+	e.t.Helper()
+	if err := os.WriteFile(filepath.Join(e.bin, "curl"), []byte(`#!/usr/bin/env bash
+echo "`+layout+`" > "${@: -1}"
+`), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestUpdate_UnifiedStartupFailureRestoresLegacyWeb(t *testing.T) {
+	e := newEnv(t)
+	e.fetchCompose("unified")
+	e.set("fail_unified", "1")
+	e.set("health_json", `{"version":"v1.0.0"}`)
+	out, code, st := e.run("--tag", "1.1.0", "--timeout", "10", "--keep-orphans")
+	if code == 0 || st["state"] != "failed_rolled_back" || e.envValue("IMAGE_TAG") != "1.0.0" ||
+		mustRead(t, filepath.Join(e.root, "docker-compose.yml")) != "legacy\n" || !strings.Contains(e.calls(), "rm -sf web") {
+		t.Fatalf("应恢复旧版服务、配置和版本：%d %v\n%s\n%s", code, st, out, e.calls())
+	}
+}
+
+func TestUpdate_DoesNotIgnoreMissingLegacyWeb(t *testing.T) {
+	e := newEnv(t)
+	e.set("health", unifiedHealth)
+	e.set("running", "backend\nagent\nplugin-runner\npostgres\nredis\n")
+	out, code, st := e.run("--tag", "1.1.0", "--timeout", "1")
+	if code == 0 || st["state"] == "succeeded" {
+		t.Fatalf("旧版缺少 web 不能算就绪：%s", out)
+	}
+}
+
+// 不能在 Agent 已退出的情况下把迁移标为成功并丢弃旧的 Compose 备份。
+func TestUpdate_UnifiedMissingAgent(t *testing.T) {
+	e := newEnv(t)
+	e.fetchCompose("unified")
+	e.set("running", "backend\nplugin-runner\npostgres\nredis\n")
+	e.set("health", "backend healthy\nplugin-runner healthy\npostgres healthy\nredis healthy\n")
+	out, code, st := e.run("--tag", "1.1.0", "--timeout", "0")
+	if code == 0 || st["state"] == "succeeded" || e.envValue("IMAGE_TAG") != "1.0.0" ||
+		mustRead(t, filepath.Join(e.root, "docker-compose.yml")) != "legacy\n" {
+		t.Fatalf("缺少 agent 时应恢复原来的版本和配置：%v\n%s", st, out)
 	}
 }

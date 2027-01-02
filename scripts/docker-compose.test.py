@@ -25,7 +25,39 @@ def config(dev, overrides):
 
 for dev in (False, True):
     services = config(dev, {})
-    assert len(services) == (5 if dev else 8)
+    assert len(services) == (5 if dev else 7), services.keys()
+    if not dev:
+        assert set(name for name, svc in services.items() if not svc.get("profiles")) == {
+            "backend", "plugin-runner", "agent", "postgres", "redis",
+        }
+        roles = ("backend", "agent", "plugin-runner", "updater")
+        assert {services[name]["image"] for name in roles} == {"ghcr.io/zaylora/video-canvas:latest"}
+        assert services["backend"]["ports"][0]["target"] == 8080
+        assert services["backend"]["ports"][0]["published"] == "38080"
+        assert services["agent"]["entrypoint"] == ["node", "dist/serve.js"]
+        assert services["plugin-runner"]["network_mode"] == "none"
+        assert services["plugin-runner"]["entrypoint"][:2] == ["/app/server", "plugin-runner"]
+        assert services["updater"]["entrypoint"] == ["/app/updater"]
+        assert services["updater"]["profiles"] == ["updater"]
+        assert services["updater"]["user"] == "0:0"
+        for role in ("backend", "plugin-runner", "agent"):
+            assert "user" not in services[role]  # 继承生产镜像的非 root 用户
+        for role, volume, target in (
+            ("agent", "agent_data", "/data"),
+            ("backend", "backend_assets", "/app/data/assets"),
+            ("backend", "backend_logs", "/app/logs"),
+            ("backend", "plugin_runner_sock", "/run/plugin-runner"),
+            ("plugin-runner", "plugin_runner_sock", "/run/plugin-runner"),
+        ):
+            assert any(v["source"] == volume and v["target"] == target for v in services[role]["volumes"])
+        for name, svc in services.items():
+            assert bool(svc.get("ports")) == (name == "backend"), name
+            assert any(v["target"] == "/var/run/docker.sock" for v in svc.get("volumes", [])) == (name == "updater")
+        custom_image = config(False, {
+            "IMAGE_REGISTRY": "mirror.example", "IMAGE_OWNER": "team", "IMAGE_TAG": "1.2.3", "WEB_PORT": "18080",
+        })
+        assert {custom_image[name]["image"] for name in roles} == {"mirror.example/team/video-canvas:1.2.3"}
+        assert custom_image["backend"]["ports"][0]["published"] == "18080"
     for name, service in services.items():
         assert int(service.get("mem_limit", 0)) > 0, name
         assert service["logging"] == {
@@ -49,4 +81,11 @@ for dev in (False, True):
     for service in custom.values():
         assert service["logging"]["options"] == {"max-size": "12m", "max-file": "2"}
 
-print("Docker 开发和生产 Compose 资源配置测试通过")
+# Vite 编译时读取 API 地址。合并镜像后仍需保留旧 web 构建参数及同源默认值。
+dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+web_stage = dockerfile.split(" AS web\n", 1)[1].split("\nFROM ", 1)[0]
+before_build, build, _ = web_stage.partition("RUN bun run vite build")
+assert build
+assert "ARG VITE_API_BASE_URL=/api/v1" in before_build.splitlines()
+assert "ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}" in before_build.splitlines()
+print("Docker 开发、生产 Compose 和前端构建参数测试通过")

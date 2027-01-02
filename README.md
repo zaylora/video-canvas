@@ -158,6 +158,8 @@ When it finishes, open `http://{your-ip}:38080`. When accessing through an IP or
 
 ### Updates
 
+For your first upgrade from separate web and backend images, follow the [migration steps](docs/docker-production.md#migrating-from-the-separate-web-image) before using one-click upgrades.
+
 To update to the latest release:
 
 ```bash

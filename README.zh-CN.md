@@ -158,6 +158,8 @@ curl -fsSL https://raw.githubusercontent.com/zaylora/video-canvas/master/scripts
 
 ### 更新
 
+从独立 Web 镜像首次升级时，先按[迁移步骤](docs/docker-production.zh-CN.md#从独立-web-镜像迁移)更新脚本和升级器，再使用后台一键升级。
+
 更新至最新正式版本：
 
 ```bash

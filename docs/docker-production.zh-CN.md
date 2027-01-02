@@ -2,13 +2,11 @@
 
 [English](docker-production.md)
 
-GitHub Actions 只在推送 `v*` tag 或发布 GitHub Release 时运行。流水线先执行后端和前端的格式、类型、lint、单元测试检查，全部通过后再构建并推送三个 GHCR 镜像（updater 只在启用一键升级时用到）：
+推送 `v*` 标签后，GitHub Actions 通过检查再发布一个支持 amd64 和 arm64 的应用镜像 `ghcr.io/<GitHub 用户或组织>/video-canvas:<tag>`。本地可在仓库根目录运行 `docker build -t video-canvas .`。
 
-```text
-ghcr.io/<GitHub 用户或组织>/video-canvas-backend:<tag>
-ghcr.io/<GitHub 用户或组织>/video-canvas-web:<tag>
-ghcr.io/<GitHub 用户或组织>/video-canvas-updater:<tag>
-```
+默认启动 5 个容器。三个应用服务使用同一镜像，分别运行内嵌前端的 Go 服务 `backend`、独立的 Node.js 服务 `agent` 和断网的 `plugin-runner`。PostgreSQL 与 Redis 继续使用各自的镜像。可选的 `updater` 也复用应用镜像，只有它以 root 身份挂载 Docker Socket。
+
+自构建时，前端默认通过同源的 `/api/v1` 访问 API。若 API 由网关提供，可使用 `docker build --build-arg VITE_API_BASE_URL=/gateway/api/v1 -t video-canvas .`。该地址会写入前端产物，修改后需要重新构建，网关也需转发 WebSocket。
 
 ## 发布
 
@@ -19,6 +17,8 @@ git push origin v1.0.0
 
 发布完成后，镜像会有 `1.0.0`、`1.0` 和 `latest` 标签。
 
+**首次公开分发统一镜像时**，请单独检查 `video-canvas` 包的可见性。GitHub 容器注册表的[新包默认私有](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)。若要支持免登录安装，发布者应先确认新包允许公开访问，再在未登录 GHCR 的环境中运行 `docker buildx imagetools inspect ghcr.io/zaylora/video-canvas:1.0.0`，核对 `linux/amd64` 和 `linux/arm64`。请替换为实际的所有者和版本号。保留旧包供旧版用户回退。
+
 ## 启动
 
 在部署机器上准备环境变量（建议放在 Compose 同目录的 `.env`，不要提交）：
@@ -28,12 +28,13 @@ IMAGE_OWNER=your-github-owner
 IMAGE_TAG=1.0.0
 POSTGRES_PASSWORD=change-this
 APP_JWT_SECRET=change-this
+AGENT_SERVICE_TOKEN=replace-with-a-random-secret-at-least-32-characters-long
 APP_AI_SECRET_KEY=change-this
 APP_SERVER_ALLOWED_ORIGINS=https://canvas.example.com
 WEB_PORT=38080
 ```
 
-登录 GHCR 后启动：
+私有镜像需要先登录 GHCR。公开镜像可以直接从 `docker compose pull` 开始。
 
 ```bash
 docker login ghcr.io
@@ -41,7 +42,7 @@ docker compose pull
 docker compose up -d
 ```
 
-前端容器负责静态文件，并把 `/api/`、`/api/v1/ws` 和 `/files/` 转发到后端。素材默认存在容器的本地磁盘卷里。生产环境建议接对象存储：以超级管理员登录后台，在「系统设置 → 存储配置」里添加阿里云 OSS / 腾讯云 COS / AWS S3 / Cloudflare R2，测试连接通过后设为默认即可，不需要改环境变量也不需要重启；密钥用 `APP_AI_SECRET_KEY` 加密后存库，页面上只写不读。换存储只影响新素材，旧素材仍从原存储读取。
+`backend` 通过 `WEB_PORT`（默认 38080）同时提供页面、`/api/`、WebSocket 和 `/files/`。素材默认存在容器的本地磁盘卷里。生产环境建议接对象存储：以超级管理员登录后台，在「系统设置 → 存储配置」里添加阿里云 OSS / 腾讯云 COS / AWS S3 / Cloudflare R2，测试连接通过后设为默认即可，不需要改环境变量也不需要重启；密钥用 `APP_AI_SECRET_KEY` 加密后存库，页面上只写不读。换存储只影响新素材，旧素材仍从原存储读取。
 
 > 从旧版升级：如果之前用 `APP_STORAGE_DRIVER=s3` 加 `APP_STORAGE_S3_*` 环境变量配置过对象存储（并且这些变量确实传进了后端容器），升级后首次启动会自动把它导入为一套名为「迁移自环境变量」的存储并设为默认，旧素材继续可用；导入后可以删掉这些环境变量。导入需要已配置 `APP_AI_SECRET_KEY`，否则后端会拒绝启动并说明原因。
 
@@ -54,10 +55,22 @@ docker compose up -d
 | 后端 | `BACKEND_MEM_LIMIT=4g` | Go 软限制 `BACKEND_GOMEMLIMIT=2GiB` |
 | Agent | `AGENT_MEM_LIMIT=2g` | Node 老生代 `AGENT_NODE_MAX_OLD_SPACE_MB=1536` |
 | PostgreSQL / Redis | `POSTGRES_MEM_LIMIT=2g` / `REDIS_MEM_LIMIT=1g` | |
-| Web / 插件 | `WEB_MEM_LIMIT=512m` / `PLUGIN_RUNNER_MEM_LIMIT=512m` | |
+| 插件 | `PLUGIN_RUNNER_MEM_LIMIT=512m` | |
 | 可选服务 | `UPDATER_MEM_LIMIT=512m` / `SEARXNG_MEM_LIMIT=1g` | |
 
 上限按容器独立生效，不会预留这些内存。重负载可能触发进程终止，升级前请按数据库、并发和视频处理峰值调整，并给 FFmpeg 等子进程留出余量。每个服务的 Docker 日志默认单文件 50 MB，最多 3 份（`DOCKER_LOG_MAX_SIZE=50m`、`DOCKER_LOG_MAX_FILE=3`），后端文件日志另行轮转。修改 `.env` 后用原有的 Compose 配置和 profile 执行 `up -d`，容器重建后生效。
+
+## 从独立 Web 镜像迁移
+
+首次安装时，若只预置了密钥，`deploy.sh` 会把选定版本补进 `.env`。安装和升级请用 `--tag` 指定版本，不要在终端导出 `IMAGE_TAG`。脚本让 Compose 读取部署目录的 `.env`，回退时也会使用该文件中的原版本。
+
+在已有部署目录再次运行 `deploy.sh` 会沿用原有版本和 Compose 文件。首次切换时，在部署目录更新脚本并执行一次命令行升级。旧脚本和旧版后台升级器会一直等独立的 `web` 服务，可能触发回退。请保留旧版本镜像和原有的 `.env`、数据卷及密钥。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zaylora/video-canvas/master/scripts/update.sh -o update.sh && chmod +x update.sh && ./update.sh
+```
+
+脚本会在备份后移除旧的 `web` 容器并将原端口交给 `backend`。若曾启用后台一键升级，成功后运行 `docker compose --profile updater up -d --no-deps updater` 更新升级器。反向代理指向宿主机 `WEB_PORT` 的无需调整，指向 Compose 内部 `web:80` 的改为 `backend:8080`。生产环境不再使用 `WEB_MEM_LIMIT`。回退到独立 Web 版本时请使用新版脚本和对应旧版 Compose。
 
 ## 升级与数据库迁移
 
@@ -70,7 +83,7 @@ docker compose up -d
 ./update.sh --tag 0.4.0   # 升级或回退到指定版本
 ```
 
-脚本更新 `IMAGE_TAG` 和 Compose 文件，拉取镜像并备份 PostgreSQL 和 Agent 数据，最后重建服务并核对健康状态和版本。两类备份各保留最近 3 份，按时间轮转，始终保留本次备份。新服务启动失败时会尝试回退。使用 `IMAGE_TAG=latest` 时无法可靠确认版本或自动回退，建议固定版本号。
+脚本更新 `IMAGE_TAG` 和 Compose 文件，拉取镜像并备份 PostgreSQL 和 Agent 数据，最后重建服务并核对健康状态和版本。两类备份各保留最近 3 份，按时间轮转，始终保留本次备份。新服务启动失败时会尝试回退。从独立 Web 镜像迁移失败时，即便新旧标签都为 `latest`，脚本也会尝试恢复旧 Compose 并重启原入口。同一仓库的 `latest` 会变化，无法保证恢复原镜像，建议固定版本号。
 
 **旧镜像清理**仅在确认从一个正式版升级到更高的正式版且新服务就绪后执行。脚本按 Compose 中的完整仓库路径匹配项目镜像，保留当前版、回退版和所有更新的版本，跳过非正式版标签和任何容器引用的镜像（含已停止的容器）。`--keep-images 4` 可额外保留回退版之前的两个版本。使用 `--no-prune` 跳过本次清理，或在部署目录的 `.env` 设置 `UPDATE_PRUNE_OLD_IMAGES=false` 持续关闭，命令行 `--prune` 可覆盖。清理失败只提示，不回退已成功的升级。
 
@@ -95,7 +108,7 @@ docker compose --profile updater up -d    # 启动 updater
 
 - updater 必须在宿主机的部署目录里启动：它把当前目录挂载为 `/deploy`。
 - 一键升级只能升到后台检查到的最新正式版本；回退只能退到最近一次一键升级之前的版本。部署用 `IMAGE_TAG=latest` 时不能一键升级。
-- 升级时 updater 自己不会被重建；要升级 updater 本身，在部署目录再执行一次 `docker compose --profile updater up -d`。
+- 即使在 `.env` 设置了 `COMPOSE_PROFILES=updater`，升级和自动回退时也会保留正在运行的升级器。升级完成后，可单独执行 `docker compose --profile updater up -d --no-deps updater` 更新它。
 - 停用：`docker compose --profile updater rm -sf updater`。
 
 ### 画布实时协作（内测）
@@ -106,11 +119,11 @@ docker compose --profile updater up -d    # 启动 updater
 
 ### Agent 服务
 
-画布 Agent 是独立的常驻服务（`agent` 容器，镜像 `video-canvas-agent`，Pi Durable + SQLite），**默认随 Compose 一起启动**：
+画布 Agent 是独立的常驻服务（`agent` 容器，共用应用镜像，Pi Durable + SQLite），**默认随 Compose 一起启动**：
 
 - 会话、运行、审批、事件和对话历史都在 agent 容器自己的数据里（`agent_data` 卷）；backend 负责登录校验、反向代理前端的接口，并提供平台能力（画布读写、模型代理和计费、生成任务、素材）；
 - 服务重启后没跑完的运行，停机时间不超过 `AGENT_RESUME_WINDOW_SECONDS`（默认 300 秒）会自动续跑，界面显示「恢复中」，超过就标为「已中断」由用户点「继续」。backend 重启不影响运行；
-- 可以单独发版、跟上 Pi 的更新；backend 镜像里没有 Node。
+- 与 backend 使用同一版本，仍可单独重启和限制内存。
 
 只在 compose 内网提供服务，不对外开放任何端口。backend 和 agent 之间用同一个服务令牌（`.env` 里的 `AGENT_SERVICE_TOKEN`）互相认，令牌是唯一的凭据，请当作密码保管。**`deploy.sh` 新部署时会生成它；`update.sh`（包括后台一键升级）从没有独立 Agent 服务的旧版本升上来时，发现 `.env` 里没有就自动生成一个**（已有的不会动）。
 

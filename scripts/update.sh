@@ -25,14 +25,14 @@ usage() {
 
 部署目录按以下顺序确定：--dir 指定 > 当前目录（含 .env）> 脚本所在目录（含 .env）> ./video-canvas
 
-拉取镜像并重建 backend / plugin-runner / web / agent，数据卷（数据库、素材）保持不变。
+拉取镜像并重建 backend（含前端）/ plugin-runner / agent（旧版还包括 web），数据卷（数据库、素材）保持不变。
 新版本 backend 启动时会自动执行数据库迁移；迁移只向前，所以重建前默认先备份数据库。
-任何一步失败都会自动退回更新前的版本。
+启动失败会尝试恢复原配置和服务，使用固定版本号才能可靠回退。
 
 选项：
   --dir PATH           部署目录（deploy.sh 生成 .env 的目录）
   --tag VERSION        目标版本，如 0.4.0（也可用于回退，如 --tag 0.3.2）；
-                       不带时取 GitHub 上最新的正式版本。latest 也可以，但失败时无法回退
+                       不带时取 GitHub 上最新的正式版本。latest 也可以，但无法保证回到原来的镜像版本
   --diagnose           只查看项目容器资源和 Docker 磁盘用量，不执行升级或清理
   --no-backup          不备份数据库（不推荐）
   --keep-backups N     保留最近 N 份备份，默认 3
@@ -164,7 +164,7 @@ set_tag() {
   if grep -qE '^IMAGE_TAG=' "$ENV_FILE"; then
     sed -i.bak "s|^IMAGE_TAG=.*|IMAGE_TAG=$1|" "$ENV_FILE" && rm -f "$ENV_FILE.bak"
   else
-    echo "IMAGE_TAG=$1" >> "$ENV_FILE"
+    printf '\nIMAGE_TAG=%s\n' "$1" >> "$ENV_FILE"
   fi
 }
 
@@ -188,7 +188,7 @@ older_images() {
   local refs="$1" cutoff="$2" repo tag id version
   while read -r repo tag id; do
     case "${repo##*/}" in
-      video-canvas-backend|video-canvas-web|video-canvas-agent|video-canvas-updater) ;;
+      video-canvas|video-canvas-backend|video-canvas-web|video-canvas-agent|video-canvas-updater) ;;
       *) continue ;;
     esac
     grep -Fxq -- "$repo:$NEW_TAG" <<< "$refs" || continue
@@ -203,9 +203,12 @@ prune_project_images() {
   local refs rows containers used="" container image repo version tag id last_repo="" last_version="" count=0
   local running_services service
   running_services="$(docker compose ps --status running --services)" || return 1
-  for service in postgres redis backend plugin-runner web agent; do
+  for service in postgres redis backend plugin-runner agent; do
     grep -Fxq "$service" <<< "$running_services" || return 1
   done
+  if grep -Fxq web <<< "$target_services"; then
+    grep -Fxq web <<< "$running_services" || return 1
+  fi
   refs="$(docker compose --profile updater config --images)" || return 1
   [ -n "$refs" ] || return 1
   rows="$(docker image ls --no-trunc --format '{{.Repository}} {{.Tag}} {{.ID}}' \
@@ -251,7 +254,10 @@ rotate_backups() {
   done
 }
 
-OLD_TAG="$(env_value IMAGE_TAG)"
+# Compose 优先读取 shell 环境变量。升级和回退必须使用脚本每一步写入 .env 的版本。
+unset IMAGE_TAG
+OLD_TAG_RAW="$(env_value IMAGE_TAG)"
+OLD_TAG="$(printf '%s' "$OLD_TAG_RAW" | tr -d "\r\"'")"
 OLD_TAG="${OLD_TAG:-latest}"
 if [ -z "$TAG" ]; then
   TAG="$(latest_release || true)"
@@ -266,7 +272,7 @@ PG_DB="$(env_value POSTGRES_DB)"; PG_DB="${PG_DB:-video_canvas}"
 echo "==> 部署目录：$ROOT"
 status prepare running "当前版本 $OLD_TAG，目标版本 $NEW_TAG"
 if [ "$NEW_TAG" = "latest" ] || [ "$OLD_TAG" = "latest" ]; then
-  echo "[提示] 使用 latest 时无法确认版本、也无法在失败时自动回退；建议改用具体版本号（--tag x.y.z）。" >&2
+  echo "[提示] 使用 latest 时无法确认版本，也无法保证恢复原镜像；建议改用具体版本号（--tag x.y.z）。" >&2
 fi
 
 # ---------- 回退 ----------
@@ -274,7 +280,7 @@ fi
 COMPOSE_REPLACED=false
 
 restore_files() {
-  [ "$NEW_TAG" != "$OLD_TAG" ] && set_tag "$OLD_TAG"
+  [ "$NEW_TAG" != "$OLD_TAG" ] && set_tag "${OLD_TAG_RAW:-latest}"
   if [ "$COMPOSE_REPLACED" = true ] && [ -f "$COMPOSE_FILE.bak" ]; then
     mv -f "$COMPOSE_FILE.bak" "$COMPOSE_FILE"
   fi
@@ -286,22 +292,47 @@ health_version() {
     | grep -o '"version":"[^"]*"' | head -n1 | cut -d'"' -f4 || true
 }
 
-# wait_ready <版本>：等全部带健康检查的容器 healthy、web 在运行，且 backend 报告的版本就是目标版本
+# 两个脚本均可独立下载。只核对本次 Compose 启用的服务，已退出的容器不会出现在 ps 里。
+services_ready() {
+  docker compose ps --status running --format '{{.Service}} {{.Health}}' | EXPECTED_SERVICES="$1" awk '
+    BEGIN { n = split(ENVIRON["EXPECTED_SERVICES"], services, "\n") }
+    $2 == "" || $2 == "healthy" { ready[$1] = 1 }
+    END {
+      if (!n) exit 1
+      for (i = 1; i <= n; i++) if (!ready[services[i]]) exit 1
+    }'
+}
+
+# 只重建应用及其依赖。即使 .env 持续启用了 updater profile，也不能在执行脚本时替换升级器自己。
+# 保留其他启用的 profile（如 search），回退时使用旧 Compose 的服务清单。
+application_services() {
+  docker compose config --services | awk 'NF && $0 != "updater"'
+}
+
+recreate_services() {
+  local service
+  local -a names=()
+  while IFS= read -r service; do
+    [ -n "$service" ] && names+=("$service")
+  done <<< "$1"
+  [ "${#names[@]}" -gt 0 ] || return 1
+  docker compose up -d $ORPHANS "${names[@]}"
+}
+
+# 只检查本次重建的服务，回退时也能识别独立 web。
 wait_ready() {
   local want="$1" deadline=$(( $(date +%s) + TIMEOUT ))
-  while [ "$(date +%s)" -lt "$deadline" ]; do
-    local unhealthy running_web ver
-    unhealthy="$(docker compose ps --format '{{.Service}} {{.Health}}' | awk '$2 != "" && $2 != "healthy" {print $1}')"
-    running_web="$(docker compose ps --status running --services | grep -x web || true)"
-    if [ -z "$unhealthy" ] && [ -n "$running_web" ]; then
+  local services="$2" ver
+  while true; do
+    if services_ready "$services"; then
       ver="$(health_version)"
-      if [ "$want" = "latest" ] || [ "${ver#v}" = "$want" ]; then
+      if [ "$want" = "latest" ] || [ "${ver#v}" = "${want#v}" ]; then
         return 0
       fi
     fi
+    [ "$(date +%s)" -lt "$deadline" ] || return 1
     sleep 3
   done
-  return 1
 }
 
 # rollback <原因>：退回旧 tag 和旧 compose 文件并重建。旧版本因为「数据库已被新版本迁移」起不来时，需要人工处理
@@ -313,13 +344,18 @@ rollback() {
   echo "----- 新版本 backend 最后 100 行日志 -----" >&2
   echo "$logs" >&2
   echo "-------------------------------------------" >&2
-  if [ "$NEW_TAG" = "$OLD_TAG" ]; then
+  # 旧版和统一镜像在不同仓库，即使都叫 latest，也要恢复旧配置并重新启动原入口。
+  if [ "$NEW_TAG" = "$OLD_TAG" ] && [ "$web_change" = unchanged ]; then
     fail failed "$reason；目标版本与当前版本相同（$OLD_TAG），无法自动回退，可用 --tag <旧版本> 回退"
   fi
   status rollback running "$reason，正在退回 $OLD_TAG"
+  # 从统一镜像降级失败时，刚启动的旧 web 也可能占着端口。
+  if [ "$web_change" = added ]; then
+    docker compose rm -sf web || true
+  fi
   restore_files
-  docker compose up -d $ORPHANS || true
-  if wait_ready "$OLD_TAG"; then
+  recreate_services "$previous_services" || true
+  if wait_ready "$OLD_TAG" "$previous_services"; then
     fail failed_rolled_back "$reason；已退回 $OLD_TAG，服务正常"
   fi
   if docker compose logs --tail=50 backend 2>&1 | grep -q "数据库已执行过本程序没有的迁移"; then
@@ -340,6 +376,10 @@ if [ "$PRUNE" = true ] && previous="$(release_key "$OLD_TAG")" && target="$(rele
 fi
 
 # ---------- 1. 改 tag、取目标版本的 compose 文件 ----------
+
+if ! previous_services="$(application_services)" || ! grep -Fxq backend <<< "$previous_services"; then
+  fail failed "无法读取当前 Compose 服务列表"
+fi
 
 [ "$NEW_TAG" != "$OLD_TAG" ] && set_tag "$NEW_TAG"
 
@@ -380,6 +420,18 @@ ensure_agent_token
 
 # ---------- 2. 拉镜像（失败时服务一直没动） ----------
 
+if ! target_services="$(application_services)" || ! grep -Fxq backend <<< "$target_services"; then
+  restore_files
+  fail failed "目标 Compose 配置无效，未改动运行中的服务"
+fi
+web_change=unchanged
+if [ "$COMPOSE_REPLACED" = true ]; then
+  if grep -Fxq web <<< "$previous_services" && ! grep -Fxq web <<< "$target_services"; then
+    web_change=removed
+  elif grep -Fxq web <<< "$target_services" && ! grep -Fxq web <<< "$previous_services"; then
+    web_change=added
+  fi
+fi
 status pull running "拉取镜像"
 if ! docker compose pull; then
   restore_files
@@ -441,13 +493,18 @@ fi
 # ---------- 4. 重建并等新版本就绪 ----------
 
 status recreate running "重建服务（新版本启动时会自动执行数据库迁移）"
+# 只在跨布局升级时移除旧入口，避免后台 --keep-orphans 保留 web 占用 WEB_PORT。
+# 此时两个备份均已完成。始终使用旧配置定位 web，不动 updater 和数据卷。
+if [ "$web_change" = removed ]; then
+  docker compose -f "$COMPOSE_FILE.bak" rm -sf web || rollback "无法释放旧 web 端口"
+fi
 # 新版本起不来时 up -d 本身就会失败，不能让 set -e 直接退出，要走回退
-if ! docker compose up -d $ORPHANS; then
+if ! recreate_services "$target_services"; then
   rollback "新版本启动失败"
 fi
 
 status health running "等待 $NEW_TAG 就绪（最多 $TIMEOUT 秒）"
-if ! wait_ready "$NEW_TAG"; then
+if ! wait_ready "$NEW_TAG" "$target_services"; then
   rollback "新版本在 $TIMEOUT 秒内没有就绪"
 fi
 

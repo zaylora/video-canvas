@@ -160,7 +160,7 @@ Branch naming, commit granularity, PR descriptions, how to file issues, and the 
 
 - Pushes to `master` run lint, build and tests for both backend and frontend.
 - Migrations only move forward: migration files included in the latest `v*` tag must not be modified, deleted or renamed. Add a new migration instead, or CI will fail.
-- Pushing a `v*` tag makes CI check that the tag, `VERSION` and [CHANGELOG.md](../CHANGELOG.md) agree, build the `video-canvas-backend` and `video-canvas-web` images, publish them to GHCR, and then create a GitHub Release.
+- Pushing a `v*` tag makes CI check that the tag, `VERSION` and [CHANGELOG.md](../CHANGELOG.md) agree, build and publish the shared `video-canvas` image to GHCR, and then create a GitHub Release.
 - So when releasing, compile a `## [x.y.z] - date` section from the PRs merged since the last version (keeping an empty `[Unreleased]` on top), update `VERSION`, commit both, then create and push the tag. The `video-canvas-release` skill does this.
 
 ## Related documents

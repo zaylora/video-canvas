@@ -36,7 +36,7 @@ if [ ${#TARGETS[@]} -eq 0 ]; then
     for t in web backend agent cli; do
       grep -q "^$t/" <<<"$changed" && TARGETS+=("$t")
     done
-    grep -qE '^(docker-compose.*\.yml|scripts/(check\.sh|docker-maintenance\.test\.sh|docker-compose\.test\.py|start-docker\.(sh|bat)|update\.sh)|docs/docker-(development|production)(\.zh-CN)?\.md)$' <<<"$changed" && TARGETS+=(docker)
+    grep -qE '^(Dockerfile|\.dockerignore|\.github/workflows/release-docker\.yml|docker-compose.*\.yml|scripts/(check\.sh|docker-maintenance\.test\.sh|docker-compose\.test\.py|start-docker\.(sh|bat)|(deploy|update)\.sh)|docs/docker-(development|production)(\.zh-CN)?\.md)$' <<<"$changed" && TARGETS+=(docker)
     if [ ${#TARGETS[@]} -eq 0 ]; then echo "没有涉及检查目标的改动。"; exit 0; fi
   fi
 fi

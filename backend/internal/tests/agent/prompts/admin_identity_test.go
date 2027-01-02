@@ -65,3 +65,13 @@ func TestAdmin_ExplainsEventRetention(t *testing.T) {
 		}
 	}
 }
+
+// 旧版升级器依赖独立 web，不能直接用它切换到统一镜像。
+func TestAdmin_UnifiedImageUpgrade(t *testing.T) {
+	got := prompts.Admin([]byte(`{}`))
+	for _, want := range []string{"统一镜像", "update.sh", "updater", "独立容器"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("缺少首次升级提示：%s", want)
+		}
+	}
+}
