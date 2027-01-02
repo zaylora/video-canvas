@@ -106,6 +106,7 @@ export async function startDurable(
     allowFakeIP: cfg.webAllowFakeIP,
   });
   try {
+    await web.prepare();
     const platform = createPlatform({ baseUrl: cfg.bridgeUrl, serviceToken: cfg.serviceToken });
     // 事件推给 Go，由它经 WebSocket 发给前端；丢了前端会按 seq 回放补回，所以这里失败只记日志（成串的失败合并成一条）
     let lastWarn = 0;

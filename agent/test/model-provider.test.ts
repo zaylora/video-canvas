@@ -332,3 +332,17 @@ test("摘要调用（X-Agent-Purpose: summary）在 onCall 里标出用途，不
     await s.close();
   }
 });
+
+test("释放运行时移除所有提供方和辅助调用绑定，保留已经改绑的会话", () => {
+  const contexts = createRunContexts();
+  contexts.set("7", rc("1001"));
+  contexts.set("8", rc("1002"));
+  for (const id of ["session", "activity:1001", "title:7"]) contexts.bindSession(id, "7");
+  contexts.bindSession("session", "8");
+  contexts.delete("7");
+  assert.equal(contexts.conversationOf("activity:1001"), undefined);
+  assert.equal(contexts.conversationOf("title:7"), undefined);
+  assert.equal(contexts.conversationOf("session"), "8");
+  contexts.delete("8");
+  assert.equal(contexts.conversationOf("session"), undefined);
+});

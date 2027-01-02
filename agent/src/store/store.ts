@@ -413,6 +413,15 @@ export class AgentStore {
     ).map(eventOf);
   }
 
+  /** 只读本轮恢复需要的事件，按会话序号逐条处理，避免重启时物化整个会话的历史。 */
+  *recoveryEvents(sessionId: string, runId: string): Generator<AgentEventRecord> {
+    const query = this.#q(
+      `SELECT * FROM agent_events WHERE session_id = ? AND run_id = ?
+       AND type IN ('tool.start', 'message.user', 'steer.read', 'steer.dropped') ORDER BY seq`,
+    );
+    for (const row of query.iterate(dec(sessionId), dec(runId))) yield eventOf(row as Row);
+  }
+
   /** 一次运行的全部事件，按序号升序（观测导出用） */
   listRunEvents(runId: string): AgentEventRecord[] {
     return this.#all(

@@ -134,7 +134,7 @@ docker compose run --rm --no-deps -T --entrypoint sh agent -c \
 
 **从旧版本升级后回退到旧版本**：用 `update.sh --tag <旧版本>` 回退镜像即可，旧版本的 Agent 跑在 backend 容器里，看到的是 backend 数据库里的旧会话；agent 服务里的新会话留在 `agent_data` 卷里（再升级回来还在）。**没跑完的新运行在退回时不会自动续跑**，退回前先等它们结束。想彻底清掉 agent 的数据：`docker compose down` 后 `docker volume rm <项目名>_agent_data`（先确认已备份）。
 
-**已知限制**：agent 的事件和会话目前没有保留期清理，数据只增不减，按用量规划 `agent_data` 卷的大小；备份文件也会随之变大。
+**数据和缓存**。Agent 运行结束后释放文字订阅和内存中的请求绑定，重新启动时按需读取本轮的恢复事件。网页临时目录随联网进程回收，服务重启时会尝试清理上次残留的网页缓存。SQLite 里的会话和事件默认长期保留，请按业务量规划 `agent_data` 卷与备份空间。
 
 ### 联网工具与搜索（可选）
 

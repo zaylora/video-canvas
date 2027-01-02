@@ -66,7 +66,13 @@ export function createRunContexts(): RunContexts {
   const bySession = new Map<string, string>();
   return {
     set: (id, rc) => void byConversation.set(id, encodeRunContext(rc)),
-    delete: (id) => void byConversation.delete(id),
+    delete: (id) => {
+      byConversation.delete(id);
+      // 一轮可能绑定主请求、活动说明和标题。只回收仍指向自己的条目。
+      for (const [session, owner] of bySession) {
+        if (owner === id) bySession.delete(session);
+      }
+    },
     headerFor: (id) => byConversation.get(id),
     bindSession: (sessionId, id) => void bySession.set(sessionId, id),
     conversationOf: (sessionId) => bySession.get(sessionId),

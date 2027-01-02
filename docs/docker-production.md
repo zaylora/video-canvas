@@ -136,7 +136,7 @@ docker compose run --rm --no-deps -T --entrypoint sh agent -c \
 
 **Rolling back after upgrading from an old version**: roll back the images with `update.sh --tag <old version>`. In the old version, the Agent runs inside the backend container and shows the old sessions from the backend database. New sessions from the agent service stay in the `agent_data` volume (they are still there if you upgrade again). **Unfinished new runs do not resume after rolling back**, so wait for them to finish first. To remove the agent's data completely, run `docker compose down` and then `docker volume rm <project name>_agent_data` (make sure you have a backup first).
 
-**Known limitation**: agent events and sessions are not yet cleaned up after a retention period, so the data only grows. Size the `agent_data` volume for your usage; backup files grow along with it.
+**Data and caches**. The Agent releases streaming subscriptions and request bindings when a run ends. On restart it reads the recovery events for the affected run. Temporary web profiles are removed when their connections close, with another cleanup attempt at startup. Sessions and events in SQLite are retained by default. Allow space for growth in the `agent_data` volume and backups.
 
 ### Web tools and search (optional)
 

@@ -982,3 +982,32 @@ test(
     assert.equal(s.setLlmTitle("1", b.id, "x"), false);
   }),
 );
+
+test(
+  "重启恢复只逐条读取本轮的工具启动和插话事件，完整记录仍可导出",
+  withStore((s) => {
+    const session = newSession(s);
+    const old = newRun(s, session.id, { status: "succeeded" });
+    s.appendEvent(session.id, old.id, "tool.start", { id: "old" });
+    const run = newRun(s, session.id);
+    const kinds = [
+      "message.user",
+      "tool.start",
+      "tool.end",
+      "steer.read",
+      "steer.dropped",
+      "message.done",
+    ];
+    for (const kind of kinds) s.appendEvent(session.id, run.id, kind, { id: kind });
+    const events = s.recoveryEvents(session.id, run.id);
+    assert.equal(typeof events.next, "function");
+    assert.deepEqual(
+      [...events].map((e) => e.type),
+      ["message.user", "tool.start", "steer.read", "steer.dropped"],
+    );
+    assert.deepEqual(
+      s.listRunEvents(run.id).map((e) => e.type),
+      kinds,
+    );
+  }),
+);
