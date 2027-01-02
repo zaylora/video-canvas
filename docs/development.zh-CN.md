@@ -160,7 +160,7 @@ docs: 更新部署说明
 
 - 推送到 `master` 时，CI 运行前后端的 lint、构建和测试。
 - 数据库迁移只能向前：最近一个 `v*` 标签里已有的迁移文件不能修改、删除或改名，要修正就新增迁移文件，否则 CI 不通过。
-- 推送 `v*` 标签时，CI 先校验标签、`VERSION` 和 [CHANGELOG.md](../CHANGELOG.md) 是否一致，再构建 `video-canvas-backend` 和 `video-canvas-web` 两个镜像发布到 GHCR，成功后创建 GitHub Release。
+- 推送 `v*` 标签时，CI 先校验标签、`VERSION` 和 [CHANGELOG.md](../CHANGELOG.md) 是否一致，再构建统一的 `video-canvas` 镜像发布到 GHCR，成功后创建 GitHub Release。
 - 因此发版时先根据上个版本以来合并的 PR 整理出 `## [x.y.z] - 日期` 段落（顶部保留空的 `[Unreleased]`），把 `VERSION` 改为目标版本，一起提交，再创建并推送标签。这一步由 `video-canvas-release` 技能完成。
 
 ## 相关文档

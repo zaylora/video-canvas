@@ -43,6 +43,7 @@ import (
 	"video-canvas/internal/stepkit"
 	"video-canvas/internal/storage"
 	"video-canvas/internal/updater"
+	"video-canvas/internal/webui"
 	"video-canvas/pkg/version"
 )
 
@@ -442,6 +443,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 		agentProxy.WithRoleLookup(roleLookup)
 	}
 	engineHTTP := router.New(cfg.Server.Mode, cfg.JWT.Secret, router.Handlers{
+		Web:                 webui.Files(),
 		PricingSettings:     handler.NewPricingSettingsHandler(pricingSvc),
 		AgentProxy:          agentProxy,
 		Health:              handler.NewHealthHandler(db, rdb),

@@ -4,13 +4,9 @@
 
 > The admin console is still being translated. Menu names below are given in English, followed by the current Chinese label in parentheses. Log messages quoted here are printed in Chinese.
 
-GitHub Actions runs only when a `v*` tag is pushed or a GitHub Release is published. The pipeline first runs the backend and frontend format, type, lint and unit-test checks. Only when all of them pass does it build and push three GHCR images (the updater is only used if you enable one-click upgrades):
+On a `v*` tag, GitHub Actions runs the checks and publishes one application image for amd64 and arm64, `ghcr.io/<GitHub user or org>/video-canvas:<tag>`. To build locally, run `docker build -t video-canvas .` at the repository root.
 
-```text
-ghcr.io/<GitHub user or org>/video-canvas-backend:<tag>
-ghcr.io/<GitHub user or org>/video-canvas-web:<tag>
-ghcr.io/<GitHub user or org>/video-canvas-updater:<tag>
-```
+Compose starts five containers by default. The Go service with the embedded UI (`backend`), the Node.js service (`agent`) and the network-isolated `plugin-runner` share the application image. PostgreSQL and Redis use their own images. The optional `updater` also uses the application image and is the only service with root access to the Docker socket.
 
 ## Release
 
@@ -30,6 +26,7 @@ IMAGE_OWNER=your-github-owner
 IMAGE_TAG=1.0.0
 POSTGRES_PASSWORD=change-this
 APP_JWT_SECRET=change-this
+AGENT_SERVICE_TOKEN=replace-with-a-random-secret-at-least-32-characters-long
 APP_AI_SECRET_KEY=change-this
 APP_SERVER_ALLOWED_ORIGINS=https://canvas.example.com
 WEB_PORT=38080
@@ -43,7 +40,7 @@ docker compose pull
 docker compose up -d
 ```
 
-The frontend container serves static files and forwards `/api/`, `/api/v1/ws` and `/files/` to the backend. By default, assets are stored on a local disk volume inside the container. In production, object storage is recommended. Sign in to the admin console as a super admin, go to **System settings → Storage** (「系统设置 → 存储配置」), add Alibaba Cloud OSS, Tencent Cloud COS, AWS S3 or Cloudflare R2, and set it as the default once the connection test passes. No environment variables or restarts are needed. Keys are encrypted with `APP_AI_SECRET_KEY` before being stored, and the page lets you write them but never read them back. Switching storage only affects new assets; existing assets are still read from their original storage.
+The `backend` container serves the UI, `/api/`, WebSocket and `/files/` on `WEB_PORT` (default 38080). By default, assets are stored on a local disk volume inside the container. In production, object storage is recommended. Sign in to the admin console as a super admin, go to **System settings → Storage** (「系统设置 → 存储配置」), add Alibaba Cloud OSS, Tencent Cloud COS, AWS S3 or Cloudflare R2, and set it as the default once the connection test passes. No environment variables or restarts are needed. Keys are encrypted with `APP_AI_SECRET_KEY` before being stored, and the page lets you write them but never read them back. Switching storage only affects new assets; existing assets are still read from their original storage.
 
 > Upgrading from an older version: if you previously configured object storage with `APP_STORAGE_DRIVER=s3` and the `APP_STORAGE_S3_*` environment variables (and those variables actually reached the backend container), the first start after upgrading imports them as a storage named 「迁移自环境变量」 ("migrated from environment variables") and makes it the default, so existing assets keep working. You can remove those variables after the import. The import requires `APP_AI_SECRET_KEY`; without it, the backend refuses to start and explains why.
 
@@ -56,10 +53,20 @@ Run `./update.sh --diagnose` in the deployment directory for read-only project C
 | Backend | `BACKEND_MEM_LIMIT=4g` | Go soft limit `BACKEND_GOMEMLIMIT=2GiB` |
 | Agent | `AGENT_MEM_LIMIT=2g` | Node old space `AGENT_NODE_MAX_OLD_SPACE_MB=1536` |
 | PostgreSQL / Redis | `POSTGRES_MEM_LIMIT=2g` / `REDIS_MEM_LIMIT=1g` | |
-| Web / plugin runner | `WEB_MEM_LIMIT=512m` / `PLUGIN_RUNNER_MEM_LIMIT=512m` | |
+| Plugin runner | `PLUGIN_RUNNER_MEM_LIMIT=512m` | |
 | Optional services | `UPDATER_MEM_LIMIT=512m` / `SEARXNG_MEM_LIMIT=1g` | |
 
 These per-container ceilings reserve no memory. Heavy workloads can trigger process termination. Size limits for database, concurrency and video processing peaks before upgrading, leaving headroom for subprocesses such as FFmpeg. Docker logs rotate at 50 MB per file with three files per service (`DOCKER_LOG_MAX_SIZE=50m`, `DOCKER_LOG_MAX_FILE=3`). Backend file logs rotate separately. After editing `.env`, rerun Compose `up -d` with the same profiles to recreate affected containers.
+
+## Migrating from the separate web image
+
+For the first upgrade, refresh the script and run it once from the deployment directory. Older scripts and the older admin updater wait for a separate `web` service and can trigger a rollback. Keep the previous images, `.env`, volumes and keys.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zaylora/video-canvas/master/scripts/update.sh -o update.sh && chmod +x update.sh && ./update.sh
+```
+
+After taking backups, the script removes the old `web` container and transfers its port to `backend`. If one-click upgrades were enabled, run `docker compose --profile updater up -d --no-deps updater` after the upgrade succeeds. Proxies using the host's `WEB_PORT` can keep their configuration. Change any internal upstream from `web:80` to `backend:8080`. Production no longer uses `WEB_MEM_LIMIT`. Use the updated script and the matching older Compose file to roll back to a separate web service.
 
 ## Upgrades and database migrations
 
@@ -108,11 +115,11 @@ To stop more canvases from enabling it, set `APP_CANVAS_COLLABORATION_ENABLED=fa
 
 ### Agent service
 
-The canvas Agent is a separate long-running service (the `agent` container, image `video-canvas-agent`, Pi Durable + SQLite) and **starts with Compose by default**:
+The canvas Agent is a separate long-running service (the `agent` container, shared application image, Pi Durable + SQLite) and **starts with Compose by default**:
 
 - Sessions, runs, approvals, events and conversation history live in the agent container's own data (the `agent_data` volume). The backend checks logins, reverse-proxies the frontend's requests, and provides platform capabilities (canvas reads and writes, model proxying and billing, generation tasks, assets).
 - If the service restarts with runs still in progress, runs resume automatically when the downtime is no longer than `AGENT_RESUME_WINDOW_SECONDS` (300 seconds by default), and the UI shows them as resuming. Beyond that, they are marked as interrupted and the user can continue them. Restarting the backend does not affect runs.
-- It can be released on its own schedule and keep up with Pi updates. The backend image does not include Node.
+- It runs the same release as the backend and retains its own restart policy and memory limit.
 
 The service is only reachable inside the Compose network and exposes no ports. The backend and the agent authenticate each other with a shared service token (`AGENT_SERVICE_TOKEN` in `.env`). The token is the only credential, so treat it like a password. **`deploy.sh` generates it for new deployments, and `update.sh` (including one-click upgrades) generates one when upgrading from a version without the separate Agent service and `.env` does not have it yet.** An existing token is never changed.
 

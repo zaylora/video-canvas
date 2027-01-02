@@ -77,6 +77,11 @@ if ! grep -qE '^AGENT_SERVICE_TOKEN=.{32,}' .env; then
   echo "==> 已在 .env 里补上 AGENT_SERVICE_TOKEN"
 fi
 
+# 指定旧版时入口仍是独立的 web，统一镜像从 backend 对外提供页面。
+services="$(docker compose config --services)"
+entry=backend
+if grep -Fxq web <<< "$services"; then entry=web; fi
+
 echo "==> 拉取镜像并启动"
 docker compose pull
 docker compose up -d --remove-orphans
@@ -84,10 +89,10 @@ docker compose up -d --remove-orphans
 echo "==> 等待服务就绪"
 for _ in $(seq 1 60); do
   bad="$(docker compose ps --format '{{.Service}} {{.Health}}' | awk '$2 != "" && $2 != "healthy" {print $1}')"
-  if [ -z "$bad" ] && docker compose ps --status running --services | grep -qx web; then
+  if [ -z "$bad" ] && docker compose ps --status running --services | grep -qx "$entry"; then
     echo
     echo "部署完成：http://localhost:$(grep -E '^WEB_PORT=' .env | cut -d= -f2)"
-    echo "更新：cd $DIR && ./update.sh    日志：cd $DIR && docker compose logs -f backend web"
+    echo "更新：cd $DIR && ./update.sh    日志：cd $DIR && docker compose logs -f backend agent"
     exit 0
   fi
   sleep 3

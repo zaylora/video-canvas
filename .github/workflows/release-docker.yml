@@ -1,4 +1,4 @@
-name: Release Docker images
+name: Release Docker image
 
 on:
   push:
@@ -134,7 +134,7 @@ jobs:
         run: bun run test
 
   docker:
-    name: Build and publish images
+    name: Build and publish image
     needs: quality
     runs-on: ubuntu-latest
     # 正常约 10 分钟；模拟器卡死时不用等默认的 360 分钟
@@ -153,44 +153,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Docker metadata (backend)
-        id: meta-backend
+      - name: Docker metadata
+        id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/video-canvas-backend
-          tags: |
-            type=ref,event=tag
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-
-      - name: Docker metadata (web)
-        id: meta-web
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/video-canvas-web
-          tags: |
-            type=ref,event=tag
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-
-      - name: Docker metadata (agent)
-        id: meta-agent
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/video-canvas-agent
-          tags: |
-            type=ref,event=tag
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-
-      - name: Docker metadata (updater)
-        id: meta-updater
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/video-canvas-updater
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/video-canvas
           tags: |
             type=ref,event=tag
             type=semver,pattern={{version}}
@@ -208,60 +175,21 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build and push backend
+      - name: Build and push video-canvas
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./backend/Dockerfile
+          file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta-backend.outputs.tags }}
-          labels: ${{ steps.meta-backend.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ steps.meta-backend.outputs.version }}
+            VERSION=${{ steps.meta.outputs.version }}
             COMMIT=${{ github.sha }}
             BUILDTIME=${{ github.event.release.published_at || github.event.head_commit.timestamp }}
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
-
-      - name: Build and push web
-        uses: docker/build-push-action@v6
-        with:
-          context: ./web
-          file: ./web/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta-web.outputs.tags }}
-          labels: ${{ steps.meta-web.outputs.labels }}
-          build-args: VITE_API_BASE_URL=/api/v1
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
-
-      # Agent 服务（compose 里的 agent 容器，默认随其它服务启动），和 backend / web 同一个版本号发布：backend 和 agent 之间的协议只在同版本里保证兼容
-      - name: Build and push agent
-        uses: docker/build-push-action@v6
-        with:
-          context: ./agent
-          file: ./agent/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta-agent.outputs.tags }}
-          labels: ${{ steps.meta-agent.outputs.labels }}
-          cache-from: type=gha,scope=agent
-          cache-to: type=gha,mode=max,scope=agent
-
-      # 一键升级的执行端（compose profile: updater），和 backend / web 同一个版本号发布
-      - name: Build and push updater
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./backend/Dockerfile.updater
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta-updater.outputs.tags }}
-          labels: ${{ steps.meta-updater.outputs.labels }}
-          cache-from: type=gha,scope=updater
-          cache-to: type=gha,mode=max,scope=updater
+          cache-from: type=gha,scope=video-canvas
+          cache-to: type=gha,mode=max,scope=video-canvas
 
   # 命令行（cli/）不发布到 npm 仓库，安装包挂在本次 GitHub Release 上：
   # 文件名固定（不带版本号），`releases/latest/download/<文件名>` 永远指向最新一版，

@@ -1,6 +1,8 @@
 package router
 
 import (
+	"io/fs"
+
 	"github.com/gin-gonic/gin"
 
 	"video-canvas/internal/handler"
@@ -12,6 +14,7 @@ import (
 
 // Handlers 汇总所有 handler，新增模块时在这里加字段并注册路由。
 type Handlers struct {
+	Web           fs.FS // 可选的前端构建产物
 	Health        *handler.HealthHandler
 	User          *handler.UserHandler
 	Me            *handler.MeHandler // 个人中心：资料、头像、改密码、统计、热力图、积分流水
@@ -95,6 +98,9 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 	r.GET("/health", h.Health.Check)
 
 	v1 := r.Group("/api/v1")
+	if h.Web != nil {
+		v1.Use(limitWebBody)
+	}
 	{
 		// 无需鉴权
 		v1.GET("/auth/config", h.User.Config)
@@ -680,9 +686,7 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		r.HEAD("/files/*filepath", h.Files)
 	}
 
-	r.NoRoute(func(c *gin.Context) {
-		response.Fail(c, errcode.ErrNotFound)
-	})
+	r.NoRoute(webFallback(h.Web))
 	return r
 }
 
