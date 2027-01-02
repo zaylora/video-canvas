@@ -401,7 +401,9 @@ export const preflightSource = async (
       buildPreflightForm(input),
       {
         silent: true,
-        timeout: 5 * 60 * 1000,
+        // 与后端预检路由对齐：服务端允许读 10 分钟、再加 30 秒写响应；
+        // 客户端略多留余量，保证慢速上传时能等到服务端返回的 67002 而不是自己先取消。
+        timeout: 10 * 60 * 1000 + 60 * 1000,
         onUploadProgress: (event) => {
           if (event.total) onProgress?.(event.loaded / event.total);
         },
