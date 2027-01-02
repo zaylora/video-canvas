@@ -79,7 +79,7 @@ The recommended way to upgrade is the `update.sh` script in your deployment dire
 ./update.sh --tag 0.4.0   # Upgrade or roll back to a specific version
 ```
 
-The script updates `IMAGE_TAG` and the Compose file, pulls images, backs up PostgreSQL and Agent data, recreates the services and checks health and version. It keeps the three most recent backups of each kind by timestamp, protecting the new backup even on downgrade. If startup fails, it attempts a rollback. Pin a release because `latest` prevents reliable version checking and rollback.
+The script updates `IMAGE_TAG` and the Compose file, pulls images, backs up PostgreSQL and Agent data, recreates the services and checks health and version. It keeps the three most recent backups of each kind by timestamp, protecting the new backup even on downgrade. If startup fails, it attempts a rollback. If migration from a separate web image fails, the script attempts to restore the old Compose file and web service even when both tags are `latest`. Pin a release to ensure you can identify the previous image when `latest` changes in the same repository.
 
 **Image cleanup** runs only after a verified upgrade between stable releases with healthy services. It matches the full project image repository paths in Compose and keeps the running version, the rollback version and all newer releases. It skips non-release tags and images referenced by any container, including stopped containers. Use `--keep-images 4` to retain two more releases before the rollback version. Use `--no-prune` once or set `UPDATE_PRUNE_OLD_IMAGES=false` in the deployment `.env` to disable cleanup until overridden with `--prune`. A cleanup failure produces a warning and the upgrade remains successful.
 

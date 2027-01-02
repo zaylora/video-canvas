@@ -77,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/zaylora/video-canvas/master/scripts
 ./update.sh --tag 0.4.0   # 升级或回退到指定版本
 ```
 
-脚本更新 `IMAGE_TAG` 和 Compose 文件，拉取镜像并备份 PostgreSQL 和 Agent 数据，最后重建服务并核对健康状态和版本。两类备份各保留最近 3 份，按时间轮转，始终保留本次备份。新服务启动失败时会尝试回退。使用 `IMAGE_TAG=latest` 时无法可靠确认版本或自动回退，建议固定版本号。
+脚本更新 `IMAGE_TAG` 和 Compose 文件，拉取镜像并备份 PostgreSQL 和 Agent 数据，最后重建服务并核对健康状态和版本。两类备份各保留最近 3 份，按时间轮转，始终保留本次备份。新服务启动失败时会尝试回退。从独立 Web 镜像迁移失败时，即便新旧标签都为 `latest`，脚本也会尝试恢复旧 Compose 并重启原入口。同一仓库的 `latest` 会变化，无法保证恢复原镜像，建议固定版本号。
 
 **旧镜像清理**仅在确认从一个正式版升级到更高的正式版且新服务就绪后执行。脚本按 Compose 中的完整仓库路径匹配项目镜像，保留当前版、回退版和所有更新的版本，跳过非正式版标签和任何容器引用的镜像（含已停止的容器）。`--keep-images 4` 可额外保留回退版之前的两个版本。使用 `--no-prune` 跳过本次清理，或在部署目录的 `.env` 设置 `UPDATE_PRUNE_OLD_IMAGES=false` 持续关闭，命令行 `--prune` 可覆盖。清理失败只提示，不回退已成功的升级。
 

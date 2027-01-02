@@ -27,12 +27,12 @@ usage() {
 
 拉取镜像并重建 backend（含前端）/ plugin-runner / agent（旧版还包括 web），数据卷（数据库、素材）保持不变。
 新版本 backend 启动时会自动执行数据库迁移；迁移只向前，所以重建前默认先备份数据库。
-任何一步失败都会自动退回更新前的版本。
+启动失败会尝试恢复原配置和服务，使用固定版本号才能可靠回退。
 
 选项：
   --dir PATH           部署目录（deploy.sh 生成 .env 的目录）
   --tag VERSION        目标版本，如 0.4.0（也可用于回退，如 --tag 0.3.2）；
-                       不带时取 GitHub 上最新的正式版本。latest 也可以，但失败时无法回退
+                       不带时取 GitHub 上最新的正式版本。latest 也可以，但无法保证回到原来的镜像版本
   --diagnose           只查看项目容器资源和 Docker 磁盘用量，不执行升级或清理
   --no-backup          不备份数据库（不推荐）
   --keep-backups N     保留最近 N 份备份，默认 3
@@ -269,7 +269,7 @@ PG_DB="$(env_value POSTGRES_DB)"; PG_DB="${PG_DB:-video_canvas}"
 echo "==> 部署目录：$ROOT"
 status prepare running "当前版本 $OLD_TAG，目标版本 $NEW_TAG"
 if [ "$NEW_TAG" = "latest" ] || [ "$OLD_TAG" = "latest" ]; then
-  echo "[提示] 使用 latest 时无法确认版本、也无法在失败时自动回退；建议改用具体版本号（--tag x.y.z）。" >&2
+  echo "[提示] 使用 latest 时无法确认版本，也无法保证恢复原镜像；建议改用具体版本号（--tag x.y.z）。" >&2
 fi
 
 # ---------- 回退 ----------
@@ -341,12 +341,13 @@ rollback() {
   echo "----- 新版本 backend 最后 100 行日志 -----" >&2
   echo "$logs" >&2
   echo "-------------------------------------------" >&2
-  if [ "$NEW_TAG" = "$OLD_TAG" ]; then
+  # 旧版和统一镜像在不同仓库，即使都叫 latest，也要恢复旧配置并重新启动原入口。
+  if [ "$NEW_TAG" = "$OLD_TAG" ] && [ "$web_change" = unchanged ]; then
     fail failed "$reason；目标版本与当前版本相同（$OLD_TAG），无法自动回退，可用 --tag <旧版本> 回退"
   fi
   status rollback running "$reason，正在退回 $OLD_TAG"
   # 从统一镜像降级失败时，刚启动的旧 web 也可能占着端口。
-  if grep -Fxq web <<< "$target_services" && ! grep -Fxq web <<< "$previous_services"; then
+  if [ "$web_change" = added ]; then
     docker compose rm -sf web || true
   fi
   restore_files
@@ -420,6 +421,14 @@ if ! target_services="$(application_services)" || ! grep -Fxq backend <<< "$targ
   restore_files
   fail failed "目标 Compose 配置无效，未改动运行中的服务"
 fi
+web_change=unchanged
+if [ "$COMPOSE_REPLACED" = true ]; then
+  if grep -Fxq web <<< "$previous_services" && ! grep -Fxq web <<< "$target_services"; then
+    web_change=removed
+  elif grep -Fxq web <<< "$target_services" && ! grep -Fxq web <<< "$previous_services"; then
+    web_change=added
+  fi
+fi
 status pull running "拉取镜像"
 if ! docker compose pull; then
   restore_files
@@ -483,7 +492,7 @@ fi
 status recreate running "重建服务（新版本启动时会自动执行数据库迁移）"
 # 只在跨布局升级时移除旧入口，避免后台 --keep-orphans 保留 web 占用 WEB_PORT。
 # 此时两个备份均已完成。始终使用旧配置定位 web，不动 updater 和数据卷。
-if grep -Fxq web <<< "$previous_services" && ! grep -Fxq web <<< "$target_services"; then
+if [ "$web_change" = removed ]; then
   docker compose -f "$COMPOSE_FILE.bak" rm -sf web || rollback "无法释放旧 web 端口"
 fi
 # 新版本起不来时 up -d 本身就会失败，不能让 set -e 直接退出，要走回退
