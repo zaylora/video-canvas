@@ -10,7 +10,7 @@ import (
 )
 
 // ensureBiosImported 把研读生成的人物传记（characters_md）导入人物表，之后小传以人物表的 note 为准。
-// 按正式名、再按别名匹配已有人物：note 为空才填小传，新别名并进去（被别的条目占用的跳过），条目变已确认；
+// 匹配已有人物（规则见 matchBio）：note 为空才填小传，新别名并进去（被别的条目占用的跳过），条目变已确认；
 // 匹配不到的新建为已确认、排在末尾。已导入过的项目直接返回。调用方必须持有项目行锁。
 func (s *DramaService) ensureBiosImported(ctx context.Context, tx repository.DramaTx, p *model.DramaProject) error {
 	if p.ScriptBiosImported {
@@ -66,11 +66,17 @@ func importBio(ctx context.Context, tx repository.DramaTx, p *model.DramaProject
 	return all, nil
 }
 
-// matchBio 先按正式名、再按别名在人物表里找传记里的人物，规则同剧本里的名字匹配（忽略大小写和首尾空白）。
+// matchBio 在人物表里找传记里的人物，至少一方要用正式名对上（忽略大小写和首尾空白）。
+// 只有别名相同不算同一个人：「本宫」「老师」这类称呼几个人物都会用，按它匹配会把后一个人物并进前一个，小传也跟着丢。
 func matchBio(all []scriptEntity, name string, aliases []string) *scriptEntity {
-	for _, want := range append([]string{name}, aliases...) {
+	for i := range all {
+		if nameMatches(all[i].Name, all[i].Aliases, normName(name)) {
+			return &all[i]
+		}
+	}
+	for _, alias := range aliases {
 		for i := range all {
-			if nameMatches(all[i].Name, all[i].Aliases, normName(want)) {
+			if normName(all[i].Name) == normName(alias) {
 				return &all[i]
 			}
 		}

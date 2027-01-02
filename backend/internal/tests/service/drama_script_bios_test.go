@@ -106,6 +106,29 @@ func TestDramaScript_BiosKeepExistingNoteAndMatchAlias(t *testing.T) {
 	}
 }
 
+// 几个人物共用的称呼（「本宫」「老师」）不能当作同一个人：后一个人物要有自己的条目，小传也不能丢。
+// 有一方的正式名对上时仍是同一个人，剧本里登记的叫法要能认回传记里的人物。
+func TestDramaScript_BiosSharedAliasDoesNotMerge(t *testing.T) {
+	r, s := scriptFixture(t)
+	r.project.CharactersMD = "- **沈皇后／本宫／沈姐姐**：六宫之主。\n" +
+		"- **林贵妃／本宫／林昭仪**：沈皇后的对手。\n" +
+		"- **周伯／老周**：看码头的老人。\n"
+	people, err := s.ListScriptEntities(context.Background(), 7, 1, "character")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct{ name, aliases, note string }{
+		{"沈皇后", "本宫,沈姐姐", "六宫之主。"},
+		{"林贵妃", "林昭仪", "沈皇后的对手。"}, // 「本宫」已经归沈皇后
+		{"老周", "周伯", "看码头的老人。"},
+	} {
+		got := entityByName(people, want.name)
+		if got == nil || strings.Join(got.Aliases, ",") != want.aliases || got.Note != want.note || !got.Confirmed {
+			t.Errorf("%s 应有自己的条目、别名 %q 和小传：%+v", want.name, want.aliases, got)
+		}
+	}
+}
+
 // 研读的人物传记里「别称」写成占位值时，几个人物不能因为共用这个占位别名被并成一个人：
 // 人物表要按人分开，写分集剧本时模型看到的也必须是三个人。
 func TestDramaScript_BiosPlaceholderAliasDoesNotMerge(t *testing.T) {
