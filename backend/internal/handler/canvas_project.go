@@ -46,13 +46,17 @@ func (h *CanvasProjectHandler) List(c *gin.Context) {
 	response.OKPage(c, items, total, q.Page, q.PageSize)
 }
 
-// 画布详情（含完整 payload_json）
+// Get 默认返回完整画布详情，view=metadata 仅读取已保存的状态。
 func (h *CanvasProjectHandler) Get(c *gin.Context) {
 	id, ok := CanvasPathID(c)
 	if !ok {
 		return
 	}
-	p, err := h.svc.Get(c.Request.Context(), currentUserID(c), id)
+	get := h.svc.Get
+	if c.Query("view") == "metadata" {
+		get = h.svc.GetMetadata
+	}
+	p, err := get(c.Request.Context(), currentUserID(c), id)
 	if err != nil {
 		response.Fail(c, err)
 		return

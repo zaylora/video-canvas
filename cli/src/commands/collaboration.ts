@@ -160,7 +160,9 @@ export async function canvasStatus(ctx: Ctx, args: Args): Promise<void> {
   if (!code) throw new APIError(-1, "用法：canvas status <画布>", 2);
   const snapshot = await tryCollaboration(ctx, code, "metadata");
   const canvas =
-    snapshot?.canvas ?? (await readOwnedCanvas(ctx, code)) ?? (await readSharedCanvas(ctx, code));
+    snapshot?.canvas ??
+    (await readOwnedCanvas(ctx, code, "metadata")) ??
+    (await readSharedCanvas(ctx, code));
   if (!snapshot && canvas.collaboration_active && canvas.collaboration_role !== "viewer") {
     throw new APIError(30018, "协作会话已变更，请重试", 409);
   }
@@ -185,9 +187,15 @@ export async function canvasStatus(ctx: Ctx, args: Args): Promise<void> {
   );
 }
 
-export async function readOwnedCanvas(ctx: Ctx, code: string): Promise<Canvas | null> {
+export async function readOwnedCanvas(
+  ctx: Ctx,
+  code: string,
+  view?: "metadata",
+): Promise<Canvas | null> {
   try {
-    return await collaborationRequest<Canvas>(ctx, canvasPath(code));
+    return await collaborationRequest<Canvas>(ctx, canvasPath(code), {
+      query: view ? { view } : undefined,
+    });
   } catch (err) {
     if (err instanceof APIError && err.status === 404) return null;
     throw err;

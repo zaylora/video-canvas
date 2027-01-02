@@ -32,6 +32,10 @@ func (r *fakeTransferCanvasRepo) GetByID(_ context.Context, userID, id uint64) (
 	return nil, repository.ErrNotFound
 }
 
+func (r *fakeTransferCanvasRepo) GetMetadataByID(context.Context, uint64, uint64) (*model.CanvasProject, error) {
+	return nil, errors.New("不应查询画布元数据")
+}
+
 func (r *fakeTransferCanvasRepo) List(context.Context, uint64, string, int, int) ([]model.CanvasProjectItem, int64, error) {
 	return nil, 0, nil
 }

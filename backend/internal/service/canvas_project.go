@@ -18,6 +18,7 @@ import (
 
 type CanvasProjectRepo interface {
 	Create(ctx context.Context, p *model.CanvasProject) error
+	GetMetadataByID(ctx context.Context, userID, id uint64) (*model.CanvasProject, error)
 	GetByID(ctx context.Context, userID, id uint64) (*model.CanvasProject, error)
 	List(ctx context.Context, userID uint64, keyword string, offset, limit int) ([]model.CanvasProjectItem, int64, error)
 	// Update 按归属与版本更新，返回本次写入的快照，不包含随后其它请求的修改。
@@ -95,6 +96,15 @@ func (s *CanvasProjectService) Create(ctx context.Context, userID uint64, req *m
 		return nil, err
 	}
 	return p, nil
+}
+
+// GetMetadata 查询已保存的状态，不能触发打开短剧画布时的文稿和片段同步。
+func (s *CanvasProjectService) GetMetadata(ctx context.Context, userID, id uint64) (*model.CanvasProject, error) {
+	p, err := s.repo.GetMetadataByID(ctx, userID, id)
+	if errors.Is(err, repository.ErrNotFound) {
+		return nil, errcode.ErrCanvasNotFound
+	}
+	return p, err
 }
 
 // Get 查询画布详情，只能查到当前用户自己的画布。
