@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -22,7 +24,7 @@ func Logger() gin.HandlerFunc {
 			logger.Event(logger.EventHTTPRequest),
 			zap.String("method", c.Request.Method),
 			zap.String("path", c.Request.URL.Path),
-			zap.String("query", c.Request.URL.RawQuery),
+			zap.String("query", accessQuery(c)),
 			zap.Int("status", status),
 			zap.Int64("latency_ms", time.Since(start).Milliseconds()),
 			zap.String("ip", c.ClientIP()),
@@ -51,4 +53,24 @@ func Logger() gin.HandlerFunc {
 			log.Info("http request", fields...)
 		}
 	}
+}
+
+// accessQuery 跳过前端页面（由 NoRoute 托管）和未匹配路径的参数，避免记录登录跳转中的授权码。
+// API 参数名先解码，含票据或凭据时整段省略，不改写下游实际收到的请求。
+func accessQuery(c *gin.Context) string {
+	raw := c.Request.URL.RawQuery
+	if raw == "" || c.FullPath() == "" {
+		return ""
+	}
+	params, err := url.ParseQuery(raw)
+	if err != nil {
+		return ""
+	}
+	for key := range params {
+		switch strings.ToLower(key) {
+		case "code", "ticket", "token", "access_token", "refresh_token", "password", "api_key", "secret", "signature":
+			return ""
+		}
+	}
+	return raw
 }

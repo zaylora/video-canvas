@@ -109,3 +109,33 @@ func TestAccessLogWithoutLoginHasNoUser(t *testing.T) {
 		t.Errorf("没传 X-Request-ID 时也应生成一个：%v", m)
 	}
 }
+
+// Go 托管页面后也会经过访问日志。浏览器地址、授权码和短期票据不能落盘。
+func TestAccessLogQueryPrivacy(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct{ path, query, want string }{
+		{"/cli/authorize", "code=REVIEW-SAMPLE", ""},
+		{"/login", "redirect=%2Fcli%2Fauthorize%3Fcode%3DREVIEW-SAMPLE", ""},
+		{"/api/v1/ws", "ticket=REVIEW-SAMPLE&lang=zh", ""},
+		{"/api/v1/auth/cli/device", "%63ode=REVIEW-SAMPLE", ""},
+		{"/api/v1/tasks", "page=3&size=20", "page=3&size=20"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			read := accessLog(t)
+			r := gin.New()
+			r.Use(RequestID(), Logger())
+			var received string
+			respond := func(c *gin.Context) {
+				received = c.Request.URL.RawQuery
+				c.String(http.StatusOK, "ok")
+			}
+			r.NoRoute(respond)
+			r.GET("/api/v1/*path", respond)
+			req := httptest.NewRequest(http.MethodGet, tc.path+"?"+tc.query, nil)
+			r.ServeHTTP(httptest.NewRecorder(), req)
+			if got := accessLine(t, read())["query"]; got != tc.want || received != tc.query {
+				t.Errorf("日志 query = %v，期望 %q，实际收到请求 %q", got, tc.want, received)
+			}
+		})
+	}
+}
